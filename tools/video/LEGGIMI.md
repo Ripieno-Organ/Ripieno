@@ -6,9 +6,9 @@ organo suonato da RipienoCheck, sottotitoli. Il copione è un file `.json` (esem
 Una volta per PC: `tools\video\prepara.ps1` (vuole ffmpeg e Python 3.13; scarica le voci, circa 350 MB, in
 `%LocalAppData%\RipienoVideo`). Voci scelte dall'utente: Sara (italiano) e Heart (inglese).
 
-Un video si rifà tutto con `tools\video\video.ps1 crediti` o `video.ps1 importazione` o `video.ps1 caricamento` o `video.ps1 generali` (`-SoloScatti` si ferma alle pagine):
+Un video si rifà tutto con `tools\video\video.ps1 crediti` o `video.ps1 importazione` o `video.ps1 caricamento` o `video.ps1 generali` o `video.ps1 organo` (`-SoloScatti` si ferma alle pagine):
 le pagine da disegnare sono nel copione, in `shots`; con `library` l'organo di quel file è importato davvero e le pagine
-(`Shots.Video.cs`) mostrano una libreria a parte sotto la lettera O:, mai gli organi o le cartelle dell'utente; `library.pages` dice per quale video (`importa`, `carica` o `generali`). Le voci già
+(`Shots.Video.cs`) mostrano una libreria a parte sotto la lettera O:, mai gli organi o le cartelle dell'utente; `library.pages` dice per quale video (`importa`, `carica`, `generali` o `organo`). Le voci già
 dette e le scene già montate restano in `%LocalAppData%\RipienoVideo` (`voci`, `scene`: si possono cancellare), così un ritocco
 rifà solo ciò che cambia. Un video nuovo segue gli stessi passi (con
 `RIPIENO_SCATTI_LINGUA` le pagine non mostrano la versione, così il video non invecchia):
@@ -33,5 +33,5 @@ Con `--sound-only` si rifà solo l'audio (musica, livelli), tenendo le immagini 
 sempre alla stessa forza (`ORGAN_LUFS`), qualunque organo suoni.
 
 Nel copione `from` e `to` sono l'inquadratura [x, y, larghezza] all'inizio e alla fine, `focus` la colonna [da x, a x]
-che resta accesa, in punti della pagina. Le scene durano quanto la voce più lunga delle due lingue. Le parole che le
+che resta accesa, in punti della pagina. Le scene durano quanto la voce più lunga delle due lingue, o almeno `lasts` secondi. Con `pages` al posto di `page` la scena fa vedere più pagine una dopo l'altra. Le parole che le
 voci leggono male si correggono in `SOUNDS`, scritte con i loro suoni.

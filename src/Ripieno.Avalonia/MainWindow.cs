@@ -47,6 +47,13 @@ public sealed partial class MainWindow : Window
 
     private bool _exitConfirmed, _askingExit;
 
+    /// <summary>Closed without «Sei sicuro di voler uscire?»: the windows of the page shots, which nobody is looking at.</summary>
+    internal void CloseUnasked()
+    {
+        _exitConfirmed = true;
+        Close();
+    }
+
     public MainWindow(PlayerSettings settings)
     {
         _settings = settings;

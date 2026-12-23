@@ -316,7 +316,7 @@ public sealed partial class MainWindow
     /// one, or the plain list with the keyboards beside it, as chosen in the organ's settings (<see cref="Pages.ConsolePage"/>);
     /// any frame over it closes.
     /// </summary>
-    private async void ShowConsole(OrganSession session)
+    internal async void ShowConsole(OrganSession session)
     {
         // the background ready first: «Sto caricando gli sfondi» with a bar instead of a still screen (6 Dec 2026)
         if (session.Loaded != null) await Pages.GroundsReady.For(this, [Pages.ConsolePage.GroundOf(session)]);

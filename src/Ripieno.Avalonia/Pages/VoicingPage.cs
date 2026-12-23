@@ -45,10 +45,9 @@ internal sealed class VoicingPage
         _model = new VoicingModel(session);
         foreach (var stop in _model.Stops)
             _stopList.Items.Add(new ListBoxItem { Content = stop.Title, Padding = new Thickness(8, 7), FontSize = 14, Foreground = Look.Ink, MinHeight = 0 });
-        _stopList.Resources["ListBoxItemBackgroundSelected"] = Look.PanelHi;
-        _stopList.Resources["ListBoxItemBackgroundSelectedPointerOver"] = Look.PanelHi;
-        _stopList.Resources["ListBoxItemBackgroundPointerOver"] = Look.Ground;
-        _stopList.Resources["ListBoxItemForegroundSelected"] = Look.Ink;
+        // Avalonia's names of the colours of a list (the WPF ones left the stop picked in Windows' blue, 23 Dec 2026)
+        foreach (string state in new[] { "Low", "Medium", "High" }) _stopList.Resources[$"SystemControlHighlightListAccent{state}Brush"] = Look.PanelHi;
+        _stopList.Resources["SystemControlHighlightListLowBrush"] = Look.Ground;
         _stopList.SelectionChanged += (_, _) => ShowStop(_stopList.SelectedIndex);
 
         _right.Children.Add(_stopTitle);

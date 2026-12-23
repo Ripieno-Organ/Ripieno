@@ -67,13 +67,12 @@ public static class Paint
     /// </summary>
     public static void ImagePart(DrawingContext dc, Bitmap picture, Rect source, double pictureWidth, Rect area)
     {
-        double k = picture.Size.Width / pictureWidth;
-        var brush = new ImageBrush(picture)
-        {
-            SourceRect = new RelativeRect(source.X * k, source.Y * k, source.Width * k, source.Height * k, RelativeUnit.Absolute), Stretch = Stretch.Fill,
-        }.ToImmutable();
-        using (dc.PushTransform(Matrix.CreateTranslation(area.X, area.Y)))
-            dc.DrawRectangle(brush, null, new Rect(0, 0, area.Width, area.Height));
+        // The whole picture laid so that the part falls on the area, the rest cut away (23 Dec 2026): a brush of a part
+        // (SourceRect) painted only a quarter of the area at twice the dots, a scaled screen or a page shot
+        double kx = area.Width / source.Width, ky = area.Height / source.Height;
+        double height = pictureWidth * picture.Size.Height / picture.Size.Width;
+        using (dc.PushClip(area))
+            Image(dc, picture, new Rect(area.X - source.X * kx, area.Y - source.Y * ky, pictureWidth * kx, height * ky));
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ namespace Ripieno.Avalonia;
 /// The pages of the demonstration videos from «02 - Importare un organo» on (22 Dec 2026), drawn on a library of their own so that
 /// no organ and no folder of the user is seen: RIPIENO_SCATTI_VIDEO=&lt;folder&gt; holds «Scaricati» (what is imported) and
 /// «Organi Ripieno», «Downloads» and «Ripieno organs» in English. Only these pages are drawn, with none of the checks of
-/// <see cref="Run"/>. RIPIENO_SCATTI_SOLO=importa, carica or generali: which video. For the import, while the organs' folder is empty: the pages up to the import; with the package in it: the pages after.
+/// <see cref="Run"/>. RIPIENO_SCATTI_SOLO=importa, carica, generali or organo: which video. For the import, while the organs' folder is empty: the pages up to the import; with the package in it: the pages after.
 /// </summary>
 internal static partial class Shots
 {
@@ -35,6 +35,7 @@ internal static partial class Shots
         string video = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_SOLO") is { Length: > 0 } only ? only : "importa";
         async Task Draw(string name, Control page, int settle = 0)
         {
+            if (!Wanted(name)) return;
             string file = Path.Combine(folder, $"{video} - {name} {width}x{height}.png");
             await Shot(page, width, height, file, settle: settle);
             Console.WriteLine(file);
@@ -49,6 +50,12 @@ internal static partial class Shots
         {
             await Draw("libreria", Home(), 8000);
             await GeneralSettingsPages(root, settings, Draw);
+        }
+        else if (video == "organo")
+        {
+            // Bureå holds two organs: the extended one has more stops to show
+            string organ = packages.FirstOrDefault(p => p.Contains("Extended", StringComparison.OrdinalIgnoreCase)) ?? packages[0];
+            await OrganSettingsPages(organ, settings, Draw);
         }
         else if (packages.Count == 0)
         {
@@ -83,9 +90,8 @@ internal static partial class Shots
     /// </summary>
     private static async Task GeneralSettingsPages(string root, PlayerSettings settings, Func<string, Control, int, Task> draw)
     {
-        string keyboards = L.Pick("Tastiere MIDI", "MIDI keyboards"), pedalboard = L.Pick("Pedaliera MIDI", "MIDI pedalboard");
+        var (keyboards, pedalboard) = PicturedInputs();
         string Folder(string italian, string english) => Directory.CreateDirectory(Path.Combine(root, L.Pick(italian, english))).FullName;
-        MidiInput.Pictured = [keyboards, pedalboard];
         settings.LibraryFolders.Add(Folder("Altri organi", "More organs"));
         settings.SongsFolder = Folder("Canti", "Songs");
         settings.Recording.Folder = Folder("Registrazioni", "Recordings");
@@ -105,7 +111,7 @@ internal static partial class Shots
         session.Midi.PictureMessage(note);
         await draw("premi un tasto", new Grid { Children = { Tab(SettingsTab.Midi), TouchBox.Layer(box) } }, 0);
         learning.Stop();
-        settings.GlobalManualMidi[PlayerSettings.GlobalKey(3, true)] = [new(pedalboard, 1), new(keyboards, 1), new(keyboards, 2)];
+        ConnectPicturedInputs(settings);
         var midi = Tab(SettingsTab.Midi);
         // (the page hears the MIDI once it is on screen)
         midi.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
@@ -117,6 +123,138 @@ internal static partial class Shots
         await draw("cartelle", Tab(SettingsTab.Folders), 0);
         await draw("registrazione e altro", Tab(SettingsTab.More), 0);
         MidiInput.Pictured = null;
+    }
+
+    /// <summary>RIPIENO_SCATTI_PAGINE=schermi|registri 06: only these pages are drawn again (not set: all of them).</summary>
+    private static bool Wanted(string name) =>
+        Environment.GetEnvironmentVariable("RIPIENO_SCATTI_PAGINE") is not { Length: > 0 } pages || pages.Split('|').Contains(name);
+
+    /// <summary>The made up MIDI inputs of the pictures, in place of those of the PC.</summary>
+    private static (string Keyboards, string Pedalboard) PicturedInputs()
+    {
+        string keyboards = L.Pick("Tastiere MIDI", "MIDI keyboards"), pedalboard = L.Pick("Pedaliera MIDI", "MIDI pedalboard");
+        MidiInput.Pictured = [keyboards, pedalboard];
+        return (keyboards, pedalboard);
+    }
+
+    /// <summary>Two keyboards and a pedalboard connected to the made up inputs.</summary>
+    private static void ConnectPicturedInputs(PlayerSettings settings)
+    {
+        var (keyboards, pedalboard) = PicturedInputs();
+        settings.GlobalManualMidi[PlayerSettings.GlobalKey(3, true)] = [new(pedalboard, 1), new(keyboards, 1), new(keyboards, 2)];
+    }
+
+    /// <summary>
+    /// The settings of one organ, tab by tab, in the real window with the organ loaded: the sound, a stop and a note voiced,
+    /// the look in each of its modes (user, 23 Dec 2026: one theme for each kind, the 3D organ too, and every style of the
+    /// stops), its keyboards, two made up screens, the reset.
+    /// </summary>
+    private static async Task OrganSettingsPages(string package, PlayerSettings settings, Func<string, Control, int, Task> draw)
+    {
+        ConnectPicturedInputs(settings);
+        Monitors.Pictured = [new(@"\\.\DISPLAY1", new ScreenRect(0, 0, 1920, 1080), true), new(@"\\.\DISPLAY2", new ScreenRect(1920, 0, 1920, 1080), false)];
+        string organ = OrganSession.OrganFileOf(package);
+        var plan = await Task.Run(() => MicrophoneSelection.Measure(organ, OrganLoader.ReadOdf(organ)));
+        var choices = new LoadChoices(plan, settings.LoadFor(package).Copy(), SampleCompression.DefaultReserve + (8L << 30));
+        choices.ApplyRecommended();
+        settings.KeepLoad(package, choices.Result with { Chosen = true });
+        using var session = new OrganSession(touchUserFiles: false, settings);
+        await session.LoadAsync(organ, new Halfway(), default);
+        var view = settings.ViewFor(session.Loaded!.OrganPath);
+        bool hasOwn = Ripieno.Player.Controls.GoPanelView.PanelCount(session) > 0;
+        var themes = Ripieno.Player.Themes.ConsoleTheme.All();
+
+        // Every background ready, or the pages would show the box that waits for them
+        await GroundsReady.For(null, ConsoleLook.Grounds(themes).Concat(themes));
+
+        // The page as the program shows it, in its frame over the console; what is touched on it, touched once it is on screen
+        async Task Page(string name, Action<MainWindow> open, Action<Control>? touch = null, int settle = 3000)
+        {
+            if (!Wanted(name)) return;
+            await GroundsReady.For(null, [ConsolePage.GroundOf(session)]);
+            var window = new MainWindow(settings)
+            {
+                Width = 1920, Height = 1080, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Position = Away, Opacity = 0,
+            };
+            window.Show();
+            open(window);
+            await Task.Delay(500);
+            var page = ContentOf(window);
+            if (touch != null) page.AttachedToVisualTree += (_, _) => DispatcherTimer.RunOnce(() => touch(page), TimeSpan.FromMilliseconds(600));
+            await draw(name, page, settle);
+            window.CloseUnasked();
+        }
+        Task Tab(string name, OrganSettingsTab tab, Action<Control>? touch = null, int settle = 3000) =>
+            Page(name, w => w.ShowOrganSettings(session, hasOwn, tab), touch, settle);
+        static IEnumerable<T> All<T>(Control page) where T : Control =>
+            global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(page).OfType<T>().Where(c => c.IsEffectivelyVisible);
+        static void Press(Control page, string text) =>
+            All<Button>(page).Last(b => (b.Content as string ?? (b.Content as TextBlock)?.Text) == text)
+                .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+        await Page("console", w => w.ShowConsole(session));
+        await Tab("suono", OrganSettingsTab.Sound);
+        void PickStop(Control page)
+        {
+            var list = All<ListBox>(page).First();
+            list.SelectedItem = list.Items.OfType<ListBoxItem>().First(i => i.Content is string s && s.EndsWith("Principal 8'") && !s.StartsWith("Pedal"));
+        }
+        await Tab("intonazione", OrganSettingsTab.Voicing, PickStop);
+        await Tab("intonazione nota", OrganSettingsTab.Voicing, p =>
+        {
+            PickStop(p);
+            DispatcherTimer.RunOnce(() => All<Button>(p).Where(b => b.Width == 64).ElementAt(24).RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)), TimeSpan.FromMilliseconds(300));
+        });
+
+        // The look: what the «Console» button shows, one example for each kind, in the gallery and full screen
+        async Task Kind(string name, ConsoleMode mode, LookPart part = LookPart.Keys)
+        {
+            ConsoleLookChoices.KeepMode(mode, view, hasOwn);
+            if (!Wanted("aspetto " + name) && !Wanted("console " + name)) return;
+            if (mode == ConsoleMode.Solid3D)
+            {
+                // its small pictures made ahead, or the page would show the box that waits for them
+                var pictures = new StackPanel { Children = { Ripieno.Player.Controls.Organ3D.Console3DPage.Previews(session, view).Organ } };
+                foreach (var look in ConsoleLookChoices.Of(LookPart.Keys, themes, solid: true))
+                    pictures.Children.Add(Ripieno.Player.Controls.Organ3D.Console3DPage.Card(session, look.Name, view.Pedals3DName, wholeOrgan: true));
+                await WithPage(pictures, 960, 540, async () => { await Task.Delay(1000); await Ripieno.Player.Controls.Organ3D.PictureConsoleView.AllMade(); });
+            }
+            await Tab("aspetto " + name, OrganSettingsTab.Look, part == LookPart.Keys ? p => Press(p, ConsoleLookChoices.Title(part, mode == ConsoleMode.Perspective, mode == ConsoleMode.Solid3D, mode == ConsoleMode.Special)) : null, 9000);
+            await draw("console " + name, new PageHost(ConsolePage.Create(session).View), 4000);
+        }
+        await Kind("originale", ConsoleMode.Original, LookPart.Stops);
+        view.ConsoleKeyboards = true;
+        await Kind("a tema", ConsoleMode.Themed, LookPart.Stops);
+        await Tab("aspetto registri sotto", OrganSettingsTab.Look, p => { foreach (var s in All<ScrollViewer>(p)) s.ScrollToEnd(); }, 4000);
+        await Kind("speciale", ConsoleMode.Special);
+        await Kind("in prospettiva", ConsoleMode.Perspective);
+        await Kind("3D", ConsoleMode.Solid3D);
+
+        // Every style of the stops on the whole console, its name under it
+        ConsoleLookChoices.KeepMode(ConsoleMode.Themed, view, hasOwn);
+        int number = 0;
+        foreach (var choice in ConsoleLookChoices.Of(LookPart.Stops, themes))
+        {
+            // (the plain list is not a style of the stops)
+            if (themes.First(t => t.Name == choice.Name).Style == Ripieno.Player.Themes.PieceStyle.List) continue;
+            ConsoleLookChoices.Keep(LookPart.Stops, choice.Name, settings, view, themes);
+            await GroundsReady.For(null, [ConsolePage.GroundOf(session)]);
+            var caption = new Border
+            {
+                Background = Look.Ground, Padding = new global::Avalonia.Thickness(0, 14),
+                Child = new TextBlock { Text = L.T(choice.Name), FontSize = 34, FontFamily = Look.Display, Foreground = Look.Brass, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center },
+            };
+            DockPanel.SetDock(caption, Dock.Bottom);
+            await draw($"registri {++number:00}", new PageHost(new DockPanel { Children = { caption, ConsolePage.Create(session).View } }), 1000);
+        }
+
+        ConsoleLookChoices.KeepMode(ConsoleMode.Original, view, hasOwn);
+        await Tab("tastiere", OrganSettingsTab.Keyboards);
+        view.Screens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [@"\\.\DISPLAY2"] = "keys" };
+        await Tab("schermi", OrganSettingsTab.Screens);
+        await Tab("ripristino", OrganSettingsTab.Reset);
+        MidiInput.Pictured = null;
+        Monitors.Pictured = null;
     }
 
     /// <summary>The load settings in the states the voice explains, the organ really being loaded, and its console.</summary>

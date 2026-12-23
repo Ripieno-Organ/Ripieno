@@ -19,8 +19,12 @@ public sealed record MonitorInfo(string Device, ScreenRect Bounds, bool IsPrimar
 /// </summary>
 public static partial class Monitors
 {
+    /// <summary>Screens made up for the pictures of the demonstration videos, in place of those of the PC (null: the real ones).</summary>
+    internal static IReadOnlyList<MonitorInfo>? Pictured { get; set; }
+
     public static List<MonitorInfo> All()
     {
+        if (Pictured != null) return [.. Pictured];
         var list = new List<MonitorInfo>();
         if (!OperatingSystem.IsWindows()) return list;
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (handle, _, _, _) =>
@@ -33,7 +37,7 @@ public static partial class Monitors
 
     /// <summary>The screen holding most of the window with this Win32 handle.</summary>
     public static MonitorInfo? OfHandle(IntPtr hwnd) =>
-        hwnd == IntPtr.Zero || !OperatingSystem.IsWindows() ? null : Info(MonitorFromWindow(hwnd, MonitorDefaultToNearest));
+        Pictured != null || hwnd == IntPtr.Zero || !OperatingSystem.IsWindows() ? null : Info(MonitorFromWindow(hwnd, MonitorDefaultToNearest));
 
     private static MonitorInfo? Info(IntPtr monitor)
     {

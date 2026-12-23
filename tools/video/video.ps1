@@ -3,8 +3,8 @@
 # pictures (library), and the music. Work files in %LocalAppData%\RipienoVideo\lavoro; the music and the import are made
 # only when they are not there.
 # -Organi: the folder of the organ packages the music is played on. -Set: the folder of the file that is imported.
-# -SoloScatti: stops after the pictures.
-param([Parameter(Mandatory)][string]$Copione, [string]$Organi = 'E:\Organi Ripieno', [string]$Set = 'E:\Collaudo\video-importazione\Scaricati', [switch]$SoloScatti)
+# -SoloScatti: stops after the pictures. -Pagine 'schermi|registri 06': draws only these pages again, the others stay.
+param([Parameter(Mandatory)][string]$Copione, [string]$Organi = 'E:\Organi Ripieno', [string]$Set = 'E:\Collaudo\video-importazione\Scaricati', [switch]$SoloScatti, [string]$Pagine = '')
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $base = Join-Path $env:LOCALAPPDATA 'RipienoVideo'
@@ -42,6 +42,7 @@ if ($import) {
 
 # One picture run for both languages at the same time: each process keeps the variables it was started with
 $env:RIPIENO_SCATTI_SCALA = '2'
+$env:RIPIENO_SCATTI_PAGINE = $Pagine
 function Invoke-Shots([string]$size, [string]$only) {
     $running = foreach ($language in 'it', 'en') {
         $env:RIPIENO_SCATTI_LINGUA = $language; $env:RIPIENO_SCATTI_MISURA = $size; $env:RIPIENO_SCATTI_SOLO = $only
@@ -50,7 +51,7 @@ function Invoke-Shots([string]$size, [string]$only) {
         Start-Process "$work\app\Ripieno.exe" "--scatti `"$work\scatti\$language`"" -PassThru -WindowStyle Hidden
     }
     foreach ($shots in $running) {
-        if (-not $shots.WaitForExit(180000)) { $shots.Kill(); Write-Warning "Scatti fermati dopo 180 s: $size $only" }
+        if (-not $shots.WaitForExit(900000)) { $shots.Kill(); Write-Warning "Scatti fermati dopo 900 s: $size $only" }
     }
 }
 foreach ($page in $spec.shots) { Invoke-Shots $page.size $page.only }
@@ -69,7 +70,7 @@ if ($spec.library) {
     Test-Exit 'Lettera del disco'
     try {
         $env:RIPIENO_SCATTI_VIDEO = "$letter\"
-        # library.pages: which video the pages are for (importa, carica, generali); only the import shows the library still empty
+        # library.pages: which video the pages are for (importa, carica, generali, organo); only the import shows the library still empty
         if ($spec.library.pages -eq 'importa') { Invoke-Shots '1920x1080' 'importa' }
         foreach ($folders in $names.Values) {
             Get-ChildItem $imported -File | ForEach-Object { New-Item -ItemType HardLink "$stage\$($folders[0])\$($_.Name)" -Target $_.FullName | Out-Null }

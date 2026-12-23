@@ -12,6 +12,9 @@ if not exist "%SRC%\CMakeLists.txt" (
   git clone --quiet https://github.com/PortAudio/portaudio "%SRC%" || exit /b 1
   git -C "%SRC%" checkout --quiet 7c45fed || exit /b 1
 )
+rem The ASIO SDK of 2025 includes its own files from its root (common/..., host/...), which PortAudio does not pass: cl.exe
+rem takes it from the CL variable
+set CL=/I"%OUT%\ASIOSDK" %CL%
 rem PDBALTPATH: only the name of the .pdb inside the DLL, not the folder it was built in
 %CMAKE% -S "%SRC%" -B "%OUT%" -A x64 -DPA_USE_ASIO=ON -DPA_USE_WASAPI=ON -DPA_USE_DS=OFF -DPA_USE_WDMKS=OFF -DPA_USE_WMME=OFF -DBUILD_SHARED_LIBS=ON -DPA_BUILD_TESTS=OFF -DPA_BUILD_EXAMPLES=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_SHARED_LINKER_FLAGS=/PDBALTPATH:%%_PDB%%" || exit /b 1
 %CMAKE% --build "%OUT%" --config Release || exit /b 1

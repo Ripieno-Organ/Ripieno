@@ -92,10 +92,16 @@ def card(lines):
     return image
 
 
-def picture(scene, lang, shots):
+def shown(scene, lang, shots):
+    """The page files of a scene: none for a card, one, or many («pages»: one after the other for the same time)."""
+    names = [] if "card" in scene else scene.get("pages") or [scene["page"]]
+    return [shots / lang / (name + ".png") for name in names]
+
+
+def picture(scene, lang, shots, page=0):
     if "card" in scene:
         return card(scene["card"][lang]), None
-    image = Image.open(shots / lang / (scene["page"] + ".png")).convert("RGB")
+    image = Image.open(shown(scene, lang, shots)[page]).convert("RGB")
     if "focus" in scene:   # [from x, to x] of the column spoken about: what is beside it goes nearly dark
         left, right = (v * SCALE for v in scene["focus"])
         dark = Image.blend(Image.new("RGB", image.size, GROUND), image, 0.12)
@@ -107,7 +113,8 @@ def picture(scene, lang, shots):
 def segment(scene, n, last, lang, shots, target):
     """One scene. Every frame is drawn here: the crop moves by fractions of a pixel, with no jitter. A scene drawn once
     with the same page, movement and length is kept in «scene»: a change to a video draws only what changed."""
-    page = b"" if "card" in scene else (shots / lang / (scene["page"] + ".png")).read_bytes()
+    pages = shown(scene, lang, shots)
+    page = b"".join(p.read_bytes() for p in pages)
     what = {k: scene.get(k) for k in ("from", "to", "focus")} | {"card": scene.get("card", {}).get(lang), "n": n, "last": last,
             "tool": hashlib.sha1(Path(__file__).read_bytes()).hexdigest()}
     kept = VOICES / "scene" / (hashlib.sha1(json.dumps(what, sort_keys=True).encode() + page).hexdigest() + ".mp4")
@@ -118,8 +125,11 @@ def segment(scene, n, last, lang, shots, target):
                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-threads", "2", "-pix_fmt", "yuv420p", str(target)], stdin=subprocess.PIPE)
     black = Image.new("RGB", (W, H), GROUND)
     image, move = picture(scene, lang, shots)
-    still = None
+    still, turn, turned = None, 0, None   # turned: the page before, fading into the one after it
     for k in range(n):
+        if len(pages) > 1 and k * len(pages) // n != turn:
+            turn, turned, still = k * len(pages) // n, (k, frame), None
+            image, move = picture(scene, lang, shots, turn)
         if move is None:
             frame = image
         else:
@@ -130,6 +140,8 @@ def segment(scene, n, last, lang, shots, target):
                 box = tuple(v * SCALE for v in (x, y, x + w, y + w * H / W))
                 still = ((x, y, w), image.resize((W, H), Image.Resampling.BICUBIC, box=box))
             frame = still[1]
+            if turned and k - turned[0] < 0.25 * FPS:
+                frame = Image.blend(turned[1], frame, (k - turned[0] + 1) / (0.25 * FPS + 1))
         light = min(1, (k + 1) / (FADE * FPS), (n - k) / ((2.0 if last else FADE) * FPS))
         ff.stdin.write((frame if light >= 1 else Image.blend(black, frame, light)).tobytes())
     ff.stdin.close()
@@ -166,7 +178,7 @@ def main():
     for i, scene in enumerate(spec["scenes"]):
         spoken = max(sum(seconds(work / f"{l}-{i}-{j}.wav") + GAP for j in range(len(scene[l]))) for l in LANGS)
         lead = spec["music"]["intro"] if i == 0 else SCENE_PAUSE
-        plan.append((t, lead + spoken + SCENE_PAUSE))
+        plan.append((t, max(lead + spoken + SCENE_PAUSE, scene.get("lasts", 0))))
         t += plan[-1][1]
     total = t + spec["music"]["outro"]
 
