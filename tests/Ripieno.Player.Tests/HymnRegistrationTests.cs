@@ -11,6 +11,15 @@ public class HymnRegistrationTests
         Assert.Equal(["GO  Principale 8'", "GO  Ottava 4'"], Pick(["GO  Principale 8'", "GO  Viola da Gamba 8'", "GO  Flauto a camino 8'", "GO  Voce umana 8'", "GO  Ottava 4'", "GO  Cornetto 2 2/3'", "GO  Ripieno 4 file 1 1/3'"]));
 
     [Fact]
+    public void A_stop_divided_in_two_is_drawn_whole()
+    {
+        // Bureå funeral chapel: B = bass half, D = treble half, and one of the two spelt another way
+        string[] names = ["Salicional 8' B", "Salicional 8' D", "Gedakt 8' B", "Gedackt 8' D", "Rörflöjt 4' B", "Rörflöjt 4' D"];
+        Assert.Equal(["Salicional 8' B", "Salicional 8' D"], Pick(names));
+        Assert.Equal(["Gedakt 8' B", "Gedackt 8' D"], Pick(names[2..4]));
+    }
+
+    [Fact]
     public void German_and_french_names_are_recognised()
     {
         Assert.Equal(["HW  Prinzipal 8'"], Pick(["HW  Gedackt 8'", "HW  Prinzipal 8'", "HW  Mixtur 4 fach"]));

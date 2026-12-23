@@ -340,7 +340,7 @@ public sealed partial class WholeOrganPack : IDisposable
         var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string key in pack.Attachments)
         {
-            string target = Path.GetFullPath(Path.Combine(folder, key));
+            string target = Path.GetFullPath(Path.Combine(folder, OfThisSystem(key)));
             if (!target.StartsWith(aperti, StringComparison.OrdinalIgnoreCase))
             {
                 var parts = key.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".." && p != "." && !p.Contains(':'));
@@ -404,11 +404,17 @@ public sealed partial class WholeOrganPack : IDisposable
         File.WriteAllLines(organ, lines, System.Text.Encoding.Latin1);
     }
 
+    /// <summary>
+    /// A key of the package as a path of this system: a package made on Windows writes «Fourier\Stop001\…», which on Android,
+    /// Linux and macOS is the name of one file and not a file in two folders (23 Dec 2026, the phone found no live stop).
+    /// </summary>
+    private static string OfThisSystem(string key) => key.Replace('\\', Path.DirectorySeparatorChar);
+
     /// <summary>A key as a path inside <paramref name="folder"/>; a key leading out of it (a damaged or forged package) is refused.</summary>
     private static string Inside(string folder, string key)
     {
         string root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
-        string full = Path.GetFullPath(Path.Combine(root, key));
+        string full = Path.GetFullPath(Path.Combine(root, OfThisSystem(key)));
         if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(L.T("Percorso non valido nella cache:") + key);
         return full;
     }
@@ -767,11 +773,11 @@ public sealed partial class WholeOrganPack : IDisposable
 
         using var r = new BinaryReader(new MemoryStream(index), Encoding.UTF8);
         string name = r.ReadString();
-        string organFile = r.ReadString();
+        string organFile = OfThisSystem(r.ReadString());
         var attachments = new Dictionary<string, Attachment>(StringComparer.OrdinalIgnoreCase);
         for (int i = r.ReadInt32(); i > 0; i--)
         {
-            string key = r.ReadString();
+            string key = OfThisSystem(r.ReadString());
             var a = new Attachment(r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt32(), r.ReadBoolean());
             if (a.Offset < 0 || a.Stored < 0 || a.Size < 0 || a.Offset + a.Stored > indexStart) return null;
             attachments[key] = a;
@@ -780,7 +786,7 @@ public sealed partial class WholeOrganPack : IDisposable
         var entries = new Dictionary<string, Entry>(count, StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < count; i++)
         {
-            string file = r.ReadString();
+            string file = OfThisSystem(r.ReadString());
             long size = r.ReadInt64(), ticks = r.ReadInt64();
             var layout = (Layout)r.ReadByte();
             int channels = r.ReadInt32(), rate = r.ReadInt32(), cue = r.ReadInt32(), unity = r.ReadInt32();

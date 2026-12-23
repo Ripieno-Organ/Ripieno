@@ -1,6 +1,6 @@
 @echo off
 rem Builds portaudio.dll (x64, static CRT, ASIO + WASAPI) from github.com/PortAudio/portaudio, commit 7c45fed, cloned into
-rem refs\PortAudio when it is not there yet. CMake downloads the Steinberg ASIO SDK (GPLv3 or Steinberg licence) by itself.
+rem refs\PortAudio when it is not there yet. With the Steinberg ASIO SDK (GPLv3 or Steinberg licence), downloaded below.
 rem Needs git and the Visual Studio Build Tools (C++); CMake is taken from the PATH, else from the Build Tools. Used on the
 rem developer's PC and by the GitHub release build alike.
 setlocal
@@ -12,10 +12,12 @@ if not exist "%SRC%\CMakeLists.txt" (
   git clone --quiet https://github.com/PortAudio/portaudio "%SRC%" || exit /b 1
   git -C "%SRC%" checkout --quiet 7c45fed || exit /b 1
 )
-rem The ASIO SDK of 2025 includes its own files from its root (common/..., host/...), which PortAudio does not pass: cl.exe
-rem takes it from the CL variable
-set CL=/I"%OUT%\ASIOSDK" %CL%
+rem ASIO SDK 2.3.4 from Steinberg, checked by its SHA-256: PortAudio by itself takes the newest one, and it does not compile
+rem with 2.3.5 of 10 Dec 2026 (long became ASIOInt32, github.com/PortAudio/portaudio/issues/1209)
+set SDK=%TEMP%\ASIO-SDK_2.3.4.zip
+if not exist "%SDK%" curl -fsSL -o "%SDK%" https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip || exit /b 1
+certutil -hashfile "%SDK%" SHA256 | findstr /i d5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca >nul || (echo ASIO SDK: wrong SHA-256, delete %SDK% & exit /b 1)
 rem PDBALTPATH: only the name of the .pdb inside the DLL, not the folder it was built in
-%CMAKE% -S "%SRC%" -B "%OUT%" -A x64 -DPA_USE_ASIO=ON -DPA_USE_WASAPI=ON -DPA_USE_DS=OFF -DPA_USE_WDMKS=OFF -DPA_USE_WMME=OFF -DBUILD_SHARED_LIBS=ON -DPA_BUILD_TESTS=OFF -DPA_BUILD_EXAMPLES=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_SHARED_LINKER_FLAGS=/PDBALTPATH:%%_PDB%%" || exit /b 1
+%CMAKE% -S "%SRC%" -B "%OUT%" -A x64 -DPA_USE_ASIO=ON "-DASIO_SDK_ZIP_PATH=%SDK:\=/%" -DPA_USE_WASAPI=ON -DPA_USE_DS=OFF -DPA_USE_WDMKS=OFF -DPA_USE_WMME=OFF -DBUILD_SHARED_LIBS=ON -DPA_BUILD_TESTS=OFF -DPA_BUILD_EXAMPLES=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_SHARED_LINKER_FLAGS=/PDBALTPATH:%%_PDB%%" || exit /b 1
 %CMAKE% --build "%OUT%" --config Release || exit /b 1
 copy /y "%OUT%\Release\portaudio.dll" "%~dp0portaudio.dll" || exit /b 1

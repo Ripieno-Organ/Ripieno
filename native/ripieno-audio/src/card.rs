@@ -278,3 +278,28 @@ pub unsafe extern "C" fn ripieno_card_portaudio_callback(
     let out = unsafe { std::slice::from_raw_parts_mut(output as *mut f32, card.channels() * frames as usize) };
     if card.render(out) { PA_CONTINUE } else { PA_ABORT }
 }
+
+/// AAudio's data callback (Android, 23 Dec 2026) for a float32 output stream of the card's channels whose user data
+/// is a `Card`. The stream itself is opened by the program; the underruns are AAudio's own count.
+///
+/// # Safety
+/// `user` must come from `ripieno_card_new` and outlive the stream; `output` must hold `channels * frames` floats.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_card_aaudio_callback(_stream: *mut c_void, user: *mut c_void, output: *mut c_void, frames: i32) -> i32 {
+    const CONTINUE: i32 = 0;
+    const STOP: i32 = 1;
+    if user.is_null() || output.is_null() || frames <= 0 {
+        return STOP;
+    }
+    let card = unsafe { &*(user as *const Card) };
+    let out = unsafe { std::slice::from_raw_parts_mut(output as *mut f32, card.channels() * frames as usize) };
+    if card.render(out) { CONTINUE } else { STOP }
+}
+
+/// The address of the function to give AAudio as the data callback (user data = the card).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ripieno_card_aaudio() -> *const c_void {
+    ripieno_card_aaudio_callback as *const c_void
+}

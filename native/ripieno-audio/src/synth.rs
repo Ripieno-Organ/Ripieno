@@ -950,6 +950,20 @@ impl SynthVoice {
     /// The LANES harmonics from `h` on, `m` samples, added into `acc`.
     #[inline(always)]
     fn group<const C: usize, const FMA: bool>(&mut self, h: usize, m: usize) {
+        // 32-bit ARM: the compiler never makes vector loops of f32 there by itself (its NEON rounds denormals to zero)
+        #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+        {
+            // SAFETY: the target is compiled with NEON
+            unsafe { self.group_neon::<C>(h, m) };
+            return;
+        }
+        #[cfg(not(all(target_arch = "arm", target_feature = "neon")))]
+        self.group_plain::<C, FMA>(h, m);
+    }
+
+    #[cfg(not(all(target_arch = "arm", target_feature = "neon")))]
+    #[inline(always)]
+    fn group_plain<const C: usize, const FMA: bool>(&mut self, h: usize, m: usize) {
         type Lanes = [f32; LANES];
         #[inline(always)]
         fn mad<const FMA: bool>(a: f32, b: f32, c: f32) -> f32 {
@@ -1013,6 +1027,69 @@ impl SynthVoice {
             let at = ch * p + h..ch * p + h + LANES;
             self.wr[at.clone()].copy_from_slice(&wr[ch]);
             self.wi[at].copy_from_slice(&wi[ch]);
+        }
+    }
+
+    /// `group_plain` written with the NEON instructions of 32-bit phones (23 Dec 2026, Galaxy A13): the same sums, 4 numbers
+    /// at a time, half of the LANES harmonics after the other so that everything stays in the 16 registers.
+    #[cfg(all(target_arch = "arm", target_feature = "neon"))]
+    #[inline(always)]
+    unsafe fn group_neon<const C: usize>(&mut self, h: usize, m: usize) {
+        use core::arch::arm::*;
+        const { assert!(LANES == 8) };
+        let p = self.padded;
+        assert!(h + LANES <= p && self.re.len() >= p && self.im.len() >= p && self.c.len() >= p && self.s.len() >= p && self.c2.len() >= p && self.s2.len() >= p);
+        assert!(self.wr.len() >= C * p && self.wi.len() >= C * p && self.dr.len() >= C * p && self.di.len() >= C * p && self.acc.len() >= m * C);
+        // SAFETY: every index is under the lengths just checked
+        unsafe {
+            for half in [0, 4] {
+                let k = h + half;
+                let (mut r, mut i) = (vld1q_f32(self.re.as_ptr().add(k)), vld1q_f32(self.im.as_ptr().add(k)));
+                let (c, s) = (vld1q_f32(self.c.as_ptr().add(k)), vld1q_f32(self.s.as_ptr().add(k)));
+                let (c2, s2) = (vld1q_f32(self.c2.as_ptr().add(k)), vld1q_f32(self.s2.as_ptr().add(k)));
+                let zero = vdupq_n_f32(0.0);
+                let (mut wr, mut wi, mut dr, mut di) = ([zero; C], [zero; C], [zero; C], [zero; C]);
+                for ch in 0..C {
+                    wr[ch] = vld1q_f32(self.wr.as_ptr().add(ch * p + k));
+                    wi[ch] = vld1q_f32(self.wi.as_ptr().add(ch * p + k));
+                    dr[ch] = vld1q_f32(self.dr.as_ptr().add(ch * p + k));
+                    di[ch] = vld1q_f32(self.di.as_ptr().add(ch * p + k));
+                }
+                let (mut r1, mut i1) = (vmlsq_f32(vmulq_f32(r, c), i, s), vmlaq_f32(vmulq_f32(i, c), r, s));
+                let mut acc = self.acc.as_mut_ptr() as *mut f32;
+                macro_rules! add {
+                    ($r:expr, $i:expr) => {
+                        for ch in 0..C {
+                            let to = acc.add(ch * LANES + half);
+                            let mut a = vmlaq_f32(vld1q_f32(to), $r, wr[ch]);
+                            wr[ch] = vaddq_f32(wr[ch], dr[ch]);
+                            if ch > 0 {
+                                a = vmlsq_f32(a, $i, wi[ch]);
+                                wi[ch] = vaddq_f32(wi[ch], di[ch]);
+                            }
+                            vst1q_f32(to, a);
+                        }
+                        acc = acc.add(C * LANES);
+                    };
+                }
+                for _ in 0..m / 2 {
+                    add!(r, i);
+                    add!(r1, i1);
+                    (r, i) = (vmlsq_f32(vmulq_f32(r, c2), i, s2), vmlaq_f32(vmulq_f32(i, c2), r, s2));
+                    (r1, i1) = (vmlsq_f32(vmulq_f32(r1, c2), i1, s2), vmlaq_f32(vmulq_f32(i1, c2), r1, s2));
+                }
+                if m % 2 == 1 {
+                    add!(r, i);
+                    (r, i) = (r1, i1);
+                }
+                let _ = acc;
+                vst1q_f32(self.re.as_mut_ptr().add(k), r);
+                vst1q_f32(self.im.as_mut_ptr().add(k), i);
+                for ch in 0..C {
+                    vst1q_f32(self.wr.as_mut_ptr().add(ch * p + k), wr[ch]);
+                    vst1q_f32(self.wi.as_mut_ptr().add(ch * p + k), wi[ch]);
+                }
+            }
         }
     }
 }

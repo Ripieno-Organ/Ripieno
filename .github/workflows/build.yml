@@ -31,9 +31,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./tools/build-native.ps1
           cmd /c src\Ripieno.Avalonia\Native\build-portaudio.cmd
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/build-native.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: native-audio-${{ runner.os }}

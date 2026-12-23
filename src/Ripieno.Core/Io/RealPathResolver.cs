@@ -16,7 +16,7 @@ public static class RealPathResolver
     // so each directory is listed once.
     // Keyed as the file system compares names: two folders that differ only in case are two folders on Linux
     private static readonly Dictionary<string, Dictionary<string, string>> DirectoryCache =
-        new(OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        new(OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A file named in an organ, found whatever the case of its name (20 Nov 2026, Linux): the .organ files are written

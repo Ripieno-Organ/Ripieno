@@ -11,12 +11,14 @@ use std::thread::{self, JoinHandle};
 
 use crate::voice::Voice;
 
-/// Below this many voices the wake-up costs more than it saves.
-const MIN_VOICES_FOR_PARALLEL: usize = 48;
+/// Below this many voices the wake-up costs more than it saves. A phone's core takes some 3 % of a block for one pipe made
+/// live (Galaxy A13, 23 Dec 2026), twenty times a PC's: there a few voices are already worth another core.
+const MIN_VOICES_FOR_PARALLEL: usize = if PHONE { 4 } else { 48 };
 /// Voices per thread below which one more thread is not worth waking.
-const MIN_VOICES_PER_THREAD: usize = 24;
+const MIN_VOICES_PER_THREAD: usize = if PHONE { 2 } else { 24 };
 const MAX_CHUNK: usize = 64;
-const MIN_CHUNK: usize = 8;
+const MIN_CHUNK: usize = if PHONE { 1 } else { 8 };
+const PHONE: bool = cfg!(target_os = "android");
 const MAX_WORKERS: usize = 8;
 
 /// One voice to mix this block, with the targets its gains glide to (the engine's own: C# no longer sees it).
@@ -329,5 +331,17 @@ fn boost_thread() {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+/// Android: the nice value of the system's own audio threads (THREAD_PRIORITY_AUDIO), which an app may give to its threads.
+#[cfg(target_os = "android")]
+fn boost_thread() {
+    unsafe extern "C" {
+        fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+    }
+    const PRIO_PROCESS: i32 = 0; // with 0 = the calling thread
+    unsafe {
+        let _ = setpriority(PRIO_PROCESS, 0, -16);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "android")))]
 fn boost_thread() {}

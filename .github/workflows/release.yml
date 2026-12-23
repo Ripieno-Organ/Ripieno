@@ -31,9 +31,9 @@ jobs:
       - name: Native libraries (audio engine, 3D renderer, PortAudio)
         shell: pwsh
         run: |
-          ./tools/build-native.ps1
           cmd /c src\Ripieno.Avalonia\Native\build-portaudio.cmd
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/build-native.ps1
       - name: Tests
         shell: bash
         run: |

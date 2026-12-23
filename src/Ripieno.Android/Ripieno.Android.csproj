@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ripieno light for Android phones, TRIAL (23 Dec 2026): one organ in Fourier and the pieces of Canti, to measure what a phone
+       can do. Not in Ripieno.sln: it needs the .NET Android workload, the Android SDK and a JDK (docs/claude-memory/android-light-trial-23dec.md). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Ripieno.Android</RootNamespace>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <ApplicationId>it.ripieno.light</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <!-- -p:Processori=android-arm = one kind only, half the size (the property is ours: RuntimeIdentifiers given to the build would reach the shared projects) -->
+    <Processori Condition="'$(Processori)' == ''">android-arm;android-arm64</Processori>
+    <RuntimeIdentifiers>$(Processori)</RuntimeIdentifiers>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- Compiled ahead (a phone is slow at doing it while it plays), which asks for trimming: only the system's libraries are
+         trimmed, and not the ones the cantos are read with (System.Text.Json by reflection) -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <AndroidStoreUncompressedFileExtensions>.ripienoCache;.zip</AndroidStoreUncompressedFileExtensions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ripieno.Player.Engine\Ripieno.Player.Engine.csproj" />
+    <!-- Reading of scans: not in the light app, and tens of MB for each kind of processor -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.29.0" ExcludeAssets="native;build;buildTransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="System.Text.Json" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Collections" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Private.CoreLib" RootMode="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- made by tools/build-native-android.sh -->
+    <AndroidNativeLibrary Include="Native\armeabi-v7a\libripieno_audio.so" Abi="armeabi-v7a" />
+    <AndroidNativeLibrary Include="Native\arm64-v8a\libripieno_audio.so" Abi="arm64-v8a" />
+    <AndroidAsset Include="Organo\organo.ripienoCache" LogicalName="organo.ripienoCache" />
+  </ItemGroup>
+
+  <!-- The pieces in one zip: their names have accents and signs the Android asset tools refuse -->
+  <Target Name="PackPieces" BeforeTargets="UpdateAndroidAssets;_ComputeAndroidAssetsPaths;BeforeBuild">
+    <ItemGroup>
+      <Piece Include="..\..\Canti\*.cantoRipieno;..\..\Canti\*.txt;..\..\licenses\Suzuchan*.txt" />
+    </ItemGroup>
+    <RemoveDir Directories="$(IntermediateOutputPath)brani" />
+    <Copy SourceFiles="@(Piece)" DestinationFolder="$(IntermediateOutputPath)brani" />
+    <ZipDirectory SourceDirectory="$(IntermediateOutputPath)brani" DestinationFile="$(MSBuildProjectDirectory)\Organo\brani.zip" Overwrite="true" />
+    <ItemGroup>
+      <AndroidAsset Include="Organo\brani.zip" LogicalName="brani.zip" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The engine's own files for the PC (its DLL, the OCR models, tens of MB) have no place in the app -->
+  <Target Name="LeaveOutPcFiles" AfterTargets="GetCopyToOutputDirectoryItems">
+    <ItemGroup>
+      <AllItemsFullPathWithTargetPath Remove="@(AllItemsFullPathWithTargetPath)" Condition="$([System.String]::new('%(TargetPath)').StartsWith('OCR')) Or '%(Extension)' == '.dll' Or '%(Extension)' == '.onnx'" />
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)" Condition="'%(Extension)' == '.onnx' Or '%(Filename)' == 'ripieno_audio'" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)" Condition="'%(Extension)' == '.onnx'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

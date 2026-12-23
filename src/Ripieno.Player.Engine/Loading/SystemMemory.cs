@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Ripieno.Player.Engine.Loading;
 
 /// <summary>
-/// Physical memory of the PC: Windows (GlobalMemoryStatusEx), Linux (/proc/meminfo), macOS (sysctl + the VM
+/// Physical memory of the PC: Windows (GlobalMemoryStatusEx), Linux and Android (/proc/meminfo), macOS (sysctl + the VM
 /// statistics), 20 Nov 2026. Elsewhere, or when the system does not answer, a guess from the GC: the total, which as
 /// "free" is too generous, so the RAM guard of the load is only as good as the system that answers.
 /// </summary>
@@ -16,7 +16,7 @@ public static class SystemMemory
         try
         {
             if (OperatingSystem.IsWindows() && Windows(out var status)) return (long)status.TotalPhys;
-            if (OperatingSystem.IsLinux() && MemInfo("MemTotal:") is long linux) return linux;
+            if ((OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) && MemInfo("MemTotal:") is long linux) return linux;
             if (OperatingSystem.IsMacOS() && MacTotal() is long mac) return mac;
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or IOException or UnauthorizedAccessException) { }
@@ -30,7 +30,7 @@ public static class SystemMemory
         {
             if (OperatingSystem.IsWindows() && Windows(out var status)) return (long)status.AvailPhys;
             // MemAvailable: free + the caches the kernel gives back at once (what "free -h" calls available)
-            if (OperatingSystem.IsLinux() && MemInfo("MemAvailable:") is long linux) return linux;
+            if ((OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) && MemInfo("MemAvailable:") is long linux) return linux;
             if (OperatingSystem.IsMacOS() && MacAvailable() is long mac) return mac;
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or IOException or UnauthorizedAccessException) { }
@@ -81,12 +81,12 @@ public static class SystemMemory
     // --- Linux ---
 
     /// <summary>A line of /proc/meminfo («MemAvailable:   123456 kB») in bytes; null when missing.</summary>
-    internal static long? MemInfo(string key, string path = "/proc/meminfo")
+    public static long? MemInfo(string key, string path = "/proc/meminfo")
     {
         foreach (var line in File.ReadLines(path))
         {
             if (!line.StartsWith(key, StringComparison.Ordinal)) continue;
-            var parts = line[key.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var parts = line[key.Length..].Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);   // /proc/self/status has tabs
             if (parts.Length > 0 && long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long kb))
                 return kb * 1024;
         }

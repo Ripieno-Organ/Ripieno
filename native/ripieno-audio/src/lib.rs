@@ -4,6 +4,8 @@
 //! Step 1: one voice. `ripieno_voice_mix` mixes one voice on its own (tests). It was checked bit for bit against the
 //! C# engine it was ported from, removed on 21 Nov 2026: this is now the only engine and the reference.
 
+#![cfg_attr(all(target_arch = "arm", target_os = "android"), feature(stdarch_arm_neon_intrinsics))]
+
 mod back;
 mod card;
 mod console;

@@ -26,7 +26,7 @@ public static partial class HymnRegistration
         if (p8 >= 0) chosen.Add(p8);
         int p4 = Find(names, PrincipalWords, 4, exclude: p8);
         if (p4 >= 0 && p8 >= 0) chosen.Add(p4);
-        return chosen.ToArray();
+        return WithOtherHalves(names, chosen);
     }
 
     /// <summary>Index of the stop to draw on the pedal, -1 when none fits: a soft 16' bass, else a bass or flue at 8'.</summary>
@@ -73,7 +73,7 @@ public static partial class HymnRegistration
                 foreach (int i in AllNamed(names, MixtureWords)) Add(i);
                 break;
         }
-        return chosen.ToArray();
+        return WithOtherHalves(names, chosen);
     }
 
     /// <summary>The pedal for a sound: a soft 16' for the quiet ones, with an 8' under the principals, 16' 8' 4' under the ripieno.</summary>
@@ -151,6 +151,34 @@ public static partial class HymnRegistration
 
     [GeneratedRegex(@"\d.*\b(bas|bass|basse|bassi|basso)\b", RegexOptions.IgnoreCase)]
     private static partial Regex BassHalfRegex();
+
+    /// <summary>
+    /// The chosen stops with the other half of each one divided in two («Gedackt 8' B» and «Gedackt 8' D», Bureå funeral
+    /// chapel, 23 Dec 2026): with one half alone the bass or the treble of the keyboard would be silent. The two halves have
+    /// the same footage and begin alike (that set writes «Gedakt» for one and «Gedackt» for the other).
+    /// </summary>
+    private static int[] WithOtherHalves(IReadOnlyList<string> names, List<int> chosen)
+    {
+        foreach (int i in chosen.ToArray())
+        {
+            var half = HalfRegex().Match(names[i]);
+            if (!half.Success) continue;
+            for (int k = 0; k < names.Count; k++)
+            {
+                var other = HalfRegex().Match(names[k]);
+                if (!other.Success || other.Groups[3].Value == half.Groups[3].Value || other.Groups[2].Value != half.Groups[2].Value
+                    || !string.Equals(Start(other), Start(half), StringComparison.OrdinalIgnoreCase)) continue;
+                if (!chosen.Contains(k)) chosen.Add(k);
+                break;
+            }
+        }
+        return chosen.ToArray();
+        static string Start(Match m) => m.Groups[1].Value[..Math.Min(3, m.Groups[1].Value.Length)];
+    }
+
+    // Name, footage, half: "Rörflöjt 4' B" (Bas) and "Rörflöjt 4' D" (Diskant)
+    [GeneratedRegex(@"^(\D+)(\d.*?)\s+(B|D)$")]
+    private static partial Regex HalfRegex();
 
     // Whole-number footage not followed by a fraction or a decimal: "Principale 8", "Flauto 4'", not "Quinta 2.2/3" or "Terza 1.3/5"
     [GeneratedRegex(@"(?<![\d./])(32|16|8|4|2)(?![\d./]|\s*file)")]
