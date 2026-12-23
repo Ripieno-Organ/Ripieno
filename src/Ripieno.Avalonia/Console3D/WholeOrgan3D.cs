@@ -11,7 +11,7 @@ namespace Ripieno.Player.Controls.Organ3D;
 public static class WholeOrgan3D
 {
     private const double FloorBelowNaturals = 805, CabinetTop = 430, JambWidth = 360, KnobPitchY = 78, KnobPitchX = 120;
-    private const double CaseWidth = 3000;
+    private const double CaseWidth = 3000, TableThickness = 38;
 
     public static void Add(ConsoleModel3D console, int leftKnobs, int rightKnobs, ConsoleLook3D look, IReadOnlyList<(string Name, bool Reed)>? names = null)
     {
@@ -41,11 +41,14 @@ public static class WholeOrgan3D
             organ.Children.Add(new Mesh3D().Block(x0, x0 + 34, floor, top + 30, back, 90).Model(wood));
             // the jamb, turned towards the organist, with its drawknobs
             int knobs = side < 0 ? leftKnobs : rightKnobs;
-            organ.Children.Add(Jamb(console, side, outer, topY, knobs, wood, knobWood, porcelain, names));
+            organ.Children.Add(Jamb(console, side, outer, topY, -d.SlipHeight - TableThickness / 2, knobs, wood, knobWood, porcelain, names));
         }
         // canopy, back, knee panel, music desk
         organ.Children.Add(new Mesh3D().Block(-sideX - 34, sideX + 34, top, top + 30, back, 40).Model(wood));
         organ.Children.Add(new Mesh3D().Block(-sideX, sideX, floor, top, back, back + 20).Model(wood));
+        // the key table the manuals and the jambs stand on, from side board to side board and back to the cabinet's back
+        // (23 Dec 2026, user, on an organ of one manual: «la tastiera giace nel vuoto»)
+        organ.Children.Add(new Mesh3D().Block(-sideX, sideX, -d.SlipHeight - TableThickness, -d.SlipHeight, back + 20, 26).Model(wood));
         // the knee board, set back over the pedal sharps' tails and high enough to see the sharps from the bench
         organ.Children.Add(new Mesh3D().Block(-outer, outer, floor + 330, -d.SlipHeight - 2, -330, -306).Model(wood));
         double deskZ = -(console.Manuals - 1) * d.Setback - d.NaturalLength - 30;
@@ -121,12 +124,12 @@ public static class WholeOrgan3D
         organ.Children.Add(panel);
     }
 
-    /// <summary>A jamb board turned 28° towards the middle, the drawknobs in two columns on its face.</summary>
-    private static Model3DGroup Jamb(ConsoleModel3D console, int side, double outer, double topY, int knobs, Material wood, Material knobWood, Material porcelain, IReadOnlyList<(string Name, bool Reed)>? names)
+    /// <summary>A jamb board turned 28° towards the middle, the drawknobs in two columns on its face; its <paramref name="foot"/> goes into the key table.</summary>
+    private static Model3DGroup Jamb(ConsoleModel3D console, int side, double outer, double topY, double foot, int knobs, Material wood, Material knobWood, Material porcelain, IReadOnlyList<(string Name, bool Reed)>? names)
     {
         var jamb = new Model3DGroup();
         double height = topY + CabinetTop - 40 + 90;
-        jamb.Children.Add(new Mesh3D().Block(-JambWidth / 2, JambWidth / 2, -90, height - 90, -40, 0).Model(wood));
+        jamb.Children.Add(new Mesh3D().Block(-JambWidth / 2, JambWidth / 2, foot, height - 90, -40, 0).Model(wood));
         // two columns while they fit; many stops (12 Nov 2026, user: «gli stop quando erano molti si sovrapponevano»)
         // take more columns, and past what the jamb can hold the knobs are made smaller so they never touch
         var (columns, rows, pitchX, pitch) = KnobGrid(knobs, height - 160);

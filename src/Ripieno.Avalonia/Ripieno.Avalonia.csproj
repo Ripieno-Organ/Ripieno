@@ -14,7 +14,7 @@
     <Product>Ripieno</Product>
     <!-- Semantic versioning, raised at every release: MAJOR.MINOR.PATCH. 0.x = not stable yet; MINOR for new
          features, PATCH for fixes only; 1.0.0 = first stable release. Shown in the title bar and the library header -->
-    <Version>0.9.183</Version>
+    <Version>0.9.184</Version>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>

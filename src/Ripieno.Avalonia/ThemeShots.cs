@@ -25,7 +25,7 @@ internal static class ThemeShots
 
     /// <summary>What draws with the 3D model: only where the 3D library (ripieno_3d) is beside the program.</summary>
     private static readonly string[] Needs3D =
-        ["--anteprime-prospettiva", "--prospettiva-ssao", "--materiali", "--pomelli", "--prospettiva-vero", "--rust3d", "--rust3d-vivo", "--organo-3d", "--organo-3d-vivo", "--console-viva"];
+        ["--anteprime-prospettiva", "--prospettiva-ssao", "--materiali", "--tavola", "--pomelli", "--prospettiva-vero", "--rust3d", "--rust3d-vivo", "--organo-3d", "--organo-3d-vivo", "--console-viva"];
 
     /// <summary>
     /// How far two shots of the same page are apart (the picture shown while the 3D starts and the 3D itself, 28 Nov 2026):
@@ -714,6 +714,23 @@ internal static class ThemeShots
                 rust.Load(console);
             });
             return failed;
+        }
+
+        // --tavola: the whole organ with one manual and with three, from below, from the front and from above: nothing hangs in the air
+        if (args.Contains("--tavola"))
+        {
+            await Off(() =>
+            {
+                var look = ConsoleLook3D.All[0];
+                foreach (int manuals in new[] { 1, 3 })
+                {
+                    var console = new ConsoleModel3D(manuals, look, pedals: PedalSpec3D.Straight());
+                    WholeOrgan3D.Add(console, 4, 3, look);
+                    foreach (var (tilt, zoom, yaw, label) in new[] { (-12.0, -0.5, -30.0, "da sotto"), (15.0, 0.0, 0.0, "fronte"), (20.0, 0.1, 35.0, "tre quarti"), (70.0, 0.0, 0.0, "dall'alto") })
+                        Png(Offscreen3D.Render(console, tilt, 1600, 1000, zoom: zoom, yaw: yaw), $"tavola {manuals} {label}");
+                }
+            });
+            return 0;
         }
 
         // --pomelli: the 3D organ with many drawknobs a side, in and out, to see that they never touch and stay in the wood
