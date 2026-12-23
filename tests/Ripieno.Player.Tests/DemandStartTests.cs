@@ -491,9 +491,16 @@ public sealed class DemandStartTests : IDisposable
         Assert.Same(view, sample.Resident);   // still held by the first
         Assert.True(view.TryAcquire());       // a reader is inside
 
-        var ended = Task.Run(hold.Dispose);
+        // a thread of its own: on a busy machine (GitHub, 23 Dec 2026) the pool took more than 100 ms to begin
+        var ended = Task.Factory.StartNew(hold.Dispose, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        // nobody new once the hold is ending
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            if (!view.TryAcquire()) return true;
+            view.Release();
+            return false;
+        }, 10000), "la presa che finisce non lascia entrare nessuno");
         Assert.False(ended.Wait(100), "aspetta il lettore");
-        Assert.False(view.TryAcquire());      // nobody new once the hold is ending
         view.Release();
         Assert.True(ended.Wait(5000));
         Assert.Null(sample.Resident);
