@@ -1,0 +1,19 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 50,
+  "Name": "Rovere chiaro con mensole",
+  "Description": "Dall'alto · rovere chiaro, mensole curve ai lati, cappucci neri lunghi",
+  "Frame": "Bracketed",
+  "Highlight": "#DEAA7E",
+  "Wood": "#C8915A",
+  "Edge": "#9A6A40",
+  "SharpWood": "#AD6A36",
+  "Cap": "#211111",
+  "Ring": "#5E5E66",
+  "Floor": "#431E16",
+  "FrameWood": "#E9BFA7",
+  "Brackets": "#C8784A",
+  "CapEnd": 0.4,
+  "BackShade": 0.2,
+  "Aspect": 0.3
+}

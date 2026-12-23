@@ -1,0 +1,29 @@
+{
+  "Kind": "Stops",
+  "Order": 130,
+  "Name": "Pulsanti luminosi",
+  "Style": "LitButton",
+  "PieceAspect": 0.62,
+  "TextArea": [
+    0.07,
+    0.16,
+    0.86,
+    0.56
+  ],
+  "Font": "Barlow",
+  "Bold": false,
+  "TextColor": "#1A1814",
+  "InitialColor": null,
+  "FootageScale": 0.9,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#7A4A26",
+  "CentreWood": "#7A4A26",
+  "Naturals": "#F4F2EC",
+  "Sharps": "#141414",
+  "PedalSharps": "#1C140E",
+  "Pistons": "#E6E4DC",
+  "PistonText": "#1A1A1A",
+  "HeaderColor": "#F3E3BC"
+}

@@ -1,0 +1,28 @@
+{
+  "Kind": "Stops",
+  "Order": 30,
+  "Name": "Turingia (placchette numerate)",
+  "Style": "NumberedTab",
+  "PieceAspect": 0.66,
+  "TextArea": [
+    0.08,
+    0.3,
+    0.84,
+    0.42
+  ],
+  "Font": "Barlow",
+  "TextColor": "#EFE6D6",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#2B1A12",
+  "CentreWood": "#5A3720",
+  "Naturals": "#1E1813",
+  "Sharps": "#EDE3CC",
+  "Cheeks": "#26170F",
+  "PedalNaturals": "#B07A45",
+  "PedalSharps": "#1A120C",
+  "Pistons": "#C8C2B6",
+  "PistonText": "#202020"
+}

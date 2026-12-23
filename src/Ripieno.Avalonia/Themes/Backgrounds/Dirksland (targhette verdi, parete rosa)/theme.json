@@ -1,0 +1,10 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 20,
+  "Name": "Dirksland (targhette verdi, parete rosa)",
+  "Style": "Porcelain",
+  "Ground": "Plaster",
+  "JambWood": "#D6A99A",
+  "CentreWood": "#B98168",
+  "HeaderColor": "#4A2A22"
+}

@@ -1,0 +1,33 @@
+{
+  "Kind": "Stops",
+  "Order": 50,
+  "Name": "Kampen (targhe nere, pomelli scuri)",
+  "Style": "PlateKnob",
+  "PieceAspect": 1.4,
+  "TextArea": [
+    0.05,
+    0.05,
+    0.9,
+    0.5
+  ],
+  "Font": "IM Fell English",
+  "FootageOnOwnLine": false,
+  "TextColor": "#F2EAD0",
+  "PlateColor": "#13171A",
+  "KnobColor": "#3B2217",
+  "RingColor": "#EFE8D6",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#A24420",
+  "CentreWood": "#8E4A2C",
+  "Naturals": "#F1E7CF",
+  "Sharps": "#17110D",
+  "Cheeks": "#2A160E",
+  "PedalNaturals": "#C58A55",
+  "PedalSharps": "#1C140E",
+  "Pistons": "#2E2A26",
+  "PistonText": "#E4D8C0",
+  "HeaderColor": "#F3E3BC"
+}

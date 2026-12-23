@@ -1,0 +1,12 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 30,
+  "Name": "Ciliegio con cornice",
+  "Description": "Dall'alto · ciliegio arancio, cornice in legno, cappucci neri fermati da due viti",
+  "Highlight": "#E39C5A",
+  "Wood": "#C8803F",
+  "Edge": "#7A4220",
+  "SharpWood": "#8E4210",
+  "RingScrews": true,
+  "FrameWood": "#C0702E"
+}

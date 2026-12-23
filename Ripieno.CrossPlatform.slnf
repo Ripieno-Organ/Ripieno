@@ -1,0 +1,21 @@
+{
+  "solution": {
+    "path": "Ripieno.sln",
+    "projects": [
+      "src\Ripieno.Core\Ripieno.Core.csproj",
+      "src\Ripieno.Conversion\Ripieno.Conversion.csproj",
+      "src\Ripieno.Cli\Ripieno.Cli.csproj",
+      "src\Ripieno.Reader\Ripieno.Reader.csproj",
+      "src\Ripieno.Player.Engine\Ripieno.Player.Engine.csproj",
+      "src\Ripieno.Avalonia\Ripieno.Avalonia.csproj",
+      "tests\Ripieno.Core.Tests\Ripieno.Core.Tests.csproj",
+      "tests\Ripieno.Conversion.Tests\Ripieno.Conversion.Tests.csproj",
+      "tests\Ripieno.Player.Tests\Ripieno.Player.Tests.csproj",
+      "tools\OrganCheck\OrganCheck.csproj",
+      "tools\ReadScore\ReadScore.csproj",
+      "tools\OrganSynth\OrganSynth.csproj",
+      "src\Ripieno.ScoreWriter\Ripieno.ScoreWriter.csproj",
+      "tests\Ripieno.Player.Ui.Tests\Ripieno.Player.Ui.Tests.csproj"
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+Brani d'organo di J. S. Bach da «Suzuchan's Classic MIDI» (https://suzumidi.com/en/bach3.htm)
+MIDI by Suzuchan (Kaoru Suzuki), Copyright (C) 1995-2017 Suzuki Software. Used with permission.
+
+Scaricati il 18 dicembre 2026 e messi, invariati, dentro pacchetti .cantoRipieno «Solo musica»
+(Canti\Uscita, Canti\Uscita\Corali, Canti\Uscita\Partite corali, Canti\Uscita\L'arte della fuga).
+Vanno nel pacchetto scaricabile di Ripieno, non nel repository del codice.
+
+Permesso scritto dell'autore, ricevuto per e-mail il 19 dicembre 2026 in risposta alla richiesta di
+distribuirli insieme a Ripieno (testo originale):
+
+    I am Kaoru Suzuki, the administrator of "Suzuchan's Classic MIDI." Thank you for reaching out.
+
+    There are no specific restrictions regarding the use of the MIDI and MP3 files available on my site.
+    You are free to use them, whether for commercial or non-commercial purposes.
+    Furthermore, you are not required to explicitly state that the files were obtained from this site
+    (though I would certainly appreciate it if you did).
+
+    Thank you for your email and for using the MIDI file.
+
+    Kaoru Suzuki
+
+Ripieno cita comunque la fonte, come l'autore gradisce.

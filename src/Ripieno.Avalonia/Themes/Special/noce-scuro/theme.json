@@ -1,0 +1,77 @@
+{
+  "Kind": "Special",
+  "Order": 10,
+  "Name": "Noce scuro intagliato",
+  "Description": "Mobile in noce con due pannelli intagliati, tastiere in avorio ed ebano, pedaliera concava in rovere",
+  "Key": 15.25,
+  "Pedal": 14.6,
+  "Board": 0.5,
+  "NaturalLength": 54.9,
+  "Slip": 0.9,
+  "SharpWidth": 17,
+  "SharpLength": 36,
+  "SharpLead": 2,
+  "SharpBody": 9,
+  "SharpBodyLength": 31,
+  "CheekWidth": 30.5,
+  "CheekTop": 2,
+  "CheekBelow": 18,
+  "PedalBar": 11,
+  "PedalLength": 95,
+  "PedalStretch": 1.4,
+  "PedalSharpLead": 9,
+  "Naturals": 8,
+  "Sharps": 1,
+  "PedalNaturals": 4,
+  "PedalSharps": 2,
+  "RailEdge": 680,
+  "RailRise": 12,
+  "GroundSize": [
+    1400,
+    752
+  ],
+  "FrameCorner": [
+    300,
+    62
+  ],
+  "FrameHeight": 704,
+  "FrameSide": 52,
+  "CentreLeft": 465,
+  "CentreRight": 940,
+  "KeysBay": [
+    502,
+    232,
+    400,
+    140
+  ],
+  "PedalFloor": [
+    528,
+    484,
+    350,
+    199
+  ],
+  "KneeTop": 374,
+  "KneeBottom": 478,
+  "Keys": {
+    "Backdrop": "Plain",
+    "Naturals": "#E3D6B3",
+    "Sharps": "#29241E",
+    "Cheeks": "#523824",
+    "PedalNaturals": "#AE885B",
+    "PedalSharps": "#2A2520",
+    "CaseWood": "#1A120A",
+    "CentreWood": "#2C1C0F",
+    "LabelColor": "#E0CCA4",
+    "Pistons": "#E8DCC4",
+    "Shoes": "#1A1813"
+  },
+  "Pedals": {
+    "Aspect": 0.42
+  },
+  "Ground": {
+    "Style": "Porcelain",
+    "JambWood": "#5A3418",
+    "CentreWood": "#3A2416",
+    "HeaderColor": "#F0DDB0"
+  }
+}

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Ripieno's own score reader (17 Nov 2026): a page of printed music, scanned or drawn, into notes.
+    Apart from the Engine so it builds in seconds and can be tried alone (tools/ReadScore).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Ripieno.Reader</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ripieno.Player.Tests" />
+    <InternalsVisibleTo Include="ReadScore" />
+    <InternalsVisibleTo Include="Ripieno.Player.Engine" />
+  </ItemGroup>
+
+</Project>

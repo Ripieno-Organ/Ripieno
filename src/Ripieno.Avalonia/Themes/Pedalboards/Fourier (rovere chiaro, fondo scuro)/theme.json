@@ -1,0 +1,17 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 10,
+  "Name": "Fourier (rovere chiaro, fondo scuro)",
+  "Description": "Dall'alto · barre di rovere chiaro, cappucci neri corti, fondo e cornice in noce scuro",
+  "Highlight": "#E4BC80",
+  "Wood": "#CDA062",
+  "Edge": "#8A5E30",
+  "SharpWood": "#5A3A1C",
+  "Cap": "#1C140F",
+  "Ring": null,
+  "Floor": "#1E150E",
+  "FrameWood": "#5E3A1E",
+  "CapEnd": 0.24,
+  "BackShade": 0.4,
+  "Aspect": 0.5
+}

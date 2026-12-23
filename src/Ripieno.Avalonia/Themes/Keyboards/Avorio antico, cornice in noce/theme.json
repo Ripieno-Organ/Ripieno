@@ -1,0 +1,17 @@
+{
+  "Kind": "Keyboards",
+  "Order": 30,
+  "Name": "Avorio antico, cornice in noce",
+  "Description": "Dalla foto · avorio caldo con il bordo chiaro davanti, diesis in legno scuro, cornice in noce",
+  "Model": "Antique",
+  "Naturals": "#E6B371",
+  "Sharps": "#3D2618",
+  "Cheeks": "#92572D",
+  "PedalNaturals": "#C8915A",
+  "PedalSharps": "#211111",
+  "CaseWood": "#7A4422",
+  "CentreWood": "#3A1A08",
+  "LabelColor": "#F0DDB0",
+  "Pistons": "#E8D2A0",
+  "Shoes": "#3A2416"
+}

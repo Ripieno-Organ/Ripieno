@@ -1,0 +1,7 @@
+Organi dimostrativi di Ripieno (organi sintetici, file .ripienoSintesi).
+
+Ogni file qui dentro viene copiato accanto a Ripieno.exe nella cartella «Organi demo». Al primo avvio Ripieno chiede se
+prepararli; finché non sono preparati compaiono nella pagina iniziale come «da preparare».
+
+Si creano con tools/OrganSynth:  RipienoSintesi organo --out <cartella>
+che scrive «Organo sintetico dimostrativo.ripienoSintesi» accanto alla cartella: copialo qui.

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The calls into the native engine (ripieno_audio) and the samples it keeps outside the collector's heap -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ripieno.Core\Ripieno.Core.csproj" />
+    <ProjectReference Include="..\Ripieno.Reader\Ripieno.Reader.csproj" />
+    <!-- The Italian syllables of the score writer: hymn stanzas printed as a poem under the music (PageLyrics.HymnPoem) -->
+    <ProjectReference Include="..\Ripieno.ScoreWriter\Ripieno.ScoreWriter.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ripieno.Player.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Concentus" Version="2.2.2" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.29.0" />
+    <PackageReference Include="SharpCompress" Version="0.50.8" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- PaddleOCR models (Apache 2.0) for the words of scanned hymns, in OCR\ beside every program that uses the engine -->
+    <!-- The native audio engine (native\ripieno-audio, made by tools\build-native.ps1), beside every program that uses the engine -->
+    <None Include="Native\ripieno_audio.dll" Condition="Exists('Native\ripieno_audio.dll')" Link="ripieno_audio.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- The same engine for Linux and macOS (tools/build-native.sh, or the GitHub build): taken when it is there -->
+    <None Include="Native\libripieno_audio.so" Condition="Exists('Native\libripieno_audio.so')" Link="libripieno_audio.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="Native\libripieno_audio.dylib" Condition="Exists('Native\libripieno_audio.dylib')" Link="libripieno_audio.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\assets\OCR\*" Link="OCR\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,30 @@
+{
+  "name": "01 - Crediti",
+  "title": {"it": "Ripieno - Crediti e licenze", "en": "Ripieno - Credits and licences"},
+  "music": {"midi": "Canti/Bach, Ein' feste Burg ist unser Gott BWV 720.cantoRipieno", "organ": "BureaChurchExtended.ripienoCache", "stops": "Principal 8',Gedakt 8',Oktava 4',Oktava 2',Mixtur V,Subbas 16',Basun 16'", "intro": 5, "outro": 7},
+  "shots": [{"size": "1920x1080", "only": "lingua"}, {"size": "1920x1080", "only": "open source"}, {"size": "1920x2600", "only": "crediti"}],
+  "scenes": [
+    {"page": "primo avvio - lingua 1920x1080", "from": [360, 202, 1200], "to": [480, 270, 960],
+     "it": ["Benvenuti in Ripieno: un organo a canne virtuale, con i canti per la liturgia.", "In questo primo video vediamo che cos'è, e soprattutto grazie a chi esiste."],
+     "en": ["Welcome to Ripieno: a virtual pipe organ, with music for the liturgy.", "In this first video we see what it is, and above all, whose work made it possible."]},
+    {"page": "primo avvio - open source 1920x1080", "from": [360, 202, 1200], "to": [400, 225, 1120],
+     "it": ["Ripieno è un programma libero e open source: è gratuito, e si distribuisce così com'è, senza garanzia.", "È fatto per studiare, provare i canti e suonare a casa o in parrocchia.", "Non è un prodotto professionale: chi ha bisogno di uno strumento garantito, con assistenza, fa bene ad acquistarne uno."],
+     "en": ["Ripieno is free and open-source software: it costs nothing, and it comes as it is, without warranty.", "It is made for studying, rehearsing hymns, and playing at home or in a parish.", "It is not a professional product: if you need a guaranteed instrument, with support, you should buy one."]},
+    {"page": "crediti 1920x2600", "from": [0, 0, 1000], "to": [0, 0, 900], "focus": [0, 625],
+     "it": ["La licenza è la GNU General Public License, versione 3 o successiva: chi riceve il programma riceve anche i sorgenti.", "Una parte del lavoro viene da altri due progetti liberi.", "Da GrandOrgue vengono il formato degli organi, le combinazioni, i temperamenti, i pannelli e le basi del motore audio.", "Da OdfEdit, di Eric Turpault, viene la conversione dei set in formato Hauptwerk."],
+     "en": ["The licence is the GNU General Public License, version 3 or later: whoever receives the program also receives its source code.", "Part of the work comes from two other free projects.", "GrandOrgue gave the organ file format, the combinations, the temperaments, the panels, and the basis of the audio engine.", "OdfEdit, by Eric Turpault, gave the conversion of sample sets in Hauptwerk format."]},
+    {"page": "crediti 1920x2600", "from": [0, 200, 900], "to": [0, 220, 860], "focus": [0, 625],
+     "it": ["Attenzione agli organi: i campioni appartengono a chi li ha registrati, ognuno con la sua licenza.", "Ripieno non li contiene: li legge dal tuo computer. Converti un set solo se la sua licenza lo permette."],
+     "en": ["A word about the organs: the samples belong to the people who recorded them, each under its own licence.", "Ripieno does not contain them: it reads them from your computer. Convert a set only if its licence allows it."]},
+    {"page": "crediti 1920x2600", "from": [500, 20, 960], "to": [500, 350, 960], "focus": [635, 1235],
+     "it": ["Ci sono poi le librerie: per l'audio, per gli archivi, per i PDF, per il disegno in tre dimensioni e per leggere le parole degli spartiti.", "E i caratteri: quelli della musica, dell'interfaccia e delle scritte sui registri."],
+     "en": ["Then there are the libraries: for audio, archives, PDF files, three-dimensional drawing, and for reading the words on the scores.", "And the fonts: for the music, for the interface, and for the lettering on the stops."]},
+    {"page": "crediti 1920x2600", "from": [960, 20, 960], "to": [960, 755, 960], "focus": [1243, 1920],
+     "it": ["Il riverbero viene da luoghi veri, come York Minster e la cattedrale di St Albans, misurati e condivisi nell'archivio OpenAIR.", "Le fotografie degli organi vengono da Wikimedia Commons, con il nome di ogni autore."],
+     "en": ["The reverb comes from real places, such as York Minster and St Albans Cathedral, measured and shared in the OpenAIR archive.", "The photographs of the organs come from Wikimedia Commons, with the name of every author."]},
+    {"card": {"it": ["Grazie", "a tutti gli autori che condividono il proprio lavoro", "", "Musica: J. S. Bach, Ein feste Burg ist unser Gott, BWV 720", "MIDI: The Mutopia Project, pubblico dominio", "Suonata da Ripieno con l'organo della chiesa di Bureå, Svezia (Hammarberg, 1967)", "Campioni: Lars Palo e Graham Goode, CC BY-SA 2.5 Svezia", "Questo video: CC BY-SA 2.5 Svezia"],
+              "en": ["Thank you", "to all the authors who share their work", "", "Music: J. S. Bach, Ein feste Burg ist unser Gott, BWV 720", "MIDI: The Mutopia Project, public domain", "Played by Ripieno on the organ of Bureå church, Sweden (Hammarberg, 1967)", "Samples: Lars Palo and Graham Goode, CC BY-SA 2.5 Sweden", "This video: CC BY-SA 2.5 Sweden"]},
+     "it": ["Trovi l'elenco completo dentro il programma, alla voce Crediti.", "Grazie a tutti loro, e grazie a te che provi Ripieno."],
+     "en": ["You will find the full list inside the program, under Credits.", "Thank you to all of them, and thank you for trying Ripieno."]}
+  ]
+}

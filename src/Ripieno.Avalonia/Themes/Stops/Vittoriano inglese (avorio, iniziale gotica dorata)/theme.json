@@ -1,0 +1,30 @@
+{
+  "Kind": "Stops",
+  "Order": 180,
+  "Name": "Vittoriano inglese (avorio, iniziale gotica dorata)",
+  "Style": "EnglishIvory",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.17,
+    0.2,
+    0.66,
+    0.6
+  ],
+  "Font": "IM Fell English",
+  "TextColor": "#1C140C",
+  "InitialColor": "#9C6F1E",
+  "FootageScale": 0.9,
+  "InitialFont": "UnifrakturMaguntia",
+  "BrassTitles": true,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "JambWood": "#3E2616",
+  "CentreWood": "#4A2E1A",
+  "Naturals": "#F1E7CF",
+  "Sharps": "#17110D",
+  "Cheeks": "#24160C",
+  "PedalNaturals": "#8A5E3A",
+  "PedalSharps": "#1E140D",
+  "Pistons": "#E9E0CC",
+  "PistonText": "#3A2A1A"
+}

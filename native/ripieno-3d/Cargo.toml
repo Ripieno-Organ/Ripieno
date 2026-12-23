@@ -1,0 +1,29 @@
+[package]
+name = "ripieno-3d"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Ripieno's 3D organ console drawn by the graphics card (wgpu: DirectX 12, Vulkan, Metal), made for this one scene"
+publish = false
+
+[lib]
+name = "ripieno_3d"
+crate-type = ["cdylib"]
+
+[dependencies]
+wgpu = "30"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+glam = "0.30"
+
+# A panic must never unwind into .NET, nor close the program the organ is played from (7 Dec 2026: with «abort» a
+# graphics card that went away closed Ripieno): it unwinds as far as the exported function, which stops it (lib.rs, `guard`)
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

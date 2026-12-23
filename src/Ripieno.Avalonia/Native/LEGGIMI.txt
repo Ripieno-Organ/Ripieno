@@ -1,0 +1,31 @@
+NOTA (9 dic 2026): rtaudio.dll non viene piu' installata con Ripieno, che apre la scheda solo con PortAudio;
+resta qui per lo strumento di prova tools\AsioTest.
+
+rtaudio.dll - uscita audio ASIO di Ripieno
+==========================================
+
+E' RtAudio 6.0.1 nel fork di GrandOrgue (https://github.com/GrandOrgue/RtAudio,
+ramo bugfix/6.0.1-asio, commit 6e962c0), compilato in una DLL nativa x64 con
+l'interfaccia C (rtaudio_c.h). E' lo stesso codice con cui GrandOrgue apre i
+driver ASIO (asio.cpp, asiolist.cpp dell'SDK Steinberg, RtApiAsio), quindi un
+driver che funziona in GrandOrgue funziona anche qui, con la stessa sequenza di
+apertura e gli stessi messaggi d'errore.
+
+Il player la carica da Services/RtAudioOut.cs (P/Invoke). Il CRT e' statico
+(/MT): non serve il runtime Visual C++ sul PC dell'utente.
+
+Per ricompilarla: build-rtaudio.cmd (serve Visual Studio Build Tools con il
+carico di lavoro C++; i sorgenti vanno clonati in refs\RtAudio).
+
+Licenza: LICENSE-RtAudio.txt (MIT-like). I file dell'SDK ASIO inclusi in RtAudio
+sono di Steinberg Media Technologies GmbH.
+
+portaudio.dll - secondo motore ASIO
+===================================
+
+PortAudio (https://github.com/PortAudio/portaudio, master, commit 7c45fed) con i
+backend ASIO e WASAPI, compilato da build-portaudio.cmd (CMake scarica da solo
+l'SDK ASIO di Steinberg). E' la libreria di Audacity e di FlexASIO: un host ASIO
+indipendente da RtAudio, scelto dalla tendina "driver" delle impostazioni come
+"ASIO (PortAudio)". Se un driver non va con uno dei due motori, si prova l'altro,
+come fanno i DAW. Licenza: LICENSE-PortAudio.txt.

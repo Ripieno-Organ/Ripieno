@@ -1,0 +1,28 @@
+{
+  "Kind": "Stops",
+  "Order": 90,
+  "Name": "Pomelli dorati",
+  "Style": "CollarKnob",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.25,
+    0.33,
+    0.5,
+    0.42
+  ],
+  "Bold": false,
+  "TextColor": "#1A1206",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "JambWood": "#7E2C06",
+  "CentreWood": "#873700",
+  "Naturals": "#EFDEC7",
+  "Sharps": "#141010",
+  "Cheeks": "#7A2410",
+  "PedalNaturals": "#E8AB56",
+  "PedalSharps": "#8A4220",
+  "Pistons": "#E4E2DA",
+  "PistonText": "#2A2A2A",
+  "HeaderColor": "#F4E6C2"
+}

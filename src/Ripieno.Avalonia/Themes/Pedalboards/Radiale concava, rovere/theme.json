@@ -1,0 +1,19 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 60,
+  "Name": "Radiale concava, rovere",
+  "Description": "Dall'alto · pedali a raggiera che si stringono verso la panca, binario davanti ad arco, mensole sagomate, cappucci neri",
+  "Frame": "Radial",
+  "Highlight": "#C8B080",
+  "Wood": "#A68E60",
+  "Edge": "#6E5A3E",
+  "SharpWood": "#9A8458",
+  "Cap": "#2B2F32",
+  "Ring": null,
+  "Floor": "#2A221B",
+  "FrameWood": "#BFA878",
+  "Brackets": "#B09A6C",
+  "CapEnd": 0.24,
+  "BackShade": 0.25,
+  "Aspect": 0.62
+}

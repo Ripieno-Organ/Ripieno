@@ -1,0 +1,105 @@
+# Ripieno on Windows, Linux and macOS (20 Nov 2026): the native audio engine and the cross-platform projects
+# (Ripieno.CrossPlatform.slnf: the Avalonia program, the engine, the converter, the tools) are built and their tests
+# run on all three. No Linux or Mac PC is at hand: this is the bench. Nothing is Windows-only in the build any more
+# (1 Dec 2026: WPF and HelixToolkit gone, the 3D organ is drawn by native/ripieno-3d on every system).
+name: build
+
+# Started by hand only (Actions > build > Run workflow): on a private repository the free minutes are few and a run
+# on three systems (macOS counts about ten times Linux) costs a few hundred of them. Once the repository is public,
+# where Actions is free, "push: branches: [main]" can come back.
+on:
+  workflow_dispatch:
+
+jobs:
+  native:
+    name: native engine (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust tests
+        run: cargo test --release --manifest-path native/ripieno-audio/Cargo.toml
+      # the 3D renderer (wgpu) is only built, not run: the runners have no graphics card to draw with
+      - name: Libraries for Linux / macOS (audio engine + 3D renderer)
+        if: runner.os != 'Windows'
+        run: sh tools/build-native.sh
+      - name: Libraries for Windows (audio engine + 3D renderer + PortAudio)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./tools/build-native.ps1
+          cmd /c src\Ripieno.Avalonia\Native\build-portaudio.cmd
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-audio-${{ runner.os }}
+          path: src/Ripieno.Player.Engine/Native/*ripieno_audio.*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-3d-${{ runner.os }}
+          path: src/Ripieno.Avalonia/Native/*ripieno_3d.*
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: native-portaudio-Windows
+          path: src/Ripieno.Avalonia/Native/portaudio.dll
+
+  dotnet:
+    name: .NET (${{ matrix.os }})
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            rid: linux-x64
+            build: Ripieno.CrossPlatform.slnf
+          - os: macos-14
+            rid: osx-arm64
+            build: Ripieno.CrossPlatform.slnf
+          - os: windows-latest
+            rid: win-x64
+            build: Ripieno.sln
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-audio-${{ runner.os }}
+          path: src/Ripieno.Player.Engine/Native
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-3d-${{ runner.os }}
+          path: src/Ripieno.Avalonia/Native
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: native-portaudio-Windows
+          path: src/Ripieno.Avalonia/Native
+      - name: Sound and MIDI libraries of the system
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2 librtmidi6
+      - name: Sound and MIDI libraries of the system
+        if: runner.os == 'macOS'
+        run: brew install portaudio rtmidi
+      - name: Build
+        run: dotnet build ${{ matrix.build }} -c Release
+      - name: Tests
+        run: |
+          dotnet test tests/Ripieno.Core.Tests -c Release --no-build
+          dotnet test tests/Ripieno.Conversion.Tests -c Release --no-build
+          dotnet test tests/Ripieno.Player.Tests -c Release --no-build
+        shell: bash
+      - name: Publish the Avalonia program
+        run: dotnet publish src/Ripieno.Avalonia -c Release -r ${{ matrix.rid }} --self-contained true -o publish/Ripieno-${{ matrix.rid }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ripieno-${{ matrix.rid }}
+          path: publish/Ripieno-${{ matrix.rid }}

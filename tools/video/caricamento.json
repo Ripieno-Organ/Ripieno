@@ -1,0 +1,36 @@
+{
+  "name": "03 - Caricare un organo",
+  "title": {
+    "it": "Ripieno - Caricare un organo",
+    "en": "Ripieno - Loading an organ"
+  },
+  "music": {
+    "midi": "Canti/Bach, Kommst du nun, Jesu, vom Himmel herunter BWV 650.cantoRipieno",
+    "organ": "BureaChurchExtended.ripienoCache",
+    "stops": "Principal 8',Gedakt 8',Oktava 4',Oktava 2',Subbas 16'",
+    "intro": 5,
+    "outro": 7
+  },
+  "library": {
+    "file": "BureaChurch.orgue",
+    "pages": "carica"
+  },
+  "scenes": [
+    {"page": "carica - libreria 1920x1080", "from": [0, 0, 1920], "to": [1000, 555, 920], "it": ["In questo video carichiamo un organo, e vediamo le impostazioni una per una.", "Scegli l'organo nella libreria e premi Carica organo."], "en": ["In this video we load an organ, and look at the settings one by one.", "Choose the organ in the library, and press Load organ."]},
+    {"page": "carica - analisi 1920x1080", "from": [0, 0, 1920], "to": [360, 202, 1200], "it": ["La prima volta, Ripieno legge una parte dei campioni, per stimare quanta memoria serve."], "en": ["The first time, Ripieno reads some of the samples, to estimate how much memory is needed."]},
+    {"page": "carica - impostazioni 1920x1080", "from": [0, 0, 1920], "to": [20, 60, 1420], "it": ["Poi si aprono le impostazioni di caricamento.", "In alto c'è la qualità. Tocca un quadrato: più vai a destra, più il suono è fedele, e più memoria occupa."], "en": ["Then the load settings open.", "At the top is the quality. Tap a square: the further right you go, the more faithful the sound, and the more memory it takes."]},
+    {"page": "carica - minima 1920x1080", "from": [20, 60, 1420], "to": [20, 60, 1420], "it": ["La qualità minima carica l'organo in mono, con le code del suono compresse: qui occupa meno della metà."], "en": ["The minimum quality loads the organ in mono, with compressed release tails: here it takes less than half the memory."]},
+    {"page": "carica - impostazioni 1920x1080", "from": [0, 150, 1100], "to": [0, 200, 760], "it": ["La barra mostra quanta memoria usa l'organo, e quanta ne resta.", "Se non sai cosa scegliere, premi Consigliato per questo PC."], "en": ["The bar shows how much memory the organ uses, and how much is left.", "If you don't know what to choose, press Recommended for this PC."]},
+    {"page": "carica - non ci sta 1920x1080", "from": [20, 60, 1420], "to": [20, 320, 760], "it": ["Se la scelta non ci sta, diventa rossa, e Ripieno propone un'alternativa.", "Puoi caricare lo stesso, ma l'audio rischia di andare a scatti."], "en": ["If your choice does not fit, it turns red, and Ripieno suggests an alternative.", "You can load it anyway, but the audio may stutter."]},
+    {"page": "carica - impostazioni 1920x1080", "from": [660, 320, 800], "to": [735, 330, 740], "it": ["A destra ci sono le opzioni. Questo organo è registrato con un solo microfono: Ripieno può simulare gli altri, senza usare memoria.", "Nei set con più microfoni, ognuno ha la sua casella: vero, caricato dai campioni, oppure simulato."], "en": ["On the right are the options. This organ was recorded with a single microphone: Ripieno can simulate the others, using no memory.", "In sets with several microphones, each one has its own box: real, loaded from the samples, or simulated."]},
+    {"page": "carica - mono 1920x1080", "from": [735, 330, 740], "to": [735, 330, 740], "it": ["Senza stereo la memoria si dimezza, ma si perde l'immagine stereo.", "I 24 bit si possono accendere solo se il set è registrato così: questo è a 16 bit."], "en": ["Without stereo the memory is halved, but you lose the stereo image.", "24 bit can be switched on only if the set was recorded that way: this one is 16 bit."]},
+    {"page": "carica - su richiesta 1920x1080", "from": [735, 330, 740], "to": [735, 330, 740], "it": ["Con i campioni su richiesta, l'organo parte subito: in memoria c'è solo l'inizio di ogni canna, e il resto si legge mentre suoni."], "en": ["With samples on demand, the organ starts at once: only the beginning of each pipe is in memory, and the rest is read while you play."]},
+    {"page": "carica - su richiesta 1920x1080", "from": [20, 320, 760], "to": [20, 320, 760], "it": ["La memoria però cresce mentre suoni. Se non basta, o se il disco è lento, qualche nota può arrivare in ritardo."], "en": ["But the memory grows while you play. If there is not enough, or the disk is slow, some notes may come late."]},
+    {"page": "carica - impostazioni 1920x1080", "from": [20, 320, 760], "to": [20, 320, 760], "it": ["Qui scegli il tipo di suono: le registrazioni originali, oppure la Fourier.", "Con la Fourier, ogni canna è ricostruita dalle sue armoniche: pesa molto meno, e suona quasi uguale. Per averla, premi Crea."], "en": ["Here you choose the kind of sound: the original recordings, or Fourier.", "With Fourier, each pipe is rebuilt from its harmonics: it is much lighter, and sounds almost the same. To get it, press Make."]},
+    {"page": "carica - impostazioni 1920x1080", "from": [960, 540, 960], "to": [1100, 618, 820], "it": ["Quando hai finito, premi Carica con queste impostazioni.", "Le scelte restano salvate per questo organo."], "en": ["When you have finished, press Load with these settings.", "Your choices are saved for this organ."]},
+    {"page": "carica - caricamento 1920x1080", "from": [0, 0, 1920], "to": [240, 135, 1440], "it": ["Durante il caricamento vedi quanto manca, e le scelte che hai fatto."], "en": ["While it loads, you see how far it has got, and the choices you made."]},
+    {"page": "carica - console 1920x1080", "from": [0, 0, 1920], "to": [0, 0, 1920], "it": ["Ecco la console: l'organo è pronto da suonare."], "en": ["Here is the console: the organ is ready to play."]},
+    {"page": "carica - libreria 1920x1080", "from": [840, 470, 1080], "to": [1000, 555, 920], "it": ["Per cambiare idea, torna alla libreria e premi Impostazioni di caricamento."], "en": ["To change your mind, go back to the library and press Load settings."]},
+    {"card": {"it": ["Buona musica", "Ripieno, organo a canne virtuale libero e gratuito", "", "Musica: J. S. Bach, Kommst du nun, Jesu, vom Himmel herunter, BWV 650", "MIDI: The Mutopia Project, pubblico dominio", "Suonata da Ripieno con l'organo della chiesa di Bureå, Svezia (Hammarberg, 1967)", "Campioni: Lars Palo e Graham Goode, CC BY-SA 2.5 Svezia", "Questo video: CC BY-SA 2.5 Svezia"], "en": ["Enjoy the music", "Ripieno, the free and open-source virtual pipe organ", "", "Music: J. S. Bach, Kommst du nun, Jesu, vom Himmel herunter, BWV 650", "MIDI: The Mutopia Project, public domain", "Played by Ripieno on the organ of Bureå church, Sweden (Hammarberg, 1967)", "Samples: Lars Palo and Graham Goode, CC BY-SA 2.5 Sweden", "This video: CC BY-SA 2.5 Sweden"]}, "it": ["Buona musica."], "en": ["Enjoy the music."]}
+  ]
+}

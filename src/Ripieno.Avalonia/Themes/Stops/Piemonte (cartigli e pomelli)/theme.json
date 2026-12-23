@@ -1,0 +1,28 @@
+{
+  "Kind": "Stops",
+  "Order": 40,
+  "Name": "Piemonte (cartigli e pomelli)",
+  "Style": "LabelKnob",
+  "PieceAspect": 0.95,
+  "TextArea": [
+    0.03,
+    0.03,
+    0.94,
+    0.53
+  ],
+  "Font": "Felipa",
+  "FootageOnOwnLine": false,
+  "TextColor": "#2B1A10",
+  "InitialColor": "#8E1B12",
+  "DivisionPrefix": false,
+  "Orientation": "Horizontal",
+  "JambWood": "#7B4426",
+  "CentreWood": "#A0663C",
+  "Naturals": "#F6EEDC",
+  "Sharps": "#16110D",
+  "Cheeks": "#151010",
+  "PedalNaturals": "#D2A979",
+  "PedalSharps": "#3A2414",
+  "Pistons": "#1E1712",
+  "PistonText": "#EDE3CC"
+}

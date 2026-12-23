@@ -1,0 +1,17 @@
+{
+  "Kind": "Stops",
+  "Order": 150,
+  "Name": "Pomelli d'avorio",
+  "Style": "IvoryKnob",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.15,
+    0.22,
+    0.7,
+    0.56
+  ],
+  "TextColor": "#1E1A16",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "Orientation": "Horizontal"
+}

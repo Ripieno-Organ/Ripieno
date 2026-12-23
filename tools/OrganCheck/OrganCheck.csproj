@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Collaudo di Ripieno senza finestre ne' scheda audio: carica un organo vero, lo suona, misura prestazioni e
+       qualita' del suono e scrive un rapporto leggibile anche da Claude Code (docs/COLLAUDO.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RipienoCheck</AssemblyName>
+    <RootNamespace>Ripieno.OrganCheck</RootNamespace>
+    <Optimize>true</Optimize>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ripieno.Player.Engine\Ripieno.Player.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Ripieno.Conversion\Ripieno.Conversion.csproj" />
+  </ItemGroup>
+
+</Project>

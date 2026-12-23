@@ -1,0 +1,24 @@
+{
+  "Kind": "Stops",
+  "Order": 20,
+  "Name": "Fourier (pomelli accesi come lampade)",
+  "Style": "LampPorcelain",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.2,
+    0.27,
+    0.6,
+    0.46
+  ],
+  "TextColor": "#161210",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#4A2A16",
+  "CentreWood": "#5A3820",
+  "Naturals": "#F1E7CF",
+  "Sharps": "#17110D",
+  "Cheeks": "#3A1E10",
+  "HeaderColor": "#F3E3BC"
+}

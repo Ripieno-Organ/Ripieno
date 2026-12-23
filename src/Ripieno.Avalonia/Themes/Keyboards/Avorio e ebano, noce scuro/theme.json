@@ -1,0 +1,17 @@
+{
+  "Kind": "Keyboards",
+  "Order": 50,
+  "Name": "Avorio e ebano, noce scuro",
+  "Description": "Dalla foto · tasti avorio con il frontalino chiaro, diesis d'ebano lucidi, guance a blocchi in noce scuro",
+  "Model": "Walnut",
+  "Naturals": "#E3D6B3",
+  "Sharps": "#29241E",
+  "Cheeks": "#523824",
+  "PedalNaturals": "#AE885B",
+  "PedalSharps": "#2A2520",
+  "CaseWood": "#4A3220",
+  "CentreWood": "#2C1C0F",
+  "LabelColor": "#E0CCA4",
+  "Pistons": "#E8DCC4",
+  "Shoes": "#1A1813"
+}

@@ -1,0 +1,11 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 60,
+  "Name": "Rovere sbiancato",
+  "Style": "Porcelain",
+  "Ground": "Oak",
+  "GrainContrast": 0.045,
+  "JambWood": "#DFC9B0",
+  "CentreWood": "#DFC9B0",
+  "HeaderColor": "#3B2412"
+}

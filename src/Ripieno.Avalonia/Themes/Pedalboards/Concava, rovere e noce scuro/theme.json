@@ -1,0 +1,21 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 80,
+  "Name": "Concava, rovere e noce scuro",
+  "Description": "Dall'alto · barre di rovere chiaro ad arco, diesis più scuri con blocchetti d'ebano, binari curvi a blocco in noce scuro",
+  "Highlight": "#C29C6C",
+  "Wood": "#B08A5C",
+  "Edge": "#6E5034",
+  "SharpWood": "#7E5B3A",
+  "Cap": "#3E3226",
+  "Ring": "#9A8E7C",
+  "CapBlock": true,
+  "NaturalStart": 0.08,
+  "Bar": 0.72,
+  "Bow": 0.18,
+  "Floor": "#120A04",
+  "FrameWood": "#503A26",
+  "CapEnd": 0.36,
+  "BackShade": 0.6,
+  "Aspect": 0.4
+}

@@ -1,0 +1,27 @@
+{
+  "Kind": "Stops",
+  "Order": 170,
+  "Name": "Novecento italiano (porcellana e ottone, noce)",
+  "Style": "WhitePorcelain",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.18,
+    0.31,
+    0.64,
+    0.5
+  ],
+  "Font": "Oswald",
+  "Bold": false,
+  "TextColor": "#1E1E1E",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "JambWood": "#8A5230",
+  "CentreWood": "#7A4628",
+  "Sharps": "#17120E",
+  "Cheeks": "#4A2A16",
+  "PedalNaturals": "#A8774A",
+  "PedalSharps": "#241810",
+  "Pistons": "#5A3A22",
+  "PistonText": "#EDE3CC"
+}

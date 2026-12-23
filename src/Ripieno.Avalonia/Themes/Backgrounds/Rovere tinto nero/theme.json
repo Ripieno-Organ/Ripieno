@@ -1,0 +1,11 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 130,
+  "Name": "Rovere tinto nero",
+  "Style": "Porcelain",
+  "Ground": "Oak",
+  "GrainContrast": 0.4,
+  "JambWood": "#1A1919",
+  "CentreWood": "#1A1919",
+  "HeaderColor": "#F3E3BC"
+}

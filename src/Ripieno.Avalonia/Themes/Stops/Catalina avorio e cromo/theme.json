@@ -1,0 +1,30 @@
+{
+  "Kind": "Stops",
+  "Order": 110,
+  "Name": "Catalina avorio e cromo",
+  "Style": "CatalinKnob",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.13,
+    0.19,
+    0.74,
+    0.62
+  ],
+  "Font": "Barlow",
+  "TextColor": "#17120D",
+  "InitialColor": null,
+  "SmallCaps": true,
+  "FootageScale": 0.95,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#3D2616",
+  "CentreWood": "#4E321D",
+  "Sharps": "#17120E",
+  "Cheeks": "#26170D",
+  "PedalSharps": "#1E140D",
+  "Pistons": "#EFE3C6",
+  "PistonText": "#17120D",
+  "ReedColor": "#9A1C10",
+  "HeaderColor": "#F3E3BC"
+}

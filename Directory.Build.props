@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <!-- No build takes the files another one generated for sources (objx/binx: the Linux/macOS checks of docs/LINUX-MAC.md; obj3d/obj2d: old folders) -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**;obj3d/**;bin3d/**;obj2d/**;bin2d/**;objx/**;binx/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <!-- Fast everyday build (21 Nov 2026, user: «voglio che la compilazione sia velocissima»): the code analyzers were about
+       half of the compiler's time and only add warnings. On request: dotnet build -p:RunAnalyzers=true -->
+  <PropertyGroup Condition="'$(RunAnalyzers)' == ''">
+    <RunAnalyzers>false</RunAnalyzers>
+    <RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

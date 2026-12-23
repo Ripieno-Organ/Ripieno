@@ -1,0 +1,15 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 70,
+  "Name": "Acero dorato, cappucci in legno",
+  "Description": "Dall'alto · pedali in acero dorato, diesis con cappuccio in legno rosso bruno, cornice in legno rosso",
+  "Highlight": "#F2C27E",
+  "Wood": "#E8AB56",
+  "Edge": "#A0662C",
+  "SharpWood": "#D89A48",
+  "Cap": "#8A4220",
+  "Ring": null,
+  "Floor": "#1A0802",
+  "FrameWood": "#7E2C06",
+  "CapEnd": 0.26
+}

@@ -1,0 +1,17 @@
+{
+  "Kind": "Keyboards",
+  "Order": 20,
+  "Name": "Rovere, frontalini rossi e stelle",
+  "Description": "Dalla foto · tasti in avorio con frontalini rosso bruno, diesis neri, guance in rovere con stella intarsiata",
+  "Model": "Fronted",
+  "Naturals": "#DCDCC6",
+  "Sharps": "#0F0705",
+  "Cheeks": "#9A6A32",
+  "PedalNaturals": "#C19151",
+  "PedalSharps": "#17110D",
+  "CaseWood": "#A87838",
+  "CentreWood": "#5D3A12",
+  "LabelColor": "#2A1A0C",
+  "Pistons": "#E8DCC4",
+  "Shoes": "#3A2A1A"
+}

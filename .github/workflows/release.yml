@@ -1,0 +1,60 @@
+# The Windows release of Ripieno, built whole from the sources of this repository on GitHub's own machine: nothing comes
+# from a developer's PC. Started by a version tag (v0.9.183) or by hand. It ends in a DRAFT release: a person looks at it
+# and publishes it.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # the draft release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: The tag is the version of the program
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content src/Ripieno.Avalonia/Ripieno.Avalonia.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, program $version" }
+      - name: Native libraries (audio engine, 3D renderer, PortAudio)
+        shell: pwsh
+        run: |
+          ./tools/build-native.ps1
+          cmd /c src\Ripieno.Avalonia\Native\build-portaudio.cmd
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Tests
+        shell: bash
+        run: |
+          dotnet test tests/Ripieno.Core.Tests -c Release
+          dotnet test tests/Ripieno.Conversion.Tests -c Release
+          dotnet test tests/Ripieno.Player.Tests -c Release
+      - name: Program
+        shell: pwsh
+        run: ./tools/publish-app.ps1 -Zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ripieno-win-x64
+          path: publish/app
+          if-no-files-found: error
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "Ripieno-$($env:GITHUB_REF_NAME.TrimStart('v'))-win-x64.zip"
+          Move-Item publish/Ripieno-app.zip $zip
+          gh release create $env:GITHUB_REF_NAME $zip --draft --title "Ripieno $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit 1 }

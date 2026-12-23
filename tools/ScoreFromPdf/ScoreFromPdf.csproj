@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Legge i PDF di partiture esportati da MuseScore (note come caratteri SMuFL, linee vettoriali) e scrive MusicXML
+       con le parole: niente riconoscimento di immagini, quindi niente note inventate. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ScoreFromPdf</AssemblyName>
+    <RootNamespace>Ripieno.ScoreFromPdf</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ripieno.Player.Engine\Ripieno.Player.Engine.csproj" />
+  </ItemGroup>
+
+</Project>

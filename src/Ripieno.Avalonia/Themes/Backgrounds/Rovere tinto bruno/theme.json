@@ -1,0 +1,11 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 100,
+  "Name": "Rovere tinto bruno",
+  "Style": "Porcelain",
+  "Ground": "Oak",
+  "GrainContrast": 0.166,
+  "JambWood": "#72523C",
+  "CentreWood": "#72523C",
+  "HeaderColor": "#F3E3BC"
+}

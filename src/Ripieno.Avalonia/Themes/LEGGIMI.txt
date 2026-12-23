@@ -1,0 +1,85 @@
+TEMI DELLA CONSOLE GENERATA (Ripieno)
+=======================================
+
+Ripieno disegna da solo una console per qualsiasi organo: prende i registri di ogni
+tastiera, li dispone in colonne (o in righe) e li ingrandisce finché ci stanno tutti
+nella finestra. Il tema decide l'aspetto: sfondo, il "pezzo" del registro, le scritte.
+
+Temi già pronti, disegnati dal programma: Cavaillé (pomelli di porcellana), Turingia (placchette
+numerate), Piemonte (cartigli e pomelli), Baviera (piastrelle chiare), Cartellini di carta,
+Pomelli d'avorio, Moderno, ed "Elenco semplice" (i registri e le combinazioni come pulsanti).
+
+La console a tema è fatta come una consolle vera: registri sulle due spalle (pedale e tastiere
+basse a sinistra, alte a destra), al centro la targa, il leggio, le tastiere con le cartelle
+dei pistoncini (divisionali a sinistra, generali e 0 = annulla a destra sulla più bassa), le
+staffe delle casse espressive e la pedaliera. Il pulsante "Tastiere e pedaliera" le toglie.
+
+DOVE SONO I TEMI
+----------------
+Ogni tema è una cartella con il suo file theme.json (e le sue immagini, se ne ha), dentro
+una cartella per tipo:
+
+  Themes\Stops\        registri (con lo sfondo e i colori che portano)
+  Themes\Backgrounds\  solo sfondi (le venature di rovere, gli sfondi di temi tolti)
+  Themes\Keyboards\    tastiere viste dall'alto
+  Themes\Pedalboards\  pedaliere viste dall'alto
+  Themes\Special\      set speciali: sfondo, tastiere e pedaliera insieme, presi da immagini
+
+Quelli in questa cartella accanto al programma arrivano con Ripieno e si aggiornano con lui:
+non modificarli. I tuoi (o quelli scaricati) vanno nelle stesse cartelle per tipo in
+  %AppData%\Ripieno\Themes\
+e compaiono nelle scelte al prossimo avvio. Un tema con lo stesso nome di uno incluso viene
+ignorato. In ogni file "Kind" dice il tipo e "Order" il posto nell'elenco (senza "Order" il
+tema va in fondo, in ordine di nome). Le tastiere e le pedaliere fatte dal modello 3D
+(prospettiva e 3D) restano dentro il programma.
+
+UN TEMA DI REGISTRI CON I TUOI DISEGNI
+--------------------------------------
+Crea una cartella in %AppData%\Ripieno\Themes\Stops\<nome del tema>\ e mettici le
+immagini (PNG o JPG) e un file theme.json. Esempio:
+
+  {
+    "Kind": "Stops",
+    "Name": "Cartellini antichi",
+    "Style": "PaperCard",            // stile disegnato per le parti che mancano: PaperCard, IvoryKnob, Modern
+    "Background": "sfondo.jpg",      // sfondo
+    "TileBackground": false,         // true = ripetuto a piastrelle, false = allargato a tutta la finestra
+    "StopOn": "registro_inserito.png",
+    "StopOff": "registro_escluso.png",   // se manca, viene usato StopOn scurito
+    "TextArea": [0.07, 0.12, 0.86, 0.76],  // dove scrivere il nome dentro il pezzo: sinistra, alto, larghezza, altezza (frazioni)
+    "Font": "Book Antiqua",
+    "Italic": false,
+    "Bold": true,                    // scritte in grassetto
+    "FootageOnOwnLine": true,        // piede sotto il nome ("Bourdon" / "8'"); false = sulla stessa riga
+    "TextColor": "#2A211B",
+    "InitialColor": "#B3261E",       // colore della prima lettera del nome (null = come il testo)
+    "DivisionPrefix": true,          // scrive "PED." / "I." / "HW." davanti al nome
+    "OffDimming": 0.45,              // quanto scurire un registro escluso senza immagine propria (0..1)
+    "Orientation": "Vertical",       // Vertical = colonne per tastiera, Horizontal = righe
+    "JambWood": "#6B3F22",           // legno delle spalle
+    "CentreWood": "#7A4A28",         // legno del centro (targa, leggio)
+    "Naturals": "#F4ECDA",           // tasti diatonici dei manuali
+    "Sharps": "#1C1612",             // tasti cromatici
+    "Cheeks": "#3B2416",             // guanciali, frontalini, cartelle dei pistoncini
+    "PedalNaturals": "#C9A06A",      // pedali diatonici
+    "PedalSharps": "#2A1D14",        // pedali cromatici
+    "Pistons": "#D9B65E",            // pistoncini e targa
+    "PistonText": "#2A1D10",
+    "ReedColor": "#A3201A",          // colore dei nomi delle ance (null = come gli altri)
+    "ShowKeyboards": true            // false = solo registri
+  }
+
+Stili disegnati per "Style": PaperCard, IvoryKnob, Modern, Porcelain, NumberedTab, LabelKnob, Tile.
+
+I nomi dei registri vengono ripuliti prima di scriverli: "P - SUBBASS 16" diventa "Subbass" e
+sotto "16'" (via la sigla del corpo, maiuscole in minuscole, apice sul piede; sulle misture il
+numero resta senza apice perché conta le file).
+
+Regole per i disegni dei pezzi:
+- il pezzo deve essere VUOTO, senza scritte: il nome lo scrive il programma;
+- le proporzioni del pezzo (larghezza/altezza) vengono prese dall'immagine StopOn;
+- inserito ed escluso devono avere la stessa dimensione;
+- meglio grandi (almeno 600 pixel di larghezza): il programma li rimpicciolisce, non li ingrandisce bene.
+
+Il tema compare tra i registri (Impostazioni organo > Aspetto) al prossimo avvio. Per gli
+altri tipi guarda i file dei temi inclusi: hanno solo i campi diversi dal valore standard.

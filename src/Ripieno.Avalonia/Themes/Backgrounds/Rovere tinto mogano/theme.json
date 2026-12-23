@@ -1,0 +1,11 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 90,
+  "Name": "Rovere tinto mogano",
+  "Style": "Porcelain",
+  "Ground": "Oak",
+  "GrainContrast": 0.166,
+  "JambWood": "#A05746",
+  "CentreWood": "#A05746",
+  "HeaderColor": "#F3E3BC"
+}

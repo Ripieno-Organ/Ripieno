@@ -1,0 +1,31 @@
+{
+  "Kind": "Stops",
+  "Order": 120,
+  "Name": "Targhetta smaltata e pomello nero",
+  "Style": "EnamelPlate",
+  "PieceAspect": 0.95,
+  "TextArea": [
+    0.07,
+    0.05,
+    0.86,
+    0.53
+  ],
+  "Font": "Barlow",
+  "TextColor": "#18130E",
+  "InitialColor": null,
+  "SmallCaps": true,
+  "FootageScale": 0.9,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#5A1F14",
+  "CentreWood": "#6A2A1A",
+  "Sharps": "#0E0E0E",
+  "Cheeks": "#2E1008",
+  "PedalNaturals": "#C08A52",
+  "PedalSharps": "#141414",
+  "Pistons": "#1A1A1A",
+  "PistonText": "#F1EAD8",
+  "ReedColor": "#A01A0E",
+  "HeaderColor": "#F3E3BC"
+}

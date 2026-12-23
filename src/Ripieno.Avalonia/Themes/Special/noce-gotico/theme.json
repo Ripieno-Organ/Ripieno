@@ -1,0 +1,107 @@
+{
+  "Kind": "Special",
+  "Order": 20,
+  "Name": "Noce gotico",
+  "Formerly": [
+    "Noce gotico con pomelli d'ottone"
+  ],
+  "Description": "Mobile in noce con archi gotici e lesene intagliate, targhe d'ottone, tastiere in avorio, pedaliera in acero",
+  "Key": 9.44,
+  "Pedal": 9,
+  "Naturals": 8,
+  "Sharps": 1,
+  "PedalNaturals": 1,
+  "PedalSharps": 1,
+  "Board": 0.55,
+  "NaturalLength": 33,
+  "Slip": 0.98,
+  "SharpWidth": 11,
+  "SharpLength": 22,
+  "SharpLead": 2,
+  "SharpBody": 5.5,
+  "SharpBodyLength": 19,
+  "CheekWidth": 19,
+  "CheekTop": 2,
+  "CheekBelow": 16,
+  "PedalBar": 6.3,
+  "PedalLength": 86,
+  "PedalStretch": 1.15,
+  "PedalGap": 1,
+  "PedalSharpLead": 9,
+  "RailEdge": 593,
+  "RailRise": 12.5,
+  "GroundSize": [
+    1331,
+    638
+  ],
+  "FrameCorner": [
+    280,
+    55
+  ],
+  "FrameHeight": 638,
+  "FrameSide": 45,
+  "FrameArch": [
+    110,
+    64
+  ],
+  "CentreLeft": 440,
+  "CentreRight": 891,
+  "KeysBay": [
+    476,
+    225,
+    379,
+    147
+  ],
+  "PedalFloor": [
+    476,
+    486,
+    380,
+    107
+  ],
+  "KneeTop": 383,
+  "KneeBottom": 486,
+  "Keys": {
+    "Backdrop": "Plain",
+    "Naturals": "#E6DCC2",
+    "Sharps": "#3A332B",
+    "Cheeks": "#4A3020",
+    "PedalNaturals": "#C8995E",
+    "PedalSharps": "#2A2520",
+    "CaseWood": "#2A1A0E",
+    "CentreWood": "#4A2E18",
+    "LabelColor": "#E8D7AE",
+    "Pistons": "#E8DCC4",
+    "Shoes": "#1A1813"
+  },
+  "Pedals": {
+    "Aspect": 0.42
+  },
+  "Ground": {
+    "Style": "Porcelain",
+    "JambWood": "#5E3A1E",
+    "CentreWood": "#4A2E18",
+    "HeaderColor": "#F0DDB0"
+  },
+  "Stops": {
+    "Style": "Porcelain",
+    "StopOn": "registro-inclinato.png",
+    "KnobHead": "registro-testa.png",
+    "KnobTravel": 0.2,
+    "TextArea": [
+      0.095,
+      0.247,
+      0.46,
+      0.5
+    ],
+    "Font": "Gelasio",
+    "TextColor": "#1E1710",
+    "InitialColor": null,
+    "BrassTitles": true,
+    "TitlePlate": "targa.png",
+    "DivisionPrefix": false,
+    "OffDimming": 0,
+    "JambWood": "#5E3A1E",
+    "CentreWood": "#4A2E18",
+    "HeaderColor": "#F0DDB0"
+  }
+}

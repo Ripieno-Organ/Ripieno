@@ -1,0 +1,19 @@
+{
+  "Kind": "Keyboards",
+  "Order": 40,
+  "Name": "Avorio, guance in legno fiammato",
+  "Description": "Tasti avorio grigi in fondo e crema davanti, diesis antracite, guance in legno fiammato rosso, cartelle in mogano con pistoncini avorio",
+  "Model": "Flame",
+  "Naturals": "#F0DCC6",
+  "Sharps": "#262628",
+  "Cheeks": "#4F0906",
+  "PedalNaturals": "#E8AB56",
+  "PedalSharps": "#8A4220",
+  "CaseWood": "#7E2C06",
+  "CentreWood": "#4A0A04",
+  "Font": "Arimo",
+  "LabelColor": "#E8D2B0",
+  "SlipPistons": true,
+  "Pistons": "#F2ECE2",
+  "PistonText": "#3A2A20"
+}

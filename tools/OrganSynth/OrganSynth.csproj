@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Organo sintetico di Ripieno: misura un registro vero (solo parametri, mai i campioni) e ne genera uno nuovo,
+       libero da licenze, come .organ con i suoi WAV (docs/claude-memory/synthetic-italian-organ-idea-18nov.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Cross-platform since 1 Dec 2026: the console pictures are drawn with SkiaSharp (was WPF) -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RipienoSintesi</AssemblyName>
+    <RootNamespace>Ripieno.OrganSynth</RootNamespace>
+    <Optimize>true</Optimize>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- the same SkiaSharp (and Linux natives) Avalonia 12.1.5 brings into Ripieno. Not the .NoDependencies natives: they lack
+         fontconfig, so the serif faces of the lettering could not be found by name on Linux -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+    <!-- text shaped (kerning) as WPF did; HarfBuzz natives for Linux too -->
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ripieno.Core\Ripieno.Core.csproj" />
+  </ItemGroup>
+
+</Project>

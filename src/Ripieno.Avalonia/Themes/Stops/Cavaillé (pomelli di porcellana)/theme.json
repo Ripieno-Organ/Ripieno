@@ -1,0 +1,28 @@
+{
+  "Kind": "Stops",
+  "Order": 10,
+  "Name": "Cavaillé (pomelli di porcellana)",
+  "Style": "Porcelain",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.1,
+    0.16,
+    0.8,
+    0.68
+  ],
+  "Font": "EB Garamond",
+  "TextColor": "#1B1714",
+  "InitialColor": null,
+  "DivisionPrefix": false,
+  "Orientation": "Horizontal",
+  "JambWood": "#5A2E1A",
+  "CentreWood": "#6E3A20",
+  "Naturals": "#F1E7CF",
+  "Sharps": "#17110D",
+  "Cheeks": "#3A1E10",
+  "PedalNaturals": "#B98A55",
+  "PedalSharps": "#1E140D",
+  "Pistons": "#E9E0CC",
+  "PistonText": "#3A2A1A",
+  "ReedColor": "#A3201A"
+}

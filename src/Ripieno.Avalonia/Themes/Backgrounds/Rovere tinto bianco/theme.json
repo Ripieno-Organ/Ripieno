@@ -1,0 +1,11 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 140,
+  "Name": "Rovere tinto bianco",
+  "Style": "Porcelain",
+  "Ground": "Oak",
+  "GrainContrast": 0.03,
+  "JambWood": "#F2F2F2",
+  "CentreWood": "#F2F2F2",
+  "HeaderColor": "#3B2412"
+}

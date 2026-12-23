@@ -1,0 +1,18 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 40,
+  "Name": "Miele, binario curvo",
+  "Description": "Dall'alto · legno color miele, binario posteriore curvo, cappucci neri con anello cromato",
+  "Highlight": "#F8B860",
+  "Wood": "#DC8E36",
+  "Edge": "#9A6026",
+  "SharpWood": "#8A5418",
+  "Cap": "#2A2620",
+  "Ring": "#D4D4D4",
+  "Floor": "#120402",
+  "FrameWood": "#9A6026",
+  "CurvedRail": true,
+  "CapEnd": 0.21,
+  "BackShade": 0.35,
+  "Aspect": 0.45
+}

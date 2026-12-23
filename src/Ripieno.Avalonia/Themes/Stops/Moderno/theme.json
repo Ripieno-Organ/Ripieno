@@ -1,0 +1,28 @@
+{
+  "Kind": "Stops",
+  "Order": 160,
+  "Name": "Moderno",
+  "Style": "Modern",
+  "PieceAspect": 2.6,
+  "TextArea": [
+    0.08,
+    0.15,
+    0.84,
+    0.7
+  ],
+  "Font": "Selawik",
+  "Bold": false,
+  "FootageOnOwnLine": false,
+  "TextColor": "#E8E2D6",
+  "InitialColor": null,
+  "OffDimming": 0,
+  "JambWood": "#24272C",
+  "CentreWood": "#2E3238",
+  "Naturals": "#F2F2F0",
+  "Sharps": "#121212",
+  "Cheeks": "#1A1C20",
+  "PedalNaturals": "#9A9A96",
+  "PedalSharps": "#121212",
+  "Pistons": "#C9A45C",
+  "PistonText": "#1B1610"
+}

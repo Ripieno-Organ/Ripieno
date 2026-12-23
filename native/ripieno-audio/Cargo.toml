@@ -1,0 +1,22 @@
+[package]
+name = "ripieno-audio"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Ripieno's real-time audio engine, outside .NET: no garbage collector can stop it"
+publish = false
+
+[lib]
+name = "ripieno_audio"
+crate-type = ["cdylib"]
+
+# A panic must never unwind into .NET; the audio thread has nothing to recover anyway
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

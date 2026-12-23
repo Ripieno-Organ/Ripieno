@@ -1,0 +1,20 @@
+{
+  "Kind": "Keyboards",
+  "Order": 10,
+  "Name": "Bianco e nero",
+  "Description": "Dalla foto · tasti bianchi che scuriscono verso il fondo, diesis neri piatti, tutto su nero",
+  "Backdrop": "Plain",
+  "Naturals": "#E6E8EC",
+  "Sharps": "#020202",
+  "Cheeks": "#121413",
+  "PedalNaturals": "#C69A62",
+  "PedalSharps": "#0E0E0F",
+  "CaseWood": "#101112",
+  "CentreWood": "#08090A",
+  "Font": "Selawik",
+  "LabelColor": "#9A9A9A",
+  "SlipPistons": true,
+  "Pistons": "#B8B8B8",
+  "PistonText": "#1A1A1A",
+  "Shoes": "#2A2A2C"
+}

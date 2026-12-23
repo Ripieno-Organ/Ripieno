@@ -1,0 +1,19 @@
+{
+  "Kind": "Pedalboards",
+  "Order": 20,
+  "Name": "Acero su fondo scuro",
+  "Description": "Dall'alto · acero chiaro, puntali grigi sui tasti bianchi, cappucci neri con anello, senza cornice",
+  "Frame": "Dark",
+  "Highlight": "#D49C66",
+  "Wood": "#B07A48",
+  "Edge": "#6A4424",
+  "SharpWood": "#8A4A14",
+  "Cap": "#0B0807",
+  "Ring": "#30343A",
+  "Tips": "#8C857C",
+  "Floor": "#24120A",
+  "FrameWood": "#060606",
+  "CapEnd": 0.28,
+  "BackShade": 0.7,
+  "Aspect": 0.52
+}

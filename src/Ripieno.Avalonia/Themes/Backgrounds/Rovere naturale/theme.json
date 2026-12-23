@@ -1,0 +1,11 @@
+{
+  "Kind": "Backgrounds",
+  "Order": 50,
+  "Name": "Rovere naturale",
+  "Style": "Porcelain",
+  "Ground": "Oak",
+  "GrainContrast": 0.104,
+  "JambWood": "#D5A980",
+  "CentreWood": "#D5A980",
+  "HeaderColor": "#3B2412"
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The organ score writer's music (model, editing, MusicXML), without any drawing: the pages that show and edit it
+       live in Ripieno.Avalonia (ScoreWriter\). Started 30 Nov 2026 from the user's own «Score Creator» (WPF). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

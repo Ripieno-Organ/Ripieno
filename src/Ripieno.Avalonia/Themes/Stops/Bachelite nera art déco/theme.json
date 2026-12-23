@@ -1,0 +1,32 @@
+{
+  "Kind": "Stops",
+  "Order": 100,
+  "Name": "Bachelite nera art déco",
+  "Style": "BakeliteKnob",
+  "PieceAspect": 1,
+  "TextArea": [
+    0.13,
+    0.19,
+    0.74,
+    0.62
+  ],
+  "Font": "Barlow",
+  "TextColor": "#F4F0E6",
+  "InitialColor": null,
+  "SmallCaps": true,
+  "FootageScale": 0.95,
+  "DivisionPrefix": false,
+  "OffDimming": 0,
+  "Orientation": "Horizontal",
+  "JambWood": "#5E3216",
+  "CentreWood": "#6A3A1C",
+  "Naturals": "#F1E7CF",
+  "Sharps": "#0E0E0E",
+  "Cheeks": "#2A160A",
+  "PedalNaturals": "#C08A52",
+  "PedalSharps": "#141414",
+  "Pistons": "#1A1A1A",
+  "PistonText": "#F4F0E6",
+  "ReedColor": "#FF9A85",
+  "HeaderColor": "#F3E3BC"
+}

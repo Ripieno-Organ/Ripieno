@@ -1,0 +1,120 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Ripieno: THE program (Windows, macOS, Linux), on Avalonia. The WPF program it replaced was deleted on 25 Nov 2026. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Ripieno.Avalonia</RootNamespace>
+    <AssemblyName>Ripieno</AssemblyName>
+    <!-- The program's icon (the «Ripieno» knob) -->
+    <ApplicationIcon>Ripieno.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Ripieno</Product>
+    <!-- Semantic versioning, raised at every release: MAJOR.MINOR.PATCH. 0.x = not stable yet; MINOR for new
+         features, PATCH for fixes only; 1.0.0 = first stable release. Shown in the title bar and the library header -->
+    <Version>0.9.183</Version>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ripieno.Player.Ui.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ripieno.Core\Ripieno.Core.csproj" />
+    <ProjectReference Include="..\Ripieno.Player.Engine\Ripieno.Player.Engine.csproj" />
+    <!-- «Carica nuovo organo» converts Hauptwerk organs (HauptwerkImport, PackageBatch) -->
+    <ProjectReference Include="..\Ripieno.Conversion\Ripieno.Conversion.csproj" />
+    <!-- «Scrivi»: the organ score writer (music model, editing, MusicXML); drawn here in ScoreWriter\ -->
+    <ProjectReference Include="..\Ripieno.ScoreWriter\Ripieno.ScoreWriter.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.5" />
+    <PackageReference Include="Clipper2" Version="2.0.0" />
+    <!-- PDFium: the pages of a scanned PDF drawn as pictures to cut (Shared/Services/PdfPages.cs) -->
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
+    <!-- TIFF scans and panel pictures (SkiaSharp/Avalonia do not read TIFF): managed, BSD licence -->
+    <PackageReference Include="BitMiracle.LibTiff.NET" Version="2.4.660" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.5" />
+    <!-- The sound card and the MIDI inputs (Windows for now: the other systems get their own behind the same session) -->
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+    <PackageReference Include="NAudio.Midi" Version="2.2.1" />
+    <PackageReference Include="Whisper.net" Version="1.8.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.8.1" />
+    <!-- processors without AVX (3 Dec 2026: the office PC said «AVX is not supported», dictation wrote nothing) -->
+    <PackageReference Include="Whisper.net.Runtime.NoAvx" Version="1.8.1" />
+    <!-- the graphics card through Vulkan, tried first (3 Dec 2026: on the office Xeon without AVX2 the processor took 63 s for 6 s of voice) -->
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.8.1" />
+  </ItemGroup>
+
+  <!-- Shared\**\*.cs is compiled by the default glob: the painters there draw through Compat\GlobalNames.cs + Compat\Paint.cs;
+       what a painter still misses stands in Compat\KeyboardPainter.NotYet.cs -->
+  <ItemGroup>
+    <!-- The pictures of GrandOrgue itself (GO:wood17, GO:drawstop06_on...) -->
+    <AvaloniaResource Include="GoImages\**\*.png;GoImages\**\*.jpg" />
+    <AvaloniaResource Include="Ripieno.ico" />
+    <!-- The blurred organ photos of the loading page -->
+    <AvaloniaResource Include="LoadingPhotos\*.jpg" />
+    <!-- Small pictures of the kits in perspective (1 to 5 manuals, the pedalboards), drawn once by the 3D with the option anteprime-prospettiva of temi -->
+    <AvaloniaResource Include="PerspectiveSnaps\*.webp" />
+    <!-- Bravura, the music font (avares://Ripieno/Fonts#Bravura; SIL Open Font License, Fonts\OFL.txt) -->
+    <AvaloniaResource Include="Fonts\Bravura.otf" />
+    <!-- Every other font Ripieno writes with (6 Dec 2026, user: «tutto presente in ripieno deve essere», the same on every
+         system): avares://Ripieno/Fonts#<family>, named through RipienoFonts; their licences (OFL) in Fonts\Licenze -->
+    <AvaloniaResource Include="Fonts\*.ttf" />
+    <None Update="Fonts\Licenze\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Fonts\OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- What the credits read: the authors of the loading photos -->
+    <EmbeddedResource Include="LoadingPhotos\CREDITS.md" LogicalName="Ripieno.LoadingPhotos.CREDITS.md" />
+    <!-- Every theme shipped with Ripieno, one folder per theme in a folder per kind (ThemeFiles, 12 Dec 2026), and how to
+         make one: the Themes folder beside the exe -->
+    <None Update="Themes\**" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The demo organs (synthetic, «Organi demo» beside the program): the home shows them «da preparare» until imported -->
+    <None Include="..\..\assets\Organi demo\*.ripienoSintesi" Link="Organi demo\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The licence texts travel with the program (GPL and the notices of the other projects) -->
+    <None Include="..\..\LICENSE;..\..\THIRD-PARTY-NOTICES.md" Link="%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\licenses\*.txt" Link="licenses\%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Real church impulse responses (OpenAIR, CC BY 4.0), listed in ir.json with their credits -->
+    <None Include="..\..\assets\ImpulseResponses\*" Link="ImpulseResponses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Windows only (Linux and macOS use the system's libportaudio and librtmidi, see NativeLibraryNames.cs; no RAR/7z there).
+       No runtime given = the usual Windows build. The card hosts of the native engine (WASAPI and ASIO through PortAudio;
+       rtaudio.dll is no longer shipped since 9 Dec 2026, only tools\AsioTest uses it) and 7-Zip for the .rar / .7z archives of «Carica nuovo organo»; built from refs\ by the scripts in Native\ -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('win'))">
+    <None Update="Native\portaudio.dll" Link="portaudio.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Microsoft C++ runtime 14.51 (x64, signed by Microsoft, redistributable) beside the exe: ONNX Runtime (the words of
+         scans) crashes the whole program with an older msvcp140.dll in Windows (14.31 on the office PC, 24 Nov 2026) -->
+    <None Update="Native\msvcp140.dll" Link="msvcp140.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Native\vcruntime140.dll" Link="vcruntime140.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Native\vcruntime140_1.dll" Link="vcruntime140_1.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Native\7z.dll" Link="7z.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Native\7-Zip License.txt" Link="7-Zip License.txt" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Ripieno's own 3D renderer (native/ripieno-3d, Rust on wgpu: DirectX 12, Vulkan, Metal), the same on every system: built by
+       tools/build-native.ps1 (Windows, committed) or tools/build-native.sh (Linux, macOS: made by the GitHub build) -->
+  <ItemGroup>
+    <None Update="Native\ripieno_3d.dll" Link="ripieno_3d.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Native\libripieno_3d.so" Condition="Exists('Native\libripieno_3d.so')" Link="libripieno_3d.so" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Native\libripieno_3d.dylib" Condition="Exists('Native\libripieno_3d.dylib')" Link="libripieno_3d.dylib" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Whisper's native DLLs stay beside the exe in runtimes\win-x64 (3 Dec 2026: packed into the single file they were never
+       found - Whisper.net looks for them under runtimes\ in the program's folder - and dictation wrote no words) -->
+  <Target Name="WhisperOutOfBundle" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+        Condition="'%(Extension)' == '.dll' and $([System.String]::Copy('%(Filename)').Contains('whisper'))"
+        ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>

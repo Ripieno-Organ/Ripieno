@@ -1,0 +1,86 @@
+{
+  "Kind": "Special",
+  "Order": 30,
+  "Name": "Noce gotico con tastiere d'avorio",
+  "Formerly": [
+    "Rovere classico"
+  ],
+  "Description": "Mobile in noce con archi gotici e lesene intagliate, guance a gradini, tastiere in avorio ed ebano, pedaliera in acero con i diesis in noce scuro, pomelli di porcellana inclinati con la rosetta d'ottone",
+  "Key": 29.8,
+  "Pedal": 32.3,
+  "Naturals": 8,
+  "Sharps": 1,
+  "PedalNaturals": 1,
+  "PedalSharps": 1,
+  "Board": 0.4,
+  "NaturalLength": 108,
+  "Slip": 0.45,
+  "SharpWidth": 31,
+  "SharpLength": 73,
+  "SharpLead": 7,
+  "SharpBody": 19,
+  "SharpBodyLength": 70,
+  "CheekWidth": 58,
+  "CheekTop": 13,
+  "CheekBelow": 38,
+  "PedalBar": 23,
+  "PedalLength": 390,
+  "PedalStretch": 1.0,
+  "PedalGap": 1,
+  "PedalSharpLead": 17,
+  "RailEdge": 651,
+  "RailRise": 11,
+  "GroundSize": [
+    1468,
+    704
+  ],
+  "FrameCorner": [
+    300,
+    62
+  ],
+  "FrameHeight": 704,
+  "FrameSide": 46,
+  "FrameArch": [
+    116,
+    104
+  ],
+  "CentreLeft": 486,
+  "CentreRight": 982,
+  "KeysBay": [
+    504,
+    250,
+    462,
+    142
+  ],
+  "PedalFloor": [
+    530,
+    534,
+    408,
+    117
+  ],
+  "KneeTop": 420,
+  "KneeBottom": 534,
+  "Keys": {
+    "Backdrop": "Plain",
+    "Naturals": "#EDE6D3",
+    "Sharps": "#1E1A17",
+    "Cheeks": "#5A3A26",
+    "PedalNaturals": "#D8B888",
+    "PedalSharps": "#4A3A30",
+    "CaseWood": "#2A1A0E",
+    "CentreWood": "#4A2E18",
+    "LabelColor": "#E8D7AE",
+    "Pistons": "#E8DCC4",
+    "Shoes": "#1A1813"
+  },
+  "Pedals": {
+    "Aspect": 0.42
+  },
+  "Ground": {
+    "Style": "Porcelain",
+    "JambWood": "#5E3A1E",
+    "CentreWood": "#4A2E18",
+    "HeaderColor": "#F0DDB0"
+  },
+  "Stops": "Noce gotico"
+}
