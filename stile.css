@@ -1,0 +1,97 @@
+/* Colours of an organ console: mahogany, porcelain stop knobs, red lettering. One look in light and dark. */
+@font-face{font-family:Gelasio;src:url(font/Gelasio-Regular.ttf);font-display:swap}
+@font-face{font-family:Gelasio;font-style:italic;src:url(font/Gelasio-Italic.ttf);font-display:swap}
+@font-face{font-family:Gelasio;font-weight:600;src:url(font/Gelasio-SemiBold.ttf);font-display:swap}
+@font-face{font-family:Barlow;font-weight:500;src:url(font/BarlowSemiCondensed-Medium.ttf);font-display:swap}
+:root{color-scheme:light;--wood:#4b1a0c;--deep:#2c0e06;--porcelain:#fff;--ink:#24140e;--soft:#6a5046;--line:#e4d8d2;--red:#b3201b}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--porcelain);color:var(--ink);font:17px/1.55 Gelasio,Georgia,serif;overflow-x:clip}
+img{display:block;max-width:100%;height:auto}
+h1,h2,h3,p,ol,dl,dd{margin:0}
+h1,h2{font-weight:600;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(34px,4.3vw,54px)}
+h2{font-size:clamp(28px,3.2vw,42px)}
+a{color:inherit;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.band{padding:clamp(48px,7vw,96px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+.wood{background:var(--wood);color:#fff}
+.wood :focus-visible,footer :focus-visible{outline-color:#fff}
+.wood p,.wood dd{color:#f0dcd3}
+
+header{background:var(--deep);color:#fff;padding:0 max(5vw,16px)}
+header .in{display:flex;flex-wrap:wrap;align-items:center;gap:0 26px;min-height:64px}
+header a{font:500 17px Barlow,Arial,sans-serif;text-decoration:none;min-height:44px;display:flex;align-items:center}
+header a:hover{text-decoration:underline}
+header .nome{font:600 25px Gelasio,Georgia,serif;margin-right:auto}
+
+.hero{overflow:hidden;padding-block:clamp(32px,5vw,72px)}
+.hero .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,60px);align-items:center}
+.hero p{font-size:19px;margin-top:20px}
+.hero .nota{font-size:16px;margin-top:14px}
+.hero img{width:100%;border-radius:6px;box-shadow:0 24px 50px #1b0803}
+.tasti{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.tasto{font:500 19px Barlow,Arial,sans-serif;min-height:50px;padding:10px 24px;border-radius:25px;display:inline-flex;align-items:center;text-decoration:none;background:#fff;color:var(--red);border:2px solid #fff;cursor:pointer}
+.tasto:hover{background:#f6e9e4}
+.tasto.vuoto{background:none;color:#fff}
+.tasto.vuoto:hover{background:#ffffff1f}
+
+.scena{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:clamp(24px,4vw,56px);align-items:center}
+.scena p{margin-top:16px;color:var(--soft);max-width:60ch}
+.scena img{width:100%;border-radius:6px}
+.due{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,4vw,56px);margin-top:clamp(48px,7vw,96px)}
+.due h2{font-size:clamp(25px,2.4vw,32px);margin-top:24px}
+.due p{margin-top:12px;color:var(--soft)}
+.due img{width:100%;border-radius:6px}
+
+.cifre{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:40px}
+.cifre b{display:block;font-size:clamp(38px,5vw,66px);line-height:1;font-weight:600;white-space:nowrap}
+.cifre span{display:block;margin-top:10px;color:#f0dcd3}
+.wood .intro{max-width:60ch;margin-top:16px;font-size:19px}
+.wood .nota{margin-top:24px;font-size:15px}
+.doti{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;margin-top:48px;padding-top:32px;border-top:1px solid #8a4a35}
+.doti dt{font-weight:600;font-size:21px}
+.doti dd{margin-top:6px;font-size:16px}
+
+#video .intro{margin-top:12px;color:var(--soft)}
+.video{list-style:none;padding:0;margin-top:36px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:34px 24px}
+.video a{display:block;text-decoration:none}
+.foto{position:relative;display:block;overflow:hidden;border-radius:6px;background:var(--deep);aspect-ratio:16/9}
+.foto img{width:100%;height:100%;object-fit:cover}
+/* the play mark is a porcelain stop knob */
+.foto i{position:absolute;left:12px;bottom:12px;width:48px;height:48px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #d9cfca,0 4px 10px #0009}
+.foto i::after{content:"";position:absolute;left:19px;top:14px;border:solid transparent;border-width:10px 0 10px 16px;border-left-color:var(--red)}
+.video a:hover .foto i{transform:scale(1.1)}
+.video h3{font-size:20px;line-height:1.25;font-weight:600;margin-top:12px}
+.video a:hover h3{text-decoration:underline}
+.video p{color:var(--soft);font-size:16px;line-height:1.4;margin-top:4px}
+.attesa .foto{background:#fff;border:2px dashed #c9b6ad;display:grid;place-items:center;color:var(--soft);font:500 19px Barlow,Arial,sans-serif}
+
+dialog{width:min(1100px,94vw);max-width:none;padding:0;border:0;border-radius:8px;background:var(--deep);color:#fff}
+dialog::backdrop{background:#1b0803d9}
+dialog iframe{display:block;width:100%;aspect-ratio:16/9;max-height:78vh;border:0;background:#000}
+dialog div{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 16px}
+dialog strong{margin-right:auto}
+dialog a,dialog button{font:500 17px Barlow,Arial,sans-serif;color:#fff;min-height:44px;display:inline-flex;align-items:center}
+dialog button{background:none;border:2px solid #fff;border-radius:22px;padding:0 18px;cursor:pointer}
+
+.scarica .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px)}
+.scarica ol{padding-left:1.3em;font-size:20px;margin-top:20px}
+.scarica li{margin-bottom:8px}
+
+footer{background:var(--deep);color:#e9d3c9;font-size:15px;padding:40px max(5vw,16px)}
+footer nav{display:flex;flex-wrap:wrap;gap:0 26px;margin-bottom:14px}
+footer nav a{font:500 17px Barlow,Arial,sans-serif;min-height:44px;display:flex;align-items:center;color:#fff}
+footer p{max-width:85ch;margin-top:8px}
+
+@media(max-width:860px){
+  .hero .in,.scena,.due,.scarica .in{grid-template-columns:minmax(0,1fr)}
+  .doti{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:560px){
+  .cifre,.doti{grid-template-columns:minmax(0,1fr)}
+  header .in{gap:0 18px;padding-block:6px}
+  header .nome{width:100%}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
