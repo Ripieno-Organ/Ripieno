@@ -16,6 +16,7 @@ public static class AppInfo
     /// <summary>What Ripieno is, under its name (12 Nov 2026, user's wording).</summary>
     public const string Subtitle = "organo a canne virtuale e canti per la liturgia";
     public const string SubtitleEnglish = "virtual pipe organ and music for the liturgy";
+    public const string SubtitleHungarian = "virtuális orgona és énekek a liturgiához";
 
     /// <summary>Name and subtitle, for the program's description.</summary>
     public const string FullName = Name + " — " + Subtitle;

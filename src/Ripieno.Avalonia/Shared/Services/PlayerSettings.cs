@@ -194,7 +194,7 @@ public sealed class PlayerSettings
     /// <summary>The data folders were made once (Canti, Organi, Cache in <see cref="DataFolder"/>): never forced again.</summary>
     public bool DataFoldersMade { get; set; }
 
-    /// <summary>"it" or "en" (12 Nov 2026); null until the first start asked it.</summary>
+    /// <summary>"it", "en" or "hu" (12 Nov 2026); null until the first start asked it.</summary>
     public string? Language { get; set; }
 
     /// <summary>

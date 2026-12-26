@@ -12,7 +12,7 @@ pedalboard, and it can also accompany the hymns by itself, stanza after stanza, 
   prepare and run a celebration; a page for choir rehearsals.
 - **Scores**: a score editor, and a reader that turns scans and PDFs into playable scores.
 
-The program speaks Italian and English. It is still a 0.x version: things change from one release to the next.
+The program speaks Italian, English and Hungarian. It is still a 0.x version: things change from one release to the next.
 
 ## Download
 
