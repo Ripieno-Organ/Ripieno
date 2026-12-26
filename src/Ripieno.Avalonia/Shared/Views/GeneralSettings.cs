@@ -651,7 +651,10 @@ public static class GeneralSettings
     }
 
     /// <summary>The question after a change of language, in the language chosen: title, text, restart now, later.</summary>
-    public static (string Title, string Text, string Now, string Later) LanguageQuestion(string language) => language == L.English
-        ? ("Language: English", "Ripieno will speak English from the next start.", "Restart now", "Later")
-        : ("Lingua: italiano", "Ripieno parlerà italiano dal prossimo avvio.", "Riavvia adesso", "Più tardi");
+    public static (string Title, string Text, string Now, string Later) LanguageQuestion(string language) => language switch
+    {
+        L.English => ("Language: English", "Ripieno will speak English from the next start.", "Restart now", "Later"),
+        L.Hungarian => ("Nyelv: magyar", "A Ripieno a következő indítástól magyarul szól hozzád.", "Újraindítás most", "Később"),
+        _ => ("Lingua: italiano", "Ripieno parlerà italiano dal prossimo avvio.", "Riavvia adesso", "Più tardi"),
+    };
 }

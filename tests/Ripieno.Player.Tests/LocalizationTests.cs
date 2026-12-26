@@ -38,6 +38,19 @@ public class LocalizationTests
     }
 
     [Fact]
+    public void HungarianKeepsThePlaceholdersAndIsEmbedded()
+    {
+        // A text missing from hu.json is no error: it shows in English (L.Use), so a new text needs only its English
+        var hungarian = L.HungarianDictionary();
+        Assert.Equal("Beállítások", hungarian["Impostazioni"]);
+        Assert.Equal("Bezárás", hungarian["Close"]);   // the texts of L.Pick go by their English
+        var wrong = hungarian
+            .Where(p => !Placeholders(p.Key).SetEquals(Placeholders(p.Value)))
+            .Select(p => p.Key + "  ->  " + p.Value).ToList();
+        Assert.True(wrong.Count == 0, "Segnaposto diversi tra italiano e ungherese:\n" + string.Join("\n", wrong.Take(15)));
+    }
+
+    [Fact]
     public void NoInterpolatedStringInsideATranslation()
     {
         // L.T($"...{x}...") can never match a key: the values must go through L.F("... {0} ...", x)

@@ -8,19 +8,20 @@ using Ripieno.Player.Services;
 namespace Ripieno.Avalonia.Pages;
 
 /// <summary>
-/// The first start, as in the WPF program (Views/FirstStartWindow): the language first, Italian or English, then what
+/// The first start, as in the WPF program (Views/FirstStartWindow): the language first, Italian, English or Hungarian, then what
 /// Ripieno is and is not (open source, not a professional product: <see cref="CreditsText.NoticeText"/>), then the
 /// credits, then Ripieno opens on its guided first setup (MainWindow.FirstSetup). The language the system speaks is the one already lit; closing the window keeps it.
 /// Shown once: the choice is saved in the settings.
 /// </summary>
 internal sealed class FirstStartWindow : Window
 {
-    /// <summary>The language chosen ("it" or "en"): the lit one until a button is touched.</summary>
+    /// <summary>The language chosen ("it", "en" or "hu"): the lit one until a button is touched.</summary>
     public string Language { get; private set; }
 
     public FirstStartWindow()
     {
-        Language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == L.Italian ? L.Italian : L.English;
+        Language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is L.Italian or L.Hungarian
+            ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : L.English;
         Title = AppInfo.Name;
         Icon = Look.AppIcon;
         Width = 1320;
@@ -39,13 +40,14 @@ internal sealed class FirstStartWindow : Window
         page.Children.Add(new TextBlock { Text = AppInfo.Name, FontSize = 54, FontFamily = Look.Display, Foreground = Look.Brass, HorizontalAlignment = HorizontalAlignment.Center });
         page.Children.Add(Centered(AppInfo.Subtitle, 16, muted: true));
         page.Children.Add(Centered(AppInfo.SubtitleEnglish, 16, muted: true));
-        var ask = Centered("Scegli la lingua · Choose your language", 20, muted: false);
+        page.Children.Add(Centered(AppInfo.SubtitleHungarian, 16, muted: true));
+        var ask = Centered("Scegli la lingua · Choose your language · Válassz nyelvet", 20, muted: false);
         ask.Margin = new Thickness(0, 48, 0, 20);
         page.Children.Add(ask);
         page.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 28,
-            Children = { LanguageButton("Italiano", L.Italian), LanguageButton("English", L.English) },
+            Children = { LanguageButton("Italiano", L.Italian), LanguageButton("English", L.English), LanguageButton("Magyar", L.Hungarian) },
         });
         // drawn at its real size and in the middle, like the WPF page (19 Nov 2026, user)
         page.Classes.Add(PageHost.Unscaled);
@@ -63,7 +65,7 @@ internal sealed class FirstStartWindow : Window
                 new TextBlock { Text = caption, VerticalAlignment = VerticalAlignment.Center },
             },
         };
-        // 12 Dec 2026, user: both languages drawn the same, none picked out in brass (it was the last one used)
+        // 12 Dec 2026, user: all languages drawn the same, none picked out in brass (it was the last one used)
         var button = Look.Classic(content, clicked: () =>
         {
             Language = language;

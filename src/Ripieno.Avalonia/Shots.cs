@@ -23,7 +23,7 @@ internal static partial class Shots
     public static async Task Run(string folder, PlayerSettings settings, string? organ = null)
     {
         Directory.CreateDirectory(folder);
-        // RIPIENO_SCATTI_LINGUA=it|en and RIPIENO_SCATTI_MISURA=1920x2400: the pictures of the demonstration videos, in
+        // RIPIENO_SCATTI_LINGUA=it|en|hu and RIPIENO_SCATTI_MISURA=1920x2400: the pictures of the demonstration videos, in
         // the language of the video and at one size (22 Dec 2026); the user's settings are not touched
         if (Environment.GetEnvironmentVariable("RIPIENO_SCATTI_LINGUA") is { Length: > 0 } language)
         {
@@ -31,8 +31,7 @@ internal static partial class Shots
             L.Use(language);
             AppInfo.VersionHidden = true;
             // numbers and dates as the language writes them, whatever Windows is set to
-            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture =
-                System.Globalization.CultureInfo.GetCultureInfo(language == "en" ? "en-GB" : "it-IT");
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture = L.Culture;
         }
         var sizes = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_MISURA") is { Length: > 0 } size && size.Split('x') is [var w, var h]
             ? [(int.Parse(w), int.Parse(h))] : Sizes;

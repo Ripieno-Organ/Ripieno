@@ -25,12 +25,12 @@ public sealed partial class CantoEditing
     /// <summary>The lengths a new note can have, in ticks of a quarter = 480 (their Italian names, see <see cref="LengthName"/>).</summary>
     public static readonly (string Name, int Ticks)[] Lengths = [("Semibreve", 1920), ("Minima", 960), ("Semiminima", 480), ("Croma", 240), ("Semicroma", 120)];
 
-    /// <summary>«Minima» is also a quality level on the loading page (Minimum): the note lengths get their own English names.</summary>
-    public static string LengthName(string name) => !L.IsEnglish ? name : name switch
+    /// <summary>«Minima» is also a quality level on the loading page (Minimum): the note lengths get their own English names (and from those the Hungarian ones).</summary>
+    public static string LengthName(string name) => L.Language == L.Italian ? name : L.T(name switch
     {
         "Semibreve" => "Semibreve", "Minima" => "Minim", "Semiminima" => "Crotchet", "Croma" => "Quaver", "Semicroma" => "Semiquaver",
         _ => name,
-    };
+    });
 
     /// <summary>The length chosen for new notes in ticks (0 = none: a touch picks notes) and whether it is dotted.</summary>
     public int AddTicks { get; private set; }

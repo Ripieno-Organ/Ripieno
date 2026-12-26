@@ -7,7 +7,7 @@ namespace Ripieno.Avalonia;
 
 /// <summary>
 /// A small flag beside a language name, as in the WPF program (Controls/LanguageFlag): the Italian tricolour for
-/// «it», the Union Jack for «en». Drawn, no picture files; 3:2.
+/// «it», the Union Jack for «en», the Hungarian tricolour for «hu». Drawn, no picture files; 3:2.
 /// </summary>
 public sealed class LanguageFlag : Control
 {
@@ -43,6 +43,12 @@ public sealed class LanguageFlag : Control
                 dc.DrawRectangle(White, null, new Rect(0, h / 2 - 5 * unit, w, 10 * unit));
                 dc.DrawRectangle(UkRed, null, new Rect(w / 2 - 3 * unit, 0, 6 * unit, h));
                 dc.DrawRectangle(UkRed, null, new Rect(0, h / 2 - 3 * unit, w, 6 * unit));
+            }
+            else if (LanguageCode == L.Hungarian)
+            {
+                dc.DrawRectangle(Red, null, new Rect(0, 0, w, h / 3));
+                dc.DrawRectangle(White, null, new Rect(0, h / 3, w, h / 3));
+                dc.DrawRectangle(Green, null, new Rect(0, 2 * h / 3, w, h - 2 * h / 3));
             }
             else
             {

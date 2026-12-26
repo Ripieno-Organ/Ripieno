@@ -857,17 +857,17 @@ internal sealed class SettingsPage
         };
 
         // The language: a flag beside each, big enough to touch (14 Nov 2026, user); saved now, it applies at the next start
-        Button italian = null!, english = null!;
-        italian = Language(L.Italian, "Italiano");
-        english = Language(L.English, "English");
+        (string Code, Button Button)[] languages = [];
+        languages = [(L.Italian, Language(L.Italian, "Italiano")), (L.English, Language(L.English, "English")), (L.Hungarian, Language(L.Hungarian, "Magyar"))];
         void Mark()
         {
-            string chosen = s.Language ?? (L.IsEnglish ? L.English : L.Italian);
+            string chosen = s.Language ?? L.Language;
             // As the WPF buttons: the language chosen in a brass frame, the words as on the others
-            italian.BorderBrush = chosen != L.English ? Look.Brass : Look.Line;
-            english.BorderBrush = chosen == L.English ? Look.Brass : Look.Line;
-            italian.Background = chosen != L.English ? Look.PanelHi : global::Avalonia.Media.Brushes.Transparent;
-            english.Background = chosen == L.English ? Look.PanelHi : global::Avalonia.Media.Brushes.Transparent;
+            foreach (var (code, button) in languages)
+            {
+                button.BorderBrush = code == chosen ? Look.Brass : Look.Line;
+                button.Background = code == chosen ? Look.PanelHi : global::Avalonia.Media.Brushes.Transparent;
+            }
         }
         Button Language(string code, string name)
         {
@@ -897,7 +897,7 @@ internal sealed class SettingsPage
         {
             Children =
             {
-                Heading(L.T("Lingua")), Muted(GeneralSettings.LanguageHint), Row(italian, english),
+                Heading(L.T("Lingua")), Muted(GeneralSettings.LanguageHint), Row([.. languages.Select(l => l.Button)]),
                 new Border { Height = 24 }, credits,
             },
         };

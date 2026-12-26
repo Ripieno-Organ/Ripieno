@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Localization/en.json" LogicalName="Ripieno.Core.Localization.en.json" />
+    <EmbeddedResource Include="Localization/hu.json" LogicalName="Ripieno.Core.Localization.hu.json" />
   </ItemGroup>
 
 </Project>
