@@ -24,6 +24,7 @@ header{background:var(--deep);color:#fff;padding:0 max(5vw,16px)}
 header .in{display:flex;flex-wrap:wrap;align-items:center;gap:0 26px;min-height:64px}
 header a{font:500 17px Barlow,Arial,sans-serif;text-decoration:none;min-height:44px;display:flex;align-items:center}
 header a:hover{text-decoration:underline}
+header .bandiera{margin-right:8px;border-radius:2px;box-shadow:0 0 0 1px #fff6}
 header .nome{font:600 25px Gelasio,Georgia,serif;margin-right:auto;gap:10px}
 
 .hero{overflow:hidden;padding-block:clamp(32px,5vw,72px)}
