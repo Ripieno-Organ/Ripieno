@@ -24,10 +24,18 @@ internal sealed partial class NotationLayout
 
     private static int HeadGlyph(string type) => type switch { "whole" => MusicFont.HeadWhole, "half" => MusicFont.HeadHalf, _ => MusicFont.HeadBlack };
 
-    private void Glyph(DrawingContext dc, int codePoint, double x, double y) => dc.DrawGlyphRun(_ink, _font.Run(codePoint, new Point(x, y), _em, _dip));
+    private void Glyph(DrawingContext dc, int codePoint, double x, double y)
+    {
+        dc.DrawGlyphRun(_ink, _font.Run(codePoint, new Point(x, y), _em, _dip));
+        var (above, below) = _font.InkReach(codePoint);
+        Inked(y - above * _em, y + below * _em);
+    }
 
-    private void Bar(DrawingContext dc, double x, double y0, double y1, double width) =>
+    private void Bar(DrawingContext dc, double x, double y0, double y1, double width)
+    {
         dc.DrawRectangle(_ink, null, new Rect(x, Math.Min(y0, y1), Math.Max(1, width * _sp), Math.Abs(y1 - y0)));
+        Inked(y0, y1);
+    }
 
     private void EngraveBar(DrawingContext dc, int bar, List<Chord> chords)
     {
@@ -216,6 +224,7 @@ internal sealed partial class NotationLayout
             for (int l = 10; l <= pos; l += 2) Ledger(dc, row, l, hx, headW);
             runs[i] = _font.Run(head, new Point(hx, Y(row, pos)), _em, _dip);
             dc.DrawGlyphRun(_ink, runs[i]);
+            Inked(Y(row, pos) - _sp / 2, Y(row, pos) + _sp / 2);
             centres[i] = new Point(hx + headW / 2, Y(row, pos));
         }
 
@@ -379,6 +388,7 @@ internal sealed partial class NotationLayout
         double t = BeamThickness * _sp * inward, o = offset * inward;
         var geometry = Paint.Path(true, true, new Point(x0, beamY(x0) + o), new Point(x1, beamY(x1) + o), new Point(x1, beamY(x1) + o + t), new Point(x0, beamY(x0) + o + t));
         dc.DrawGeometry(_ink, null, geometry);
+        Inked(beamY(x0) + o, beamY(x1) + o);   // the beam's thickness is towards the heads
     }
 
     // ------------------------------------------------------------------ ties, tuplets, bar lines, time signature
@@ -419,6 +429,7 @@ internal sealed partial class NotationLayout
             o.CubicTo(new Point(x1 - d, y + bend + thick), new Point(x0 + d, y + bend + thick), new Point(x0, y));
         });
         dc.DrawGeometry(_ink, null, geometry);
+        Inked(y, y + 0.75 * bend + thick);   // the highest point of the curve
     }
 
     /// <summary>A small 3 over (or under) each triplet, beyond the stems.</summary>
@@ -438,6 +449,8 @@ internal sealed partial class NotationLayout
             double em = _em * 0.8;
             double w = _font.Width(MusicFont.Tuplet3, em);
             dc.DrawGlyphRun(_ink, _font.Run(MusicFont.Tuplet3, new Point((x0 + x1) / 2 - w / 2, y), em, _dip));
+            var (up, down) = _font.InkReach(MusicFont.Tuplet3);
+            Inked(y - up * em, y + down * em);
             i = j;
         }
     }

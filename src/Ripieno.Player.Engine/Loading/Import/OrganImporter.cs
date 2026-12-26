@@ -76,9 +76,12 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
 
     /// <summary>
     /// The working folder of an import: a name no real folder has, since it lives only in memory (<see cref="StageFiles"/>) and a
-    /// real file there would win over the one in memory.
+    /// real file there would win over the one in memory. Never a «~» in it (25 Dec 2026): .NET takes it for a short name of
+    /// Windows (PROGRA~1) and asks the disk for the long one at every GetFullPath; with 6800 files that was 14 s of nothing.
     /// </summary>
-    private string StageFor(string name) => Path.Combine(Folder, "~importazione in memoria~ " + name);
+    internal static string StageName(string name) => "{importazione in memoria} " + name.Replace('~', '-');
+
+    private string StageFor(string name) => Path.Combine(Folder, StageName(name));
 
     /// <summary>Where imports were made before 11 Nov 2026: their half-made packages are still offered to go on.</summary>
     private IEnumerable<string> OldFolders => AllFolders.Select(f => Path.Combine(f, "Importazioni")).Distinct(StringComparer.OrdinalIgnoreCase);
@@ -116,7 +119,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
 
     private sealed record Candidate(ImportSource Source, ImportEntry Entry, bool Hauptwerk)
     {
-        public string Label => System.IO.Path.GetFileName(Entry.Path.Replace('/', '\\')) + "  —  " + Source.ShownName;
+        public string Label => OrganPath.FileName(Entry.Path) + "  —  " + Source.ShownName;
     }
 
     public Task<ImportResult> ImportAsync(IReadOnlyList<string> files, string? resume, IProgress<ImportProgress>? progress, CancellationToken cancel) =>
@@ -314,11 +317,14 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
     /// <summary>The disk of the package filled up during an import: what is in stays, the import can go on once there is room.</summary>
     internal sealed class DiskFullException(string message, Exception inner) : IOException(message, inner);
 
-    /// <summary>ERROR_DISK_FULL (112) or ERROR_HANDLE_DISK_FULL (39), also inside another exception.</summary>
+    /// <summary>
+    /// ERROR_DISK_FULL (112) or ERROR_HANDLE_DISK_FULL (39), also inside another exception. On Linux and macOS .NET gives the
+    /// system's own number instead: ENOSPC (28).
+    /// </summary>
     internal static bool IsDiskFull(Exception? ex)
     {
         for (; ex != null; ex = ex.InnerException)
-            if (ex is IOException && (ex.HResult & 0xFFFF) is 112 or 39) return true;
+            if (ex is IOException && ((ex.HResult & 0xFFFF) is 112 or 39 || !OperatingSystem.IsWindows() && ex.HResult == 28)) return true;
         return false;
     }
 
@@ -561,13 +567,13 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
 
     private static string StemOf(string path)
     {
-        string name = Path.GetFileName(path.Replace('/', '\\'));
+        string name = OrganPath.FileName(path);
         return HwSuffix(name) is { } suffix ? name[..^suffix.Length] : Path.GetFileNameWithoutExtension(name);
     }
 
     private static string SafeName(string name)
     {
-        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        foreach (char c in Ripieno.Core.Io.FileNames.Invalid) name = name.Replace(c, '_');
         return name.Trim().TrimEnd('.');
     }
 
@@ -619,7 +625,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
             var nested = source.Entries.Where(e => IsArchiveName(e.Path)).ToList();
             if (nested.Count == 0) continue;
             foreach (var group in nested.GroupBy(e => VolumeStem(e.Path.Replace('/', '\\')), StringComparer.OrdinalIgnoreCase))
-                units.Add(new NestedUnit(source, group.ToList(), Path.GetFileName(group.Key)));
+                units.Add(new NestedUnit(source, group.ToList(), OrganPath.FileName(group.Key)));
             sources.Remove(source);
             sources.Add(new ArchiveRemainder(source, nested));
         }
@@ -726,7 +732,8 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
             }
         }
         if (string.IsNullOrEmpty(mapped)) return null;
-        string full = Path.GetFullPath(Path.Combine(stage, mapped));
+        // «mapped» is spelled with «\»; the key is a path of this system below the organ's folder
+        string full = Path.GetFullPath(Path.Combine(stage, OrganPath.Local(mapped)));
         string key = WholeOrganPack.KeyFor(stage, full);
         return key.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(key) ? null : key;
     }
@@ -749,7 +756,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
                 goPrefix = slash >= 0 ? p[..(slash + 1)] : "";
             }
             organKey = KeyOf(organ.Entry.Path, hauptwerk, goPrefix, stage)
-                ?? (hauptwerk ? Path.Combine(Definitions, Path.GetFileName(organ.Entry.Path.Replace('/', '\\'))) : Path.GetFileName(organ.Entry.Path));
+                ?? (hauptwerk ? Path.Combine(Definitions, OrganPath.FileName(organ.Entry.Path)) : OrganPath.FileName(organ.Entry.Path));
             progress?.Report(new(L.F("Leggo {0}…", Path.GetFileName(organKey)), 0, ""));
             var bytes = organ.Source.ReadOne(organ.Entry, cancel) ?? throw new InvalidDataException(L.F("Non riesco a leggere {0}", organ.Entry.Path));
             bytes = Gunzipped(bytes);
@@ -794,7 +801,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         foreach (var folder in sources.OfType<FolderSource>())
         {
             var packageFolders = hauptwerk
-                ? required.Select(r => string.Join('\\', r.Split('\\').Take(2))).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                ? required.Select(r => string.Join(Path.DirectorySeparatorChar, OrganPath.Parts(r).Take(2))).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                 : [];
             folder.Want(required.Concat(images), packageFolders, ImageSet);
         }

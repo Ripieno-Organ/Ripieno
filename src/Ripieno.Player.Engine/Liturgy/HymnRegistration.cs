@@ -9,8 +9,9 @@ namespace Ripieno.Player.Engine.Liturgy;
 /// </summary>
 public static partial class HymnRegistration
 {
-    private static readonly string[] PrincipalWords = ["princip", "prinzip", "montre", "diapason", "prestant", "praestant", "ottava", "octave", "oktave"];
-    private static readonly string[] PedalWords = ["subbass", "bordon", "bourdon", "basso", "contrabbass", "bass", "gedackt"];
+    // Swedish spellings too («Oktava», «Gedakt», «Rörflöjt», «Subbas»: Bureå, 26 Dec 2026, where the flutes chosen for a canto drew the Principal)
+    private static readonly string[] PrincipalWords = ["princip", "prinzip", "montre", "diapason", "prestant", "praestant", "ottava", "octave", "oktave", "oktava"];
+    private static readonly string[] PedalWords = ["subbas", "bordon", "bourdon", "borduna", "basso", "contrabbass", "bass", "gedackt", "gedakt"];
     private static readonly string[] NotWanted =
     [
         "file", "rank", "fach", "ripieno", "mixtur", "cornet", "cimbal", "sesquialt", "tremol", "regal", "fagott", "tromba", "trompet", "trumpet",
@@ -39,8 +40,8 @@ public static partial class HymnRegistration
         return i;
     }
 
-    private static readonly string[] FluteWords = ["flaut", "flöt", "flot", "flute", "flûte", "bordon", "bourdon", "gedackt", "gedeckt", "copula", "cor de nuit", "nachthorn", "dulcian", "salicional"];
-    private static readonly string[] MixtureWords = ["ripieno", "mixtur", "fourniture", "plein jeu", "mixture", "cimbal", "cymbal", "scharf", "decimanona", "vigesima", "xix", "xxii"];
+    private static readonly string[] FluteWords = ["flaut", "flöt", "flöjt", "flot", "flute", "flûte", "bordon", "bourdon", "borduna", "gedackt", "gedakt", "gedeckt", "copula", "cor de nuit", "nachthorn", "dulcian", "salicional"];
+    private static readonly string[] MixtureWords = ["ripieno", "mixtur", "fourniture", "plein jeu", "plein-jeu", "mixture", "cimbal", "cymbal", "scharf", "decimanona", "vigesima", "xix", "xxii"];
     private static readonly string[] FifteenthWords = ["decimaquinta", "decima quinta", "quintadecima", "xv", "doublette", "superoctav", "superoktav"];
 
     /// <summary>
@@ -115,6 +116,13 @@ public static partial class HymnRegistration
     /// <summary>Stop and key noises that some sets carry as ordinary stops ("Stop attack noise P  Subbasso 16'", "Key action Manual 1 Attack").</summary>
     public static bool IsNoiseName(string name) => Ripieno.Core.Models.Go.GoNoise.SaysNoise(name);
 
+    /// <summary>
+    /// A stop a registration found by names may draw: not a noise of the set (marked so, or by its name), not an effect, and
+    /// one a hand can reach - directly, or through the switches of its knob. The one owner of that (25 Dec 2026): the cantos,
+    /// the phone app and «Registrazioni pronte» ask it here.
+    /// </summary>
+    public static bool Playable(Model.StopControl stop) => !stop.IsNoise && stop.IsReachable && !stop.IsForEffects && !IsNoiseName(stop.Name);
+
     private static bool IsExcluded(string name) => NotWanted.Any(bad => name.Contains(bad, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>True when the stops of a manual have a principal at 8': the manual an organist plays a hymn on.</summary>
@@ -166,7 +174,7 @@ public static partial class HymnRegistration
             for (int k = 0; k < names.Count; k++)
             {
                 var other = HalfRegex().Match(names[k]);
-                if (!other.Success || other.Groups[3].Value == half.Groups[3].Value || other.Groups[2].Value != half.Groups[2].Value
+                if (!other.Success || IsBass(other) == IsBass(half) || other.Groups[2].Value != half.Groups[2].Value
                     || !string.Equals(Start(other), Start(half), StringComparison.OrdinalIgnoreCase)) continue;
                 if (!chosen.Contains(k)) chosen.Add(k);
                 break;
@@ -174,10 +182,12 @@ public static partial class HymnRegistration
         }
         return chosen.ToArray();
         static string Start(Match m) => m.Groups[1].Value[..Math.Min(3, m.Groups[1].Value.Length)];
+        static bool IsBass(Match m) => m.Groups[3].Value.StartsWith("b", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Name, footage, half: "Rörflöjt 4' B" (Bas) and "Rörflöjt 4' D" (Diskant)
-    [GeneratedRegex(@"^(\D+)(\d.*?)\s+(B|D)$")]
+    // Name, footage, half: "Rörflöjt 4' B" (Bas) and "Rörflöjt 4' D" (Diskant); written out too, "Bourdon 8' basse" and
+    // "Bourdon 8' dessus" (Pibrac, 25 Dec 2026: the soft ready-made memory drew the treble half alone)
+    [GeneratedRegex(@"^(\D+)(\d.*?)\s+(B|D|bas|bass|basse|bassi|basso|dessus|diskant|discant|treble|soprani|soprano)\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex HalfRegex();
 
     // Whole-number footage not followed by a fraction or a decimal: "Principale 8", "Flauto 4'", not "Quinta 2.2/3" or "Terza 1.3/5"

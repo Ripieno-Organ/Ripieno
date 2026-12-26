@@ -101,3 +101,24 @@ public static class ManualGeometry
     /// <summary>Width of the keys alone, from the left of the lowest natural to the right of the highest.</summary>
     public static double Width(IReadOnlyList<Key3D> keys) => keys.Max(k => k.Right) - keys.Min(k => k.Left);
 }
+
+/// <summary>The pedals of a pedalboard across its width (pure arithmetic, shared with the phone app).</summary>
+public static class PedalGeometry
+{
+    /// <summary>The wider gap at E-F and B-C, as a share of the pitch.</summary>
+    public const double OctaveGap = 0.45;
+
+    /// <summary>Where each pedal stands across the pedalboard, in pitches from the left edge, and the whole width.</summary>
+    public static (double[] Centres, double Width) Slots(int first, int last, double gap = OctaveGap)
+    {
+        var centres = new double[last - first + 1];
+        double x = 0.5;
+        for (int note = first; note <= last; note++)
+        {
+            if (note > first && note % 12 is 0 or 5) x += gap;
+            centres[note - first] = x;
+            x += 1;
+        }
+        return (centres, x - 0.5);
+    }
+}

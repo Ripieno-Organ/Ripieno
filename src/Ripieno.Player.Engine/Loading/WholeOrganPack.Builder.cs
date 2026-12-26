@@ -22,6 +22,10 @@ public sealed partial class WholeOrganPack
         private readonly Dictionary<string, Entry> _entries;
         private readonly Dictionary<string, Attachment> _attachments;
         private readonly Dictionary<string, (long Offset, int Bytes)> _seen = new(StringComparer.Ordinal);
+        // What is measured of each sample alone (release decay, loop crossfades) while it is here decoded: kept in the package as a measure
+        private readonly Dictionary<string, AnalysisCache.SampleMeasure> _measures;
+        private bool _measuresChanged;
+        private const string MeasuresKey = MemoryPrefix + MeasuresPrefix + AnalysisCache.SampleMeasuresName;
         private long _end;
         // The length at which the file ends with a whole index (0 = it has none yet). New bytes go after it, never over it,
         // so a commit that fails (disk full) cuts the file back to what was readable before.
@@ -101,6 +105,12 @@ public sealed partial class WholeOrganPack
             _loadedSamplesFrom = index?.SamplesFrom ?? "";
             _entries = index?.Entries ?? new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             _attachments = index?.Attachments ?? new Dictionary<string, Attachment>(StringComparer.OrdinalIgnoreCase);
+            // (an import gone on with: what was measured before is still wanted)
+            byte[]? measures = null;
+            if (_attachments.TryGetValue(MeasuresKey, out var kept))
+                try { measures = WholeOrganPack.ReadAttachment(_handle, kept); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+            _measures = AnalysisCache.UnpackSampleMeasures(measures);
         }
 
         /// <summary>Opens the package at <paramref name="path"/> to add to it, or starts it when there is none (or it is damaged).</summary>
@@ -181,9 +191,12 @@ public sealed partial class WholeOrganPack
         {
             if (_owner != null) { _owner.AddSample(key, stamp, wav); return; }
             Prepared? prepared;
+            AnalysisCache.SampleMeasure? measure = null;
             try
             {
-                prepared = Encode(WavLoader.Decode(wav, key, fullResolution: true, mono: false));
+                var decoded = WavLoader.Decode(wav, key, fullResolution: true, mono: false);
+                prepared = Encode(decoded);
+                measure = AnalysisCache.MeasuredAtImport(decoded);
             }
             catch (Exception ex) when (ex is InvalidDataException or ArgumentException or IndexOutOfRangeException or EndOfStreamException or IOException)
             {
@@ -194,7 +207,13 @@ public sealed partial class WholeOrganPack
                 if (prepared is not { } p)
                 {
                     _entries[key] = UnreadableEntry(stamp);
+                    _measuresChanged |= _measures.Remove(key);
                     return;
+                }
+                if (measure != null)
+                {
+                    _measures[key] = measure;
+                    _measuresChanged = true;
                 }
                 try
                 {
@@ -269,6 +288,14 @@ public sealed partial class WholeOrganPack
         public void Commit()
         {
             _owner?.Commit();
+            byte[]? measures = null;
+            lock (_gate)
+                if (_measures.Count > 0 && (_measuresChanged || !_attachments.ContainsKey(MeasuresKey)))
+                {
+                    measures = AnalysisCache.PackSampleMeasures(_measures);
+                    _measuresChanged = false;
+                }
+            if (measures != null) AddAttachment(MeasuresKey, measures, DateTime.UtcNow.Ticks);
             lock (_gate)
             {
                 using var index = new MemoryStream();

@@ -56,6 +56,9 @@ public static class LoopSmoothing
     }
 
     /// <summary>Measures the loops of every attack sample of the organ (on all cores, once per sample) not measured yet.</summary>
+    /// <summary>The crossfade of every loop of a sample whole in memory (<see cref="SampleData.LoopCrossfades"/>).</summary>
+    public static int[] Measure(SampleData sample) => sample.Loops.Select(l => CrossfadeFor(sample, l)).ToArray();
+
     public static void MeasureAll(OrganSound organ, CancellationToken cancel = default, int? cores = null)
     {
         var samples = organ.Pipes.Where(p => p != null).SelectMany(p => p!.Attacks).Select(a => a.Sample)
@@ -64,7 +67,7 @@ public static class LoopSmoothing
             s =>
             {
                 using var hold = s.Hold();   // a sample read on demand is decoded for the measure (SampleData.Hold)
-                s.LoopCrossfades = s.Loops.Select(l => CrossfadeFor(s, l)).ToArray();
+                s.LoopCrossfades = Measure(s);
             });
         if (samples.Count > 0) organ.Remeasured();
     }

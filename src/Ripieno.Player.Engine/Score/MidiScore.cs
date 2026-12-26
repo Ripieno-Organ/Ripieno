@@ -117,7 +117,8 @@ public static class MidiScore
 
         var key0 = song.KeySignatures.Count > 0 ? song.KeySignatures[0] : (MidiKeySignature?)null;
         var options = new ScoreOptions(Bpm: 60, BeatsPerBar: meter.Beats, BeatUnit: meter.BeatUnit, Title: title, Division: GridFor(notes),
-            PedalManual: pedalManual, KeepOrigin: true, KeyFifths: key0?.Fifths, KeyMinor: key0?.Minor ?? false, WrittenStaves: written);
+            PedalManual: pedalManual, KeepOrigin: true, KeyFifths: key0?.Fifths, KeyMinor: key0?.Minor ?? false, WrittenStaves: written,
+            LowerHands: hands != null ? new HashSet<int> { handPart + 1 } : null);
         var score = ScoreBuilder.Build(notes, names, options);
         var lyrics = Lyrics(song, score, trackParts, pads);
         return WithRepeats(SungLineOnTop(score, lyrics, manualNames.Count), song);

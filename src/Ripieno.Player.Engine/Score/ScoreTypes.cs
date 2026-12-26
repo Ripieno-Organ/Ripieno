@@ -14,10 +14,12 @@ namespace Ripieno.Player.Engine.Score;
 /// <paramref name="KeyFifths"/> imposes the key (the file's own key signature) instead of guessing it.
 /// <paramref name="WrittenStaves"/>: parts that are one staff of a written score, drawn on one staff as written, never
 /// split into a grand staff (3 Dec 2026, user: «basta fare uguale alla partitura originale»).
+/// <paramref name="LowerHands"/>: those written for the left hand under the right one's, in bass clef when most of their
+/// notes lie below middle C (24 Dec 2026, user: the left hand of Bach's MIDI files stood in treble clef on ledger lines).
 /// </summary>
 public sealed record ScoreOptions(double Bpm = 80, int BeatsPerBar = 4, int BeatUnit = 4, string Title = "", int Division = 4, int? PedalManual = null,
     bool DetectTriplets = true, bool DetectKey = true, bool KeepOrigin = false, int? KeyFifths = null, bool KeyMinor = false,
-    IReadOnlySet<int>? WrittenStaves = null);
+    IReadOnlySet<int>? WrittenStaves = null, IReadOnlySet<int>? LowerHands = null);
 
 /// <summary>The accidental printed before a note: what the key signature and the earlier notes of the bar do not already say.</summary>
 public enum Accidental { None, Sharp, Flat, Natural }

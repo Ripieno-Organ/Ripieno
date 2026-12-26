@@ -44,7 +44,7 @@ public static class ThemeImport
         using var zip = ZipFile.OpenRead(file);
         // only plain files at the top, of a sane size: nothing can be written outside the theme's folder
         var entries = zip.Entries.Where(e => e.Name.Length > 0).ToList();
-        if (entries.Any(e => e.FullName != e.Name || e.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || e.Length > MaxEntry)
+        if (entries.Any(e => e.FullName != e.Name || e.Name.IndexOfAny(Ripieno.Core.Io.FileNames.Invalid) >= 0 || e.Length > MaxEntry)
             || entries.Sum(e => e.Length) > MaxTotal)
             throw new InvalidDataException(L.T("Il file non è un tema di Ripieno: contiene cartelle o file troppo grandi"));
         var main = entries.FirstOrDefault(e => e.Name.Equals(ThemeFiles.FileName, StringComparison.OrdinalIgnoreCase))
@@ -65,7 +65,7 @@ public static class ThemeImport
         for (int n = 2; taken.Contains(free); n++) free = $"{name} {n}";
         json["Name"] = free;
         string kindFolder = Path.Combine(userRoot ?? ThemeFiles.UserRoot, ThemeFiles.Special);
-        string stem = string.Concat(free.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim(' ', '.');
+        string stem = string.Concat(free.Select(c => Ripieno.Core.Io.FileNames.Invalid.Contains(c) ? '_' : c)).Trim(' ', '.');
         string folder = Path.Combine(kindFolder, stem);
         for (int n = 2; Directory.Exists(folder); n++) folder = Path.Combine(kindFolder, $"{stem} {n}");
 

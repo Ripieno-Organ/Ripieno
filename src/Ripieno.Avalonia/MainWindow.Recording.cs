@@ -46,7 +46,7 @@ public sealed partial class MainWindow
     private async Task ToggleRecordingAsync(OrganSession session)
     {
         var recording = session.Recording;
-        if (recording.IsRecording)
+        if (recording.IsRecording && !_filming)
         {
             await StopRecordingAsync(null);
             return;
@@ -59,7 +59,8 @@ public sealed partial class MainWindow
         // 10-11 Nov 2026 (user): what will be recorded is said first, and the answer is the choice of sound only or video and sound
         var settings = session.Settings.Recording;
         int answer = await TouchChoice.Ask(this, RecordingSession.QuestionTitle, RecordingSession.Plan(settings), RecordingSession.Answers);
-        if (RecordingSession.TakeOf(settings, answer) is not { } take || recording.IsRecording) return;
+        // A guided film shows the question only: its own recording is under way
+        if (_filming || RecordingSession.TakeOf(settings, answer) is not { } take || recording.IsRecording) return;
         // A film, FLAC or MP3 need FFmpeg: fetched now, once, when this PC has none (1 Dec 2026, user)
         if (take.NeedsFfmpeg && !await EnsureFfmpegAsync()) return;
         if (recording.IsRecording) return;
@@ -122,7 +123,7 @@ public sealed partial class MainWindow
     private void ShowRecordState()
     {
         if (_recordText == null || _recordDot == null) return;
-        bool on = _session?.Recording.IsRecording == true;
+        bool on = !_filming && _session?.Recording.IsRecording == true;
         // While recording the button shows only the time beside the blinking dot (the console's bar has no room for
         // «Ferma reg. 0:12» at 1280x720); the whole line, with the clipping warning, is its tip and turns the time red
         var recorder = _session?.Recording.Audio;

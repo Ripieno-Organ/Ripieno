@@ -8,4 +8,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- (only for L: the words shown, in the two languages) -->
+    <ProjectReference Include="..\Ripieno.Core\Ripieno.Core.csproj" />
+  </ItemGroup>
+
 </Project>

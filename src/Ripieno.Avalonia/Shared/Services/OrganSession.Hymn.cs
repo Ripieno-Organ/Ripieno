@@ -124,7 +124,9 @@ public sealed partial class OrganSession
         // The stops memorised in the canto for this organ win: they travel with the file to the organ PC
         if (plan?.RegistrationFor(OrganName) is { } fromCanto) _hymnSavedStops = fromCanto;
         _hymnSound = plan?.Sound;
-        hymn.Changed += () => HymnChanged?.Invoke();
+        ForgetHymnParts(plan);
+        // The stops of a part first, then whoever shows the hymn
+        hymn.Changed += () => { FollowHymnParts(hymn); HymnChanged?.Invoke(); };
         var organ = Organ;
         if (organ != null)
         {
@@ -299,31 +301,10 @@ public sealed partial class OrganSession
         if (_hymnSavedStops is { } saved) { DrawSavedStops(saved); return; }
         if (_hymnVoicing is not { } voicing) return;
         bool pedals = Loaded?.Odf.HasPedals == true;
-        var sound = _hymnSound;
+        if (_hymnSound is { } named) { DrawHymnSound(named); return; }
         Do(organ =>
         {
-            var targets = new List<int> { voicing.MainManual };
-            if (voicing.SecondManual >= 0) targets.Add(voicing.SecondManual);
-            if (pedals && organ.Manuals.Count > 1 && voicing.PedalTrack >= 0 && !targets.Contains(0)) targets.Add(0);
-            if (sound is { } chosen)
-            {
-                // The sound named in the canto: it replaces whatever is drawn, like memorised stops do
-                foreach (var manual in organ.Manuals)
-                    foreach (var s in manual.Stops)
-                        if (Playable(s)) s.Engage(false);
-                foreach (int m in targets)
-                {
-                    if ((uint)m >= (uint)organ.Manuals.Count) continue;
-                    var stops = organ.Manuals[m].Stops;
-                    var names = stops.Select(s => Playable(s) ? s.Name : "").ToList();
-                    bool feet = m == 0 && pedals;
-                    var picked = feet ? HymnRegistration.ForPedal(names, chosen) : HymnRegistration.ForManual(names, chosen);
-                    // Never mute: a sound this organ has no names for falls back to the automatic registration
-                    if (picked.Length == 0) picked = feet ? [HymnRegistration.ForPedal(names)] : HymnRegistration.ForManual(names);
-                    foreach (int i in picked) if (i >= 0) stops[i].Engage(true);
-                }
-                return;
-            }
+            var targets = HymnTargets(organ, voicing, pedals);
             if (targets.Any(m => (uint)m < (uint)organ.Manuals.Count && organ.Manuals[m].Stops.Any(s => Playable(s) && s.IsEngaged))) return;
             foreach (int m in targets)
             {
@@ -336,6 +317,41 @@ public sealed partial class OrganSession
                     if (i >= 0) stops[i].Engage(true);
                 }
                 else foreach (int i in HymnRegistration.ForManual(names)) stops[i].Engage(true);
+            }
+        });
+    }
+
+    /// <summary>The keyboards the hymn plays on: the hands' one or two, and the pedal when the score has its staff.</summary>
+    private static List<int> HymnTargets(Engine.Model.OrganController organ, HymnVoicing voicing, bool pedals)
+    {
+        var targets = new List<int> { voicing.MainManual };
+        if (voicing.SecondManual >= 0) targets.Add(voicing.SecondManual);
+        if (pedals && organ.Manuals.Count > 1 && voicing.PedalTrack >= 0 && !targets.Contains(0)) targets.Add(0);
+        return targets;
+    }
+
+    /// <summary>
+    /// Draws a sound named in the canto (for the whole of it or for a part): it replaces whatever is drawn, like memorised
+    /// stops do. Never mute: a sound this organ has no names for falls back to the automatic registration.
+    /// </summary>
+    private void DrawHymnSound(HymnSound chosen)
+    {
+        if (_hymnVoicing is not { } voicing) return;
+        bool pedals = Loaded?.Odf.HasPedals == true;
+        Do(organ =>
+        {
+            foreach (var manual in organ.Manuals)
+                foreach (var s in manual.Stops)
+                    if (Playable(s)) s.Engage(false);
+            foreach (int m in HymnTargets(organ, voicing, pedals))
+            {
+                if ((uint)m >= (uint)organ.Manuals.Count) continue;
+                var stops = organ.Manuals[m].Stops;
+                var names = stops.Select(s => Playable(s) ? s.Name : "").ToList();
+                bool feet = m == 0 && pedals;
+                var picked = feet ? HymnRegistration.ForPedal(names, chosen) : HymnRegistration.ForManual(names, chosen);
+                if (picked.Length == 0) picked = feet ? [HymnRegistration.ForPedal(names)] : HymnRegistration.ForManual(names);
+                foreach (int i in picked) if (i >= 0) stops[i].Engage(true);
             }
         });
     }
@@ -425,6 +441,7 @@ public sealed partial class OrganSession
         _songThread = null;
         Do(_ => hymn.StopNow(new SongTarget(this)));
         _hymn = null;
+        ForgetHymnParts(null);
         HymnAnswers = false;
         _hymnVoicing = null;
         HymnStanzas = [];
@@ -445,8 +462,7 @@ public sealed partial class OrganSession
 
     /// <summary>The stops drawn now, as "manual|stop" (noise, effects and read-only switches left out): what "Memorizza registri" keeps.</summary>
     /// <summary>A stop the organist draws: not a noise (also by name: sets that carry them as plain stops), a switch or an effect.</summary>
-    private static bool Playable(Engine.Model.StopControl s) =>
-        !s.IsNoise && s.IsReachable && !s.IsForEffects && !HymnRegistration.IsNoiseName(s.Name);
+    private static bool Playable(Engine.Model.StopControl s) => HymnRegistration.Playable(s);
 
     private const string MainKey = "@tastiera|";
 

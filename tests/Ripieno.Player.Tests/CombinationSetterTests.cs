@@ -390,6 +390,28 @@ public class CombinationSetterTests
         Assert.Equal(["Principale 8"], Drawn(o));
     }
 
+    /// <summary>24 Dec 2026, seen in the film of the memories: undo brought back the stops of 1 and left 2 lit.</summary>
+    [Fact]
+    public void Undo_and_redo_light_the_memory_of_the_stops_they_bring_back()
+    {
+        var o = Build();
+        Draw(o, Principal(o));
+        WithSet(o, () => o.SetterGenerals.Push(1));
+        Draw(o, Oboe(o));
+        WithSet(o, () => o.SetterGenerals.Push(2));
+        o.SetterGenerals.Push(1);
+        o.SetterGenerals.Push(2);
+
+        o.Undo();
+        Assert.Equal((true, false), (o.SetterGenerals.IsLit(1), o.SetterGenerals.IsLit(2)));
+        o.Redo();
+        Assert.Equal((false, true), (o.SetterGenerals.IsLit(1), o.SetterGenerals.IsLit(2)));
+        o.GeneralCancel();
+        Assert.False(o.SetterGenerals.IsLit(2));
+        o.Undo();
+        Assert.True(o.SetterGenerals.IsLit(2));
+    }
+
     [Fact]
     public void General_cancel_is_undoable_and_a_crescendo_sweep_is_one_step()
     {

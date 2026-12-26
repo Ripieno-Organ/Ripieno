@@ -76,6 +76,34 @@ public sealed class WholeOrganPackTests : IDisposable
         Assert.Equal(wav.MidiUnityNote, packed.MidiUnityNote);
     }
 
+    /// <summary>The levels as GrandOrgue measures them, written out plainly: the fast loops of one and two channels must give the same.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Levels_of_an_array_are_the_plain_measure(int channels)
+    {
+        var random = new Random(channels);
+        var data = new short[1001 * channels];
+        for (int i = 0; i < data.Length; i++) data[i] = (short)random.Next(short.MinValue, short.MaxValue + 1);
+        data[7 * channels] = short.MinValue;
+        int amplitude = 0, derivative = 0, peak = 0, prev = 0;
+        for (int f = 0; f < data.Length / channels; f++)
+        {
+            int sum = 0;
+            for (int c = 0; c < channels; c++)
+            {
+                sum += data[f * channels + c];
+                peak = Math.Max(peak, Math.Abs((int)data[f * channels + c]));
+            }
+            amplitude = Math.Max(amplitude, Math.Abs(sum));
+            if (f != 0) derivative = Math.Max(derivative, Math.Abs(sum - prev));
+            prev = sum;
+        }
+        Assert.Equal((amplitude, derivative, peak), SampleData.LevelsOf(data, channels));
+        Assert.Equal((amplitude, derivative, peak), new SampleData { Data = data, Channels = channels, SampleRate = 48000 }.Levels);
+    }
+
     [Theory]
     [InlineData(false, true)]  // made from the WAVs (the load was 16-bit mono)
     [InlineData(true, false)]  // made from the samples the load holds at full quality

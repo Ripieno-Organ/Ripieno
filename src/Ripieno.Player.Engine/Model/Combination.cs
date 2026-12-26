@@ -60,6 +60,43 @@ internal sealed class Combination(IReadOnlyList<CombinationElement> template, bo
         if (i >= 0) States[i] = on;
     }
 
+    /// <summary>
+    /// A ready-made registration (OrganController.FillReadyMade): the speaking stops of <paramref name="drawn"/> out, every
+    /// other speaking stop in; couplers, tremulants, the other switches and the noises of the set are left as the organist
+    /// has them (a scope, so a save and a load keep it so). A stop is stored as what the organist's hand moves for it
+    /// (<see cref="Drawstop.Hand"/>): itself, or the switches behind it where the knobs are switches. A switch several
+    /// stops share is only ever stored on; of two positions of one lever the first drawn stays.
+    /// </summary>
+    public void SetSpeaking(IReadOnlyCollection<Drawstop> drawn)
+    {
+        Clear();
+        HasScope = true;
+        var moved = new Dictionary<Drawstop, bool>(ReferenceEqualityComparer.Instance);
+        var speaking = Template.Where(e => e is { Kind: CombinationElementKind.Stop, Control: StopControl { IsNoise: false } }).Select(e => e.Control).ToList();
+        void PushIn(Drawstop stop)
+        {
+            foreach (var (control, _) in stop.Hand(false)) moved.TryAdd(control, false);
+        }
+        foreach (var stop in speaking)
+            if (!drawn.Contains(stop)) PushIn(stop);
+        foreach (var stop in speaking)
+        {
+            if (!drawn.Contains(stop)) continue;
+            var hand = stop.Hand(true).Select(h => h.Control).ToList();
+            if (hand.Any(c => moved.Any(m => m.Value && m.Key.SameLeverAs(c)))) PushIn(stop);
+            else foreach (var control in hand) moved[control] = true;
+        }
+        for (int i = 0; i < Template.Count; i++)
+            if (Template[i].StoreUnconditional && moved.TryGetValue(Template[i].Control, out bool on)) States[i] = on;
+    }
+
+    /// <summary>Whether a ready-made registration can draw <paramref name="stop"/>: everything the hand moves for it is kept by this memory.</summary>
+    public bool CanDraw(Drawstop stop)
+    {
+        var hand = stop.Hand(true).Select(h => h.Control).ToList();
+        return hand.Count > 0 && hand.All(c => Template.Any(e => e.StoreUnconditional && ReferenceEquals(e.Control, c)));
+    }
+
     /// <summary>GOCombination::FillWithCurrent. True when some drawstop is stored as on.</summary>
     public bool FillWithCurrent(SetterType type, bool storeInvisible)
     {

@@ -187,4 +187,33 @@ public class RehearsalModelTests
         }
         finally { model.Close(); Delete(folder); }
     }
+
+    [Fact]
+    public void A_part_starts_and_ends_on_its_beats_and_a_bar_moved_by_hand_goes_back_to_whole_bars()
+    {
+        var canto = WithSections();
+        (canto.Sections[0].FromBeat, canto.Sections[0].ToBeat) = (4, 4);   // the refrain from the last beat of bar 3 to before that of bar 4
+        canto.Sections[1].FromBar = 4;
+        canto.Sections[1].FromBeat = 4;
+        var (folder, package) = NewCanto(canto);
+        var session = NewSession();
+        var model = new RehearsalModel(session);
+        try
+        {
+            Assert.Null(model.Open(package));
+            model.SetOrgan(true);
+            double Beats() { var song = session.Hymn!.Inner.Song; return song.Events.Max(e => e.Tick) / (double)song.Division; }
+            Assert.Equal(24, Beats());
+            Assert.True(model.ChooseSection(1));
+            Assert.Equal((3, 4), (model.From, model.To));
+            Assert.Equal(4, Beats());        // one beat of bar 3, three of bar 4
+            Assert.Equal(4, session.ScoreShown!.Value.Song.Events.Max(e => e.Tick) / (double)session.ScoreShown.Value.Song.Division);
+            Assert.True(model.ChooseSection(2));
+            Assert.Equal(9, Beats());
+            Assert.True(model.ChooseSection(1));
+            model.Bars(3, 4);                // the same bars by hand: whole
+            Assert.Equal(8, Beats());
+        }
+        finally { model.Close(); Delete(folder); }
+    }
 }

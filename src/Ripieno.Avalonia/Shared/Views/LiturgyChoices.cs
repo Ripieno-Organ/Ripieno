@@ -23,11 +23,13 @@ internal static partial class CantoPicker
         string currentGroup = cantos.FirstOrDefault(c => current != null && string.Equals(c.Path, current, StringComparison.OrdinalIgnoreCase))?.Group ?? "";
         string? season = string.IsNullOrWhiteSpace(repertoire) ? null
             : FoldersIn(cantos, "").Select(f => f.Name)
-                .Where(name => System.Text.RegularExpressions.Regex.IsMatch(repertoire, $@"(?<!\w){System.Text.RegularExpressions.Regex.Escape(name)}(?!\w)",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+                .Where(name => Names(repertoire, name) || Names(repertoire, L.T(name)))   // «Natale» inside "Christmas (day)" too
                 .OrderByDescending(name => name.Length).FirstOrDefault();
         if (season == null || Under(currentGroup, season) && currentGroup.Length > 0) return currentGroup;
         return season;
+
+        static bool Names(string repertoire, string season) => System.Text.RegularExpressions.Regex.IsMatch(repertoire, $@"(?<!\w){System.Text.RegularExpressions.Regex.Escape(season)}(?!\w)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
     private static bool Under(string group, string sub) =>

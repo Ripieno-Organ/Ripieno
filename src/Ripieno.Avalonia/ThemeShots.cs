@@ -25,7 +25,7 @@ internal static class ThemeShots
 
     /// <summary>What draws with the 3D model: only where the 3D library (ripieno_3d) is beside the program.</summary>
     private static readonly string[] Needs3D =
-        ["--anteprime-prospettiva", "--prospettiva-ssao", "--materiali", "--tavola", "--pomelli", "--prospettiva-vero", "--rust3d", "--rust3d-vivo", "--organo-3d", "--organo-3d-vivo", "--console-viva"];
+        ["--anteprime-prospettiva", "--prospettiva-ssao", "--materiali", "--tavola", "--vetrina", "--pomelli", "--prospettiva-vero", "--rust3d", "--rust3d-vivo", "--organo-3d", "--organo-3d-vivo", "--console-viva"];
 
     /// <summary>
     /// How far two shots of the same page are apart (the picture shown while the 3D starts and the 3D itself, 28 Nov 2026):
@@ -128,6 +128,16 @@ internal static class ThemeShots
             return 0;
         }
 
+        // --marchio: the mark alone, large on a see-through ground (web site, picture of the YouTube channel)
+        if (args.Contains("--marchio"))
+        {
+            using var mark = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new global::Avalonia.PixelSize(1200, 1200));
+            using (var dc = mark.CreateDrawingContext()) RipienoKnob.Draw(dc, new global::Avalonia.Point(540, 520), 480, 1);
+            mark.Save(Path.Combine(outDir, "marchio.png"));
+            say("  marchio.png");
+            return 0;
+        }
+
         int logoAt = Array.IndexOf(args, "--logo");
         if (logoAt >= 0)
         {
@@ -165,7 +175,7 @@ internal static class ThemeShots
 
         async Task Save(Control view, string name)
         {
-            string safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            string safe = string.Concat(name.Select(c => Ripieno.Core.Io.FileNames.Invalid.Contains(c) ? '_' : c));
             await Shots.Shot(view, W, H, Path.Combine(outDir, safe + ".png"));
             say("  " + safe + ".png");
         }
@@ -716,6 +726,24 @@ internal static class ThemeShots
             return failed;
         }
 
+        // --vetrina: the 3D console of the web site's first page (24 Dec 2026, user: no organ of others there; three manuals, the stops
+        // in sight, seen a little from the side). The stops are made up, of no real organ
+        if (args.Contains("--vetrina"))
+        {
+            await Off(() =>
+            {
+                string[] left = ["Principale 8'", "Ottava 4'", "XV", "XIX", "XXII", "XXVI-XXIX", "Flauto 8'", "Flauto 4'", "Nazardo", "Viola 8'", "Voce umana", "Bordone 8'", "Contrabbasso 16'", "Subbasso 16'", "Basso 8'", "Ottava 8'"];
+                string[] right = ["Principale 4'", "Decimino", "Cornetto", "Ripieno", "Tromba 8'", "Clarone 4'", "Oboe 8'", "Regale 8'", "Gamba 8'", "Celeste 8'", "Salicionale 8'", "Flauto 2'", "Bombarda 16'", "Fagotto 16'", "Tremolo", "Unione"];
+                string[] reeds = ["Tromba 8'", "Clarone 4'", "Oboe 8'", "Regale 8'", "Bombarda 16'", "Fagotto 16'"];
+                var look = ConsoleLook3D.BoxwoodAndCherry;
+                var console = new ConsoleModel3D(3, look, pedals: PedalSpec3D.Ago());
+                WholeOrgan3D.Add(console, left.Length, right.Length, look, [.. left.Concat(right).Select(n => (n, reeds.Contains(n)))]);
+                foreach (int k in new[] { 0, 1, 2, 3, 12, 14, 16, 19, 20, 28 }) console.Pull(k, true);
+                Png(Offscreen3D.Render(console, 22, 1800, 1160, zoom: -0.2, yaw: -22, pan: new Vector3D(0, 130, 0)), "vetrina");
+            });
+            return 0;
+        }
+
         // --tavola: the whole organ with one manual and with three, from below, from the front and from above: nothing hangs in the air
         if (args.Contains("--tavola"))
         {
@@ -729,6 +757,16 @@ internal static class ThemeShots
                     foreach (var (tilt, zoom, yaw, label) in new[] { (-12.0, -0.5, -30.0, "da sotto"), (15.0, 0.0, 0.0, "fronte"), (20.0, 0.1, 35.0, "tre quarti"), (70.0, 0.0, 0.0, "dall'alto") })
                         Png(Offscreen3D.Render(console, tilt, 1600, 1000, zoom: zoom, yaw: yaw), $"tavola {manuals} {label}");
                 }
+                // turned to both sides, in a light and a dark wood: no board of the console ends in the air, where its dark
+                // end reads as a slit in the wood behind (25 Dec 2026, user: «c'è un buco»)
+                foreach (var (wood, label) in new[] { (ConsoleLook3D.EbonyAndOak, "rovere"), (ConsoleLook3D.IvoryAndMahogany, "mogano") })
+                    foreach (int manuals in new[] { 1, 2, 5 })
+                    {
+                        var console = new ConsoleModel3D(manuals, wood, pedals: PedalSpec3D.Straight());
+                        WholeOrgan3D.Add(console, 12, 11, wood);
+                        foreach (var (tilt, yaw, side) in new[] { (30.0, -45.0, "da sinistra"), (30.0, 45.0, "da destra"), (12.0, -20.0, "poco da sinistra"), (12.0, 0.0, "davanti") })
+                            Png(Offscreen3D.Render(console, tilt, 1600, 1000, zoom: 0.05, yaw: yaw), $"fianchi {label} {manuals} {side}");
+                    }
             });
             return 0;
         }

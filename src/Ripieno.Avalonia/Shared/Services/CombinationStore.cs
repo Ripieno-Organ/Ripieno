@@ -14,7 +14,9 @@ public static class CombinationStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string Folder => Path.Combine(PlayerSettings.Folder, "Combinations");
+    /// <summary>Where they are; only a film sets another one, so the organist's own memories are neither seen nor written.</summary>
+    public static string Folder { get => _folder ?? Path.Combine(PlayerSettings.Folder, "Combinations"); set => _folder = value; }
+    private static string? _folder;
 
     /// <summary>
     /// The organ's name keeps the folder readable; the hash of the full path tells apart two
@@ -28,7 +30,7 @@ public static class CombinationStore
         string full = Path.GetFullPath(organPath);
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(full.ToUpperInvariant()));
         string name = Path.GetFileNameWithoutExtension(full);
-        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        foreach (char c in Ripieno.Core.Io.FileNames.Invalid) name = name.Replace(c, '_');
         return Path.Combine(folder, $"{name}-{Convert.ToHexString(hash, 0, 4).ToLowerInvariant()}.json");
     }
 

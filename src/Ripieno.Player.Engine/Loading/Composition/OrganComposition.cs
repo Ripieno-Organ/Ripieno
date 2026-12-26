@@ -108,7 +108,7 @@ public sealed class OrganComposition
     /// <summary>A file name for <paramref name="name"/> in the folder that no other composition has.</summary>
     public static string FreePath(string workFolder, string name)
     {
-        string safe = string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim();
+        string safe = string.Concat(name.Select(ch => Ripieno.Core.Io.FileNames.Invalid.Contains(ch) ? '_' : ch)).Trim();
         if (safe.Length == 0) safe = "Composizione";
         string folder = FolderIn(workFolder);
         string path = Path.Combine(folder, safe + Extension);

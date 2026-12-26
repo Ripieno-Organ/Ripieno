@@ -333,12 +333,30 @@ fn sin_cos(x: f32) -> (f32, f32) {
 fn wide() -> bool {
     // The tests can measure the plain code on a processor that has both
     #[cfg(test)]
-    if std::env::var_os("RIPIENO_SYNTH_PLAIN").is_some() {
+    if std::env::var_os("RIPIENO_SYNTH_PLAIN").is_some() || std::env::var_os("RIPIENO_SYNTH_AVX").is_some() {
         return false;
     }
     #[cfg(target_arch = "x86_64")]
     {
         std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+/// Whether this processor has AVX but not what `wide` asks for (AVX2 + FMA): the processors of 2011-2013, a Xeon
+/// E3-1230 V2 among them. They run the plain sums compiled for AVX: 8 numbers per instruction, the same bits.
+fn avx_only() -> bool {
+    // The tests can measure the plain code, or the AVX one on a processor that has AVX2 and FMA too
+    #[cfg(test)]
+    if std::env::var_os("RIPIENO_SYNTH_PLAIN").is_some() {
+        return false;
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        !wide() && std::is_x86_feature_detected!("avx")
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
@@ -417,6 +435,8 @@ pub struct SynthVoice {
     attack_phase: Vec<f64>,
     /// The processor has AVX2 and FMA (x86-64): `render` takes the code compiled for them.
     wide: bool,
+    /// The processor has AVX without AVX2 + FMA: `render` takes the plain sums compiled for AVX.
+    avx: bool,
     /// Harmonics made in this control step (whole groups): those above are under `SILENT` on every channel, at its
     /// start and at its end. A release dies from the top, so most of a tail is a few low harmonics.
     active: usize,
@@ -462,6 +482,7 @@ impl SynthVoice {
             order: (1..=t.harmonics).map(|k| k as f64).collect(),
             attack_amp: vec![0.0; t.channels * t.harmonics], attack_phase: vec![0.0; t.channels * t.harmonics],
             wide: wide(),
+            avx: avx_only(),
             active: padded,
             quiet: 0,
             waiting: None,
@@ -554,6 +575,9 @@ impl SynthVoice {
             let going = if self.wide {
                 // SAFETY: `wide` is set by `new` only where the processor has AVX2 and FMA
                 unsafe { self.render_wide(t, out, pitch) }
+            } else if self.avx {
+                // SAFETY: `avx` is set by `new` only where the processor has AVX
+                unsafe { self.render_avx(t, out, pitch) }
             } else {
                 self.render_with::<false>(t, out, pitch)
             };
@@ -570,6 +594,14 @@ impl SynthVoice {
     #[target_feature(enable = "avx2,fma")]
     unsafe fn render_wide(&mut self, t: &PipeTable, out: &mut [f32], pitch: f64) -> bool {
         self.render_with::<true>(t, out, pitch)
+    }
+
+    /// The plain sums compiled for AVX alone: 8 numbers per instruction instead of 4, and nothing fused, so the
+    /// very bits of the plain code.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx")]
+    unsafe fn render_avx(&mut self, t: &PipeTable, out: &mut [f32], pitch: f64) -> bool {
+        self.render_with::<false>(t, out, pitch)
     }
 
     #[inline(always)]
@@ -753,6 +785,8 @@ impl SynthVoice {
 
     /// Turns the slow sines by one control step (`advance`) and adds them up: the sway of the pitch and of the level
     /// and phase of every harmonic of every channel.
+    // Inside `render`: so it is compiled for the processor's wider instructions with the rest (no sum is fused: the same bits)
+    #[inline(always)]
     fn slow_values(&mut self, t: &PipeTable, advance: bool) {
         #[inline(always)]
         fn sum(table: &[Osc], state: &mut [[f64; 2]], advance: bool) -> f64 {
@@ -1467,6 +1501,101 @@ pub(crate) mod tests {
             assert!(keep < t.attack_frames);
             let short = tail(keep);
             assert!(short <= held * 1.05, "held {keep} samples: tail peak {short} over {held} of the pipe held");
+        }
+    }
+
+    /// A processor with AVX alone plays the very bits of one without: whole pipes (attack, held, release, a note
+    /// born released), one and two channels, blocks of every size, the pitch moving.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx_alone_gives_the_same_bits_as_plain() {
+        if !std::is_x86_feature_detected!("avx") {
+            return;
+        }
+        for (channels, harmonics) in [(1, 7), (1, 40), (2, 21), (2, 64)] {
+            for still in [false, true] {
+                let t = if still { made_up(channels, harmonics).still() } else { made_up(channels, harmonics) };
+                for born_released in [false, true] {
+                    let (mut plain, mut avx) = (SynthVoice::new(&t), SynthVoice::new(&t));
+                    (plain.wide, plain.avx) = (false, false);
+                    (avx.wide, avx.avx) = (false, true);
+                    plain.start(&t, born_released);
+                    avx.start(&t, born_released);
+                    let held = t.attack_frames + 9000;
+                    let (mut done, mut block, mut heard) = (0, 0, false);
+                    loop {
+                        let n = [256, 480, 7, 512, 1, 100][block % 6];
+                        block += 1;
+                        if !born_released && done < held && done + n >= held {
+                            plain.release();
+                            avx.release();
+                        }
+                        let pitch = 1.0 + 0.003 * (block % 5) as f64;
+                        let (mut a, mut b) = (vec![0.25f32; n * channels], vec![0.25f32; n * channels]);
+                        let (going_a, going_b) = (plain.render(&t, &mut a, pitch), avx.render(&t, &mut b, pitch));
+                        assert_eq!(going_a, going_b, "{channels} channels, {harmonics} harmonics, block {block}: the end");
+                        for k in 0..a.len() {
+                            assert_eq!(a[k].to_bits(), b[k].to_bits(), "{channels} channels, {harmonics} harmonics, still {still}, block {block}, sample {k}: {} {}", a[k], b[k]);
+                        }
+                        heard |= a.iter().any(|x| *x != 0.25);
+                        done += n;
+                        if !going_a || done > held + t.release_frames() + 48000 {
+                            break;
+                        }
+                    }
+                    assert!(heard && done > 2000, "{channels} channels, {harmonics} harmonics: nothing was played ({done} frames)");
+                }
+            }
+        }
+    }
+
+    /// What the three ways cost on this processor, on a made-up pipe held (no file needed): plain, AVX alone, AVX2 + FMA.
+    /// `cargo test --release cost_of_the_three_ways -- --ignored --nocapture`; the best of 9 runs each.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    #[ignore]
+    fn cost_of_the_three_ways() {
+        for (channels, harmonics, still) in [(2, 64, true), (2, 64, false), (2, 24, false), (1, 40, false)] {
+            let t = if still { made_up(channels, harmonics).still() } else { made_up(channels, harmonics) };
+            let mut line = format!("{channels} canali, {harmonics} armoniche{}:", if still { ", senza movimenti" } else { "" });
+            for (name, wide, avx) in [("semplice", false, false), ("AVX", false, true), ("AVX2+FMA", true, false)] {
+                if (avx && !std::is_x86_feature_detected!("avx")) || (wide && !super::wide()) {
+                    continue;
+                }
+                let mut best = f64::MAX;
+                for _ in 0..9 {
+                    let mut v = SynthVoice::new(&t);
+                    (v.wide, v.avx) = (wide, avx);
+                    v.start(&t, false);
+                    let mut out = vec![0f32; 512 * channels];
+                    for _ in 0..(t.attack_frames / 512 + 2) {
+                        v.render(&t, &mut out, 1.0);
+                    }
+                    let clock = std::time::Instant::now();
+                    for _ in 0..200 {
+                        v.render(&t, &mut out, 1.0);
+                    }
+                    best = best.min(clock.elapsed().as_nanos() as f64 / (200.0 * 512.0));
+                }
+                line += &format!(" {name} {best:.1}");
+            }
+            // The inner loop alone, plain: the rest of the plain figure is the control step (64 samples) of the pipe
+            let mut inner = f64::MAX;
+            for _ in 0..9 {
+                let mut v = SynthVoice::new(&t);
+                v.start(&t, false);
+                let mut out = vec![0f32; CONTROL * channels];
+                for _ in 0..(t.attack_frames / CONTROL + 20) {
+                    v.render(&t, &mut out, 1.0);
+                }
+                let clock = std::time::Instant::now();
+                for _ in 0..1600 {
+                    v.run::<false>(CONTROL, &mut out);
+                }
+                inner = inner.min(clock.elapsed().as_nanos() as f64 / (1600.0 * CONTROL as f64));
+            }
+            line += &format!(" | solo il ciclo interno, semplice {inner:.1}");
+            println!("{line} ns per campione");
         }
     }
 

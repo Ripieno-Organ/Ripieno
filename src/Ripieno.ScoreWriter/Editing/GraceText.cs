@@ -19,7 +19,7 @@ public static class GraceText
     static string Name(Pitch p)
     {
         string acc = p.Alter switch { 1 => "#", 2 => "x", -1 => "b", -2 => "bb", _ => "" };
-        return $"{Names[p.Step]}{acc}{p.Octave}";
+        return $"{L.Pick(Names[p.Step], Pitch.Letters[p.Step].ToString().ToLowerInvariant())}{acc}{p.Octave}";
     }
 
     /// <summary>Restituisce null (con il messaggio in <paramref name="error"/>) se il testo non e' valido.</summary>
@@ -37,7 +37,7 @@ public static class GraceText
             foreach (var tok in grp.Split('+', StringSplitOptions.RemoveEmptyEntries))
             {
                 var m = Token.Match(tok.Trim());
-                if (!m.Success) { error = $"Nota non riconosciuta: \"{tok}\""; return null; }
+                if (!m.Success) { error = L.F("Nota non riconosciuta: «{0}»", tok); return null; }
                 string name = m.Groups[1].Value.ToLowerInvariant();
                 int step = name.Length == 1 ? "cdefgab".IndexOf(name[0]) : Array.IndexOf(Names, name);
                 int alter = m.Groups[2].Value.ToLowerInvariant() switch

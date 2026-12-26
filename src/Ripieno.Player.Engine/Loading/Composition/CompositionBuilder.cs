@@ -514,7 +514,7 @@ public static class CompositionBuilder
 
     private static string SafeName(string name)
     {
-        string safe = string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim();
+        string safe = string.Concat(name.Select(ch => Ripieno.Core.Io.FileNames.Invalid.Contains(ch) ? '_' : ch)).Trim();
         return safe.Length == 0 ? "Composizione" : safe;
     }
 

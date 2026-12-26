@@ -16,7 +16,7 @@ internal static class PlayCheck
 {
     public static void Run(OrganRig rig, CheckOptions o, Report report, string folder)
     {
-        using var engine = rig.NewEngine(mixThreads: 0);
+        using var engine = rig.NewEngine(o.Threads);   // 1 = the same bits at every run: over more threads the voices add up in another order
         var organ = rig.NewController(engine);
         List<Cue> cues;
         string what;
@@ -142,6 +142,9 @@ internal static class PlayCheck
         organ.GeneralCancel();
         var names = stops is "all" or "plenum" ? null : stops.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         organ.DrawEveryStop(manual, names);
+        // a coupler is never drawn by «plenum» nor by part of a name: only when its whole name is given (the composition of the videos, 23 Dec 2026)
+        if (names != null)
+            foreach (var c in organ.Manuals.SelectMany(m => m.Couplers).Where(c => !c.IsReadOnly && names.Contains(c.Name, StringComparer.OrdinalIgnoreCase))) c.Set(true);
         if (names != null) Console.WriteLine("Registri tirati: " + string.Join(", ", organ.AllDrawstops.Where(d => d.IsEngaged && !d.IsReadOnly).Select(d => d.Name)));
     }
 

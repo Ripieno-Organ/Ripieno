@@ -284,9 +284,9 @@ public sealed partial class OrganController
     public void GeneralCancel()
     {
         Tutti = false;
-        _lastPushed = null;
         _history.Track(() =>
         {
+            _history.LastPushed = null;
             foreach (var d in AllDrawstops)
                 if (d.GcState == 0) d.ClearAllStates();
                 else if (d.GcState == 1) d.Set(true);

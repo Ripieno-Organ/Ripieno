@@ -107,8 +107,8 @@ public sealed partial class Editor
     public string LyricStartText()
     {
         if (Selected is not EventRef r) return "";
-        string name = Score.Staves[r.Staff].Name;
-        if (string.IsNullOrEmpty(name)) name = $"rigo {r.Staff + 1}";
-        return $"battuta {Score.MeasureNumber(r.Measure)}, {name}";
+        string name = Score.ShownName(Score.Staves[r.Staff].Name);
+        if (string.IsNullOrEmpty(name)) name = L.F("rigo {0}", r.Staff + 1);
+        return L.F("battuta {0}, {1}", Score.MeasureNumber(r.Measure), name);
     }
 }

@@ -91,7 +91,13 @@ public static class Dur
 
     static int Log2(int x) { int n = 0; while (x > 1) { x >>= 1; n++; } return n; }
 
-    public static string ItalianName(DurationType t) => t switch
+    /// <summary>The name shown, in the language of the program.</summary>
+    public static string Name(DurationType t) => Named(ItalianName(t));
+
+    /// <summary>The Italian name of a length in the language of the program: «Minima» is also a quality level on the loading page (Minimum), so it has its own word.</summary>
+    public static string Named(string italian) => italian == "Minima" ? L.Pick(italian, "Minim") : L.T(italian);
+
+    static string ItalianName(DurationType t) => t switch
     {
         DurationType.Whole => "Semibreve",
         DurationType.Half => "Minima",
@@ -182,10 +188,18 @@ public readonly record struct Pitch(int Step, int Alter, int Octave)
 
     static Pitch Make(int midi, int step, int alter) => new(step, alter, (midi - Semis[step] - alter) / 12 - 1);
 
-    public string ItalianName()
+    public string ItalianName() => Written(Italian[Step]);
+
+    /// <summary>The name shown: «Sol4», in English "G4".</summary>
+    public string Name() => Written(NoteName(Italian[Step]));
+
+    string Written(string note) => note + Alter switch { 1 => "♯", 2 => "𝄪", -1 => "♭", -2 => "𝄫", _ => "" } + Octave;
+
+    /// <summary>An Italian note name with its accidental («Sol♯») in the language of the program ("G♯").</summary>
+    public static string NoteName(string italian)
     {
-        string acc = Alter switch { 1 => "♯", 2 => "𝄪", -1 => "♭", -2 => "𝄫", _ => "" };
-        return $"{Italian[Step]}{acc}{Octave}";
+        string bare = italian.TrimEnd('♯', '♭');
+        return L.Pick(italian, Letters[Array.IndexOf(Italian, bare)] + italian[bare.Length..]);
     }
 }
 
@@ -311,7 +325,7 @@ public sealed class TimeSig
     public override string ToString() => Symbol switch
     {
         TimeSymbol.Common => "C (4/4)",
-        TimeSymbol.Cut => "C tagliato (2/2)",
+        TimeSymbol.Cut => L.T("C tagliato (2/2)"),
         _ => $"{Beats}/{BeatType}",
     };
 }
@@ -525,6 +539,14 @@ public sealed class Score
     public const string Soprano = "Soprano", Alto = "Contralto", Tenor = "Tenore", Bass = "Basso",
         SopranoAlto = "Soprano e Contralto", TenorBass = "Tenore e Basso";
 
+    /// <summary>A staff's name as shown: those above in the language of the program, any other as the user wrote it.</summary>
+    public static string ShownName(string name) => name.Trim() switch
+    {
+        RightHand => L.Pick(name, "R.H."), LeftHand => L.Pick(name, "L.H."), Voice => L.Pick(name, "Voice"),
+        "Organo" or Soprano or Alto or Tenor or Bass or SopranoAlto or TenorBass => L.T(name.Trim()),
+        _ => name,
+    };
+
     /// <summary>Every name of a sung staff, from the top: each one is a part of its own when saved.</summary>
     public static readonly string[] SungNames = [Voice, Soprano, Alto, SopranoAlto, Tenor, Bass, TenorBass];
 
@@ -603,7 +625,7 @@ public sealed class Score
         string[] maj = { "Do♭", "Sol♭", "Re♭", "La♭", "Mi♭", "Si♭", "Fa", "Do", "Sol", "Re", "La", "Mi", "Si", "Fa♯", "Do♯" };
         string[] min = { "La♭", "Mi♭", "Si♭", "Fa", "Do", "Sol", "Re", "La", "Mi", "Si", "Fa♯", "Do♯", "Sol♯", "Re♯", "La♯" };
         int i = fifths + 7;
-        string acc = fifths == 0 ? "nessuna alterazione" : fifths > 0 ? $"{fifths}♯" : $"{-fifths}♭";
-        return $"{maj[i]} maggiore / {min[i]} minore ({acc})";
+        string acc = fifths == 0 ? L.T("nessuna alterazione") : fifths > 0 ? $"{fifths}♯" : $"{-fifths}♭";
+        return L.F("{0} maggiore / {1} minore ({2})", Pitch.NoteName(maj[i]), Pitch.NoteName(min[i]), acc);
     }
 }

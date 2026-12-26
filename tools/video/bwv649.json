@@ -1,0 +1,90 @@
+{
+  "name": "15 - Bach BWV 649",
+  "title": {
+    "it": "Ripieno - Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649",
+    "en": "Ripieno - Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649"
+  },
+  "film": {
+    "screen": true,
+    "organ": "Kalvträsk",
+    "piece": {
+      "it": "Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649",
+      "en": "Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649"
+    },
+    "songs": {},
+    "arrange": {
+      "source": "Canti/Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649.cantoRipieno",
+      "tracks": {
+        "1": {
+          "name": "solo"
+        },
+        "2": {
+          "name": "left"
+        },
+        "4": {
+          "name": "pedal"
+        }
+      },
+      "second": 2
+    },
+    "ground": "Rovere tinto mogano",
+    "keys": "Avorio antico, cornice in noce",
+    "pedals": "Ciliegio con cornice",
+    "knobs": "Vittoriano inglese (avorio, iniziale gotica dorata)",
+    "memory": [
+      "0:Subbas 16",
+      "0:Gedackt 8",
+      "1:Trumpet 8",
+      "1:Gedackt 8",
+      "2:Borduna 8",
+      "2:Gamba 8",
+      "2:Fl.Oct. 4"
+    ]
+  },
+  "library": {
+    "organs": {
+      "it": "Organi Ripieno",
+      "en": "Ripieno organs"
+    },
+    "songs": {
+      "it": "Canti",
+      "en": "Songs"
+    },
+    "packages": [
+      "Kalvtrask_Church\\Kalvträsk church (Extended).ripienoCache"
+    ]
+  },
+  "card": {
+    "it": [
+      "Buona musica",
+      "Ripieno, organo a canne virtuale libero e gratuito",
+      "",
+      "Musica: J. S. Bach, Ach bleib bei uns, Herr Jesu Christ, BWV 649",
+      "MIDI: The Mutopia Project, pubblico dominio",
+      "Suonata da Ripieno con l'organo della chiesa di Kalvträsk, Svezia",
+      "Campioni: Lars Palo, CC BY-SA 2.5 Svezia",
+      "Questo video: CC BY-SA 2.5 Svezia"
+    ],
+    "en": [
+      "Enjoy the music",
+      "Ripieno, the free and open-source virtual pipe organ",
+      "",
+      "Music: J. S. Bach, Ach bleib bei uns, Herr Jesu Christ, BWV 649",
+      "MIDI: The Mutopia Project, public domain",
+      "Played by Ripieno on the organ of Kalvträsk church, Sweden",
+      "Samples: Lars Palo, CC BY-SA 2.5 Sweden",
+      "This video: CC BY-SA 2.5 Sweden"
+    ]
+  },
+  "closing": {
+    "it": [],
+    "en": []
+  },
+  "steps": [
+    {"do": "rest", "what": "", "lasts": 2.5, "it": [], "en": []},
+    {"do": "click", "what": "1", "after": 0.3, "lasts": 2.5, "it": [], "en": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": []},
+    {"do": "play", "what": "", "after": 0.8, "it": [], "en": []},
+    {"do": "end", "what": "", "lasts": 5, "it": [], "en": []}
+  ]
+}

@@ -100,11 +100,12 @@ public static partial class CantoLibrary
     /// The confirmed cantos of <paramref name="moment"/>, by season then name: every package of the archive whose moments
     /// (<see cref="MomentsOf(PlayerSettings, string)"/>: its tags, or its folder and «Anche per») hold it, wherever it lies,
     /// under its season (Natale stays Natale); the bin and the hidden folders are not looked at. Empty without archive.
+    /// One sent back «Da sistemare» is not among them (24 Dec 2026, user: «in liturgia solo quelli confermati»).
     /// </summary>
     public static IReadOnlyList<CantoEntry> For(PlayerSettings settings, string moment)
     {
         string wanted = CatalogueName(moment);
-        return All(settings).Where(c => c.Moments.Any(m => Same(m, wanted)))
+        return All(settings).Where(c => !c.Card.ToFix && c.Moments.Any(m => Same(m, wanted)))
             // «da …» only for a canto of before the tags that lies under another moment and is here by «Anche per»
             .Select(c => c.Entry(!c.Tagged && c.FolderMoment != null && !Same(c.FolderMoment, wanted) ? c.FolderMoment : null))
             .OrderBy(e => e.Group, StringComparer.CurrentCultureIgnoreCase)

@@ -333,7 +333,9 @@ internal static class LyricRows
             var c = chunks[i];
             int nextLeft = i + 1 < chunks.Count ? chunks[i + 1].Left : int.MaxValue;
             var between = strokes.Where(s => s.Blob.MidX > c.Right && s.Blob.MidX < nextLeft).ToList();
-            if (i + 1 < chunks.Count && ties.Any(t => t.Left < nextLeft + xh * 0.5f && t.Right > c.Right - xh * 0.5f && t.MidX > c.Left && t.MidX < chunks[i + 1].Right)
+            if (i + 1 < chunks.Count && ties.Any(t => t.Left < nextLeft + xh * 0.5f && t.Right > c.Right - xh * 0.5f && t.MidX > c.Left && t.MidX < chunks[i + 1].Right
+                // A tie comes to the next word: a line that stops well before it only holds the syllable («a-do-re-mus__ Do-mi-num», 24 Dec 2026)
+                && t.Right > nextLeft - xh * 1.5f)
                 && between.Count == 0) c.After = ChunkLink.Tie;
             else if (between.Any(s => s.Kind == Kind.Extension)) c.After = ChunkLink.Extension;
             else if (between.Count > 0) c.After = ChunkLink.Hyphen;

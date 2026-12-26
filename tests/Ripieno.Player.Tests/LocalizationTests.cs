@@ -89,7 +89,7 @@ public class LocalizationTests
 /// <summary>Finds the Italian texts the program shows: L.T / L.F literals in the code, plain captions in the XAML.</summary>
 internal static class LocalizationKeys
 {
-    private static readonly string[] Projects = ["src/Ripieno.Player", "src/Ripieno.Avalonia/Shared", "src/Ripieno.Player.Engine", "src/Ripieno.Core", "src/Ripieno.Conversion"];
+    private static readonly string[] Projects = ["src/Ripieno.Avalonia", "src/Ripieno.ScoreWriter", "src/Ripieno.Player.Engine", "src/Ripieno.Core", "src/Ripieno.Conversion"];
 
     public static IEnumerable<string> All(string root) =>
         SourceFiles(root, "*.cs").SelectMany(f => FromCode(File.ReadAllText(f)))

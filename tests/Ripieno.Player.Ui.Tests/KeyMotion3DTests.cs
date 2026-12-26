@@ -52,6 +52,20 @@ public class KeyMotion3DTests
         Assert.False(console.Moving);
     }
 
+    /// <summary>26 Dec 2026, user: the pedalboard is always of the organ's colour; alone (the kits) it keeps its own wood.</summary>
+    [Fact]
+    public void Under_keyboards_the_pedalboard_has_the_organs_wood()
+    {
+        var look = ConsoleLook3D.IvoryAndMahogany;
+        var pedals = PedalSpec3D.Straight();
+        static bool Has(ConsoleModel3D c, Finish3D wood) =>
+            c.Pedalboard!.Model.Children.OfType<GeometryModel3D>().Any(g => ReferenceEquals(g.Material, wood.Material()));
+        var organ = new ConsoleModel3D(2, look, pedals: pedals);
+        Assert.True(Has(organ, look.Case));
+        Assert.False(Has(organ, pedals.Case));
+        Assert.True(Has(new ConsoleModel3D(0, look, pedals: pedals), pedals.Case));
+    }
+
     [Fact]
     public void A_key_let_go_half_way_comes_back_from_where_it_is()
     {

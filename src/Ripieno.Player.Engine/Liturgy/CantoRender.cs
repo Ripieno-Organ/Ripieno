@@ -11,7 +11,13 @@ namespace Ripieno.Player.Engine.Liturgy;
 /// <param name="Shown">The introduction and the stanzas as one score (6 Nov 2026, user: the intro shown alone then a jump to
 /// the stanza looked detached): what the stand draws; null without an introduction.</param>
 /// <param name="Invent">The canto asks for the intonation Ripieno makes up (no <see cref="Intro"/> then).</param>
-public sealed record CantoPerformance(MidiSong Song, IReadOnlyList<double> VerseStarts, MidiSong? Intro, MidiSong? Ending, double? StanzaBreathSeconds = null, MidiSong? Shown = null, bool Invent = false, double? PhraseBreathSeconds = null);
+/// <param name="Parts">Where the kind of section changes in <see cref="Song"/> (stanza, refrain, interlude…), in order: the hymn
+/// player says which one is playing, for the stops a part has of its own (<see cref="Canto.PartAt"/>).</param>
+public sealed record CantoPerformance(MidiSong Song, IReadOnlyList<double> VerseStarts, MidiSong? Intro, MidiSong? Ending, double? StanzaBreathSeconds = null, MidiSong? Shown = null, bool Invent = false, double? PhraseBreathSeconds = null,
+                                      IReadOnlyList<CantoPartStart>? Parts = null);
+
+/// <summary>A section of kind <paramref name="Kind"/> begins at <paramref name="Seconds"/> of the laid-out song.</summary>
+public readonly record struct CantoPartStart(double Seconds, CantoSectionKind Kind);
 
 public static class CantoRender
 {
@@ -96,6 +102,9 @@ public static class CantoRender
         }
         var song = Assemble(source, parts, !canto.MusicOnly);
         var starts = verseStarts.Select(t => song.SecondsAt(t)).ToList();
+        var kinds = new List<CantoPartStart>();
+        foreach (var p in parts)
+            if (kinds.Count == 0 || kinds[^1].Kind != p.Kind) kinds.Add(new CantoPartStart(song.SecondsAt(p.At), p.Kind));
 
         var attack = canto.EffectiveAttack;
         var intro = attack switch
@@ -106,7 +115,7 @@ public static class CantoRender
         };
         var coda = Sequence(source, bars, canto, closing);
         double? breath = canto.BreathBeforeStanza is { } b ? source.SecondsAt(Beats(bars, 0, b)) - source.SecondsAt(0) : null;
-        return new CantoPerformance(song, starts, intro, coda, breath, intro != null ? Join(intro, song) : null, attack == CantoAttack.Inventato, canto.PhraseBreathSeconds);
+        return new CantoPerformance(song, starts, intro, coda, breath, intro != null ? Join(intro, song) : null, attack == CantoAttack.Inventato, canto.PhraseBreathSeconds, kinds);
     }
 
     /// <summary>

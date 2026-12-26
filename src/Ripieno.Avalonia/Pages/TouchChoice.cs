@@ -26,12 +26,16 @@ internal static class TouchChoice
     public static Task<int> Ask(Window? owner, string title, string message, params string[] answers) =>
         TouchBox.Show(owner, done => AskContent(title, message, answers, done), -1);
 
+    /// <summary>The same box for a setting: the answer lit is the one in use now (<paramref name="current"/>), not the first.</summary>
+    public static Task<int> Choose(Window? owner, string title, string message, int current, params string[] answers) =>
+        TouchBox.Show(owner, done => AskContent(title, message, answers, done, current), -1);
+
     /// <summary>
     /// A box with a percentage that closes by itself when <paramref name="task"/> ends; the button stops only the waiting.
     /// <paramref name="detail"/> = a line under the bar, read again with the percentage (what is being done now).
     /// </summary>
     public static Task Wait(Window owner, string title, Func<double> fraction, Task task, string? leave, Func<string>? detail = null) =>
-        TouchBox.Show<bool>(owner, done =>
+        Counted(TouchBox.Show<bool>(owner, done =>
         {
             var (content, update) = WaitContent(title, leave, () => done(false), detail);
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
@@ -44,7 +48,18 @@ internal static class TouchChoice
             timer.Start();
             update(fraction());
             return content;
-        }, false);
+        }, false));
+
+    /// <summary><paramref name="wait"/> counted in <see cref="Busy"/> until it ends.</summary>
+    private static async Task Counted(Task wait)
+    {
+        Busy++;
+        try { await wait; }
+        finally { Busy--; }
+    }
+
+    /// <summary>How many waits are under way, boxes with a bar and works of <see cref="WhileBusy"/> (screen's thread): the mouse of a film waits for them, as a hand does.</summary>
+    internal static int Busy { get; private set; }
 
     /// <summary>Under this a wait shows nothing: the box would only flash.</summary>
     private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(250);
@@ -60,13 +75,18 @@ internal static class TouchChoice
     {
         var share = new[] { double.NaN };
         var task = Task.Run(() => work(f => share[0] = f));
-        if (owner != null && await Task.WhenAny(task, Task.Delay(ShortWait)) != task)
-            await Wait(owner, title, () => share[0], task, leave: null, detail);
-        await task;
+        Busy++;
+        try
+        {
+            if (owner != null && await Task.WhenAny(task, Task.Delay(ShortWait)) != task)
+                await Wait(owner, title, () => share[0], task, leave: null, detail);
+            await task;
+        }
+        finally { Busy--; }
     }
 
     /// <summary>The question box: title, message, one big button per answer (the first one highlighted).</summary>
-    public static Control AskContent(string title, string message, string[] answers, Action<int> chosen)
+    public static Control AskContent(string title, string message, string[] answers, Action<int> chosen, int lit = 0)
     {
         var stack = new StackPanel();
         stack.Children.Add(TouchBox.Title(title));
@@ -79,7 +99,7 @@ internal static class TouchChoice
         for (int i = 0; i < answers.Length; i++)
         {
             int index = i;
-            stack.Children.Add(TouchBox.Row(answers[i], primary: i == 0, () => chosen(index)));
+            stack.Children.Add(TouchBox.Row(answers[i], primary: i == lit, () => chosen(index)));
         }
         return TouchBox.Frame(stack, Width);
     }

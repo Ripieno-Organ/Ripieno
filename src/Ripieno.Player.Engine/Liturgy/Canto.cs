@@ -6,6 +6,13 @@ namespace Ripieno.Player.Engine.Liturgy;
 /// <summary>What a section of a hymn is for: it decides where it goes and which words it shows.</summary>
 public enum CantoSectionKind { Introduzione, Strofa, Ritornello, Interludio, Coda }
 
+/// <summary>
+/// A part of a canto that may have stops of its own (26 Dec 2026, user: «la strofa con una certa registrazione, il ritornello
+/// con un'altra»): the refrain, and the last round (the last stanza with the refrain that follows it). Everything else
+/// plays with the canto's own sound.
+/// </summary>
+public enum CantoPart { Ritornello, UltimaStrofa }
+
 /// <summary>How the organ starts a hymn: nothing, the marked introduction, the first bars of the stanza, or made up by Ripieno.</summary>
 public enum CantoAttack { Nessuno, Introduzione, Battute, Inventato }
 
@@ -98,6 +105,16 @@ public sealed class Canto
     /// automatic one. Choosing it in the editor forgets the stops memorised for the organ it was chosen on.
     /// </summary>
     public HymnSound? Sound { get; set; }
+
+    /// <summary>
+    /// The sound of a part that has its own (key = <see cref="CantoPart"/> by name), for organs without stops memorised for
+    /// that part: Ripieno draws it when it plays the canto by itself and comes to the part, and puts back what was drawn
+    /// when the part is over. A part not listed plays as the rest of the canto.
+    /// </summary>
+    public Dictionary<string, HymnSound> PartSounds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The stops memorised for a part, per organ: part by name, then as <see cref="Registrations"/>. They win over <see cref="PartSounds"/>.</summary>
+    public Dictionary<string, Dictionary<string, string[]>> PartRegistrations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The staff played on the pedal, chosen in the canto editor (6 Nov 2026): null = automatic (only a staff written for
@@ -256,6 +273,46 @@ public sealed class Canto
     public string[]? RegistrationFor(string organName) =>
         organName.Length > 0 && Registrations.TryGetValue(organName, out var r) ? r : null;
 
+    public HymnSound? SoundOf(CantoPart part) => PartSounds.TryGetValue(part.ToString(), out var sound) ? sound : null;
+
+    public string[]? RegistrationFor(CantoPart part, string organName) =>
+        organName.Length > 0 && PartRegistrations.TryGetValue(part.ToString(), out var organs) && organs.TryGetValue(organName, out var r) ? r : null;
+
+    /// <summary>The part has stops of its own on this organ: memorised for it, or a sound named for any organ.</summary>
+    public bool HasOwn(CantoPart part, string organName) => SoundOf(part) != null || RegistrationFor(part, organName) != null;
+
+    /// <summary>The sound of a part for every organ; null = as the rest of the canto. The stops memorised for the part on <paramref name="organName"/> go: they would keep winning.</summary>
+    public void SetSoundOf(CantoPart part, HymnSound? sound, string organName)
+    {
+        if (sound is { } chosen) PartSounds[part.ToString()] = chosen; else PartSounds.Remove(part.ToString());
+        SetRegistration(part, organName, null);
+    }
+
+    /// <summary>The stops of a part on one organ; null = none memorised there.</summary>
+    public void SetRegistration(CantoPart part, string organName, string[]? stops)
+    {
+        if (organName.Length == 0) return;
+        string key = part.ToString();
+        if (stops != null)
+        {
+            if (!PartRegistrations.TryGetValue(key, out var organs)) PartRegistrations[key] = organs = new(StringComparer.OrdinalIgnoreCase);
+            organs[organName] = stops;
+        }
+        else if (PartRegistrations.TryGetValue(key, out var organs) && organs.Remove(organName) && organs.Count == 0) PartRegistrations.Remove(key);
+    }
+
+    /// <summary>
+    /// The part whose own stops are drawn while a section of kind <paramref name="kind"/> plays, null = the canto's own. The
+    /// ONE rule: the last round (its stanza and the refrain after it) before the refrain, and only parts that have stops of
+    /// their own on this organ. Introduction, interlude and coda never change the stops.
+    /// </summary>
+    public CantoPart? PartAt(CantoSectionKind kind, bool lastRound, string organName)
+    {
+        if (MusicOnly || kind is not (CantoSectionKind.Strofa or CantoSectionKind.Ritornello)) return null;
+        if (lastRound && HasOwn(CantoPart.UltimaStrofa, organName)) return CantoPart.UltimaStrofa;
+        return kind == CantoSectionKind.Ritornello && HasOwn(CantoPart.Ritornello, organName) ? CantoPart.Ritornello : null;
+    }
+
     public CantoSection? Section(string name) =>
         Sections.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
 
@@ -314,6 +371,8 @@ public sealed class Canto
         canto.Labels = canto.Labels?.Where(l => !string.IsNullOrWhiteSpace(l)).ToList() ?? [];
         // The reader makes its own dictionaries: the names of organs and voices are found whatever their capitals again
         canto.Registrations = Ordinal(canto.Registrations);
+        canto.PartSounds = Ordinal(canto.PartSounds);
+        canto.PartRegistrations = Ordinal(canto.PartRegistrations?.Where(p => p.Value != null).ToDictionary(p => p.Key, p => Ordinal(p.Value)));
         canto.ChoirParts = Ordinal(canto.ChoirParts);
         return canto;
     }

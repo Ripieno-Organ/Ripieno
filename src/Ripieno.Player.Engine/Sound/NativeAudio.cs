@@ -13,7 +13,7 @@ internal static unsafe class NativeAudio
     private const string Library = "ripieno_audio";
 
     /// <summary>The ABI this code was written for (ABI_VERSION in lib.rs).</summary>
-    private const int Abi = 25;
+    private const int Abi = 26;
 
     [DllImport(Library)] private static extern nint ripieno_reverb_new(float* left, float* right, int frames, int background);
     [DllImport(Library)] private static extern void ripieno_reverb_free(nint reverb);
@@ -165,6 +165,7 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern nint ripieno_midi_router_new();
     [DllImport(Library)] internal static extern void ripieno_midi_router_free(nint router);
     [DllImport(Library)] internal static extern void ripieno_midi_router_route(nint router, nint console, Midi.MidiRoute* bindings, int count, int transpose);
+    [DllImport(Library)] internal static extern void ripieno_midi_router_help(nint router, Midi.MidiHelps* helps);
     [DllImport(Library)] internal static extern void ripieno_midi_router_do(nint router, int what, int a, int b);
     [DllImport(Library)] internal static extern int ripieno_midi_router_take(nint router, int millis, Midi.RoutedMidi* events, int capacity);
     [DllImport(Library)] internal static extern int ripieno_midi_in_count();
@@ -259,6 +260,13 @@ internal static unsafe class NativeAudio
         }
         return true;
     });
+
+    /// <summary>Why the native engine cannot be used (library missing, another version of it), or null when it is ready: for the self-check.</summary>
+    public static string? Fault()
+    {
+        try { return Ready.Value ? null : "?"; }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidOperationException) { return ex.Message; }
+    }
 
     /// <summary>Mixes one voice on its own into <paramref name="stereo"/> (tests); false when the voice has ended.</summary>
     public static bool Mix(ref NativeVoice voice, Span<float> stereo, int frames, float targetGain, double targetPitch = 1.0,

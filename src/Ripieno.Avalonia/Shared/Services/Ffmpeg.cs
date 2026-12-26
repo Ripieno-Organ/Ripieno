@@ -90,6 +90,17 @@ public static class Ffmpeg
         return ["-c:v", "mpeg4", "-q:v", "3"];
     }
 
+    /// <summary>
+    /// The H.264 encoder of an NVIDIA card, tried on a few pictures; null when it is not there or does not start. For a film with
+    /// every picture new while the organ plays: x264 took 1.7 cores and left out 560 pictures of 3400, the card 0.2 (25 Dec 2026).
+    /// </summary>
+    public static string[]? CardCodec(string ffmpeg)
+    {
+        string[] codec = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "16"];
+        return Run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=640x360:rate=25", "-frames:v", "5", .. codec, "-f", "null", "-"],
+            TimeSpan.FromSeconds(20)).Code == 0 ? codec : null;
+    }
+
     /// <summary>Runs ffmpeg (or another program) and waits; exit code, what it wrote, what it complained of. -1 = did not start or too slow.</summary>
     public static (int Code, string Output, string Errors) Run(string exe, IEnumerable<string> arguments, TimeSpan timeout)
     {

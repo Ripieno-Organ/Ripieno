@@ -101,7 +101,7 @@ internal sealed class TimedProgressView : Control
             bool on = i == reached;
             var ink = on ? Brushes.White : Look.Ink;
             var glyph = new FormattedText(char.ConvertFromUtf32(Glyphs[type]), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _music, 26, ink);
-            string name = _rest ? L.F("Pausa di {0}", L.T(Dur.ItalianName(type)).ToLowerInvariant()) : L.T(Dur.ItalianName(type));
+            string name = _rest ? L.F("Pausa di {0}", Dur.Name(type).ToLowerInvariant()) : Dur.Name(type);
             var label = new FormattedText(name, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, on ? _bold : _text, 15, ink);
             double total = glyph.Width + 8 + label.Width, x = left + i * cell + (cell - total) / 2;
             dc.DrawText(glyph, new Point(x, top + (height - glyph.Height) / 2));

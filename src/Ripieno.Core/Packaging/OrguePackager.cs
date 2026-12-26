@@ -147,7 +147,8 @@ public sealed class OrguePackager
         var missing = new List<string>();
         foreach (var v in values)
         {
-            string full = ResolveOdfPath(organDir, v);
+            // Linux: the .organ may spell a file with another case than the disk
+            string full = RealPathResolver.FindIgnoringCase(ResolveOdfPath(organDir, v));
             if (!File.Exists(full))
             {
                 missing.Add(v);
@@ -189,7 +190,7 @@ public sealed class OrguePackager
     /// <summary>A path as written in an ODF (Windows separators, relative to the .organ) made absolute.</summary>
     internal static string ResolveOdfPath(string organDir, string value)
     {
-        string p = value.Trim().Replace('/', '\\').Replace('\\', Path.DirectorySeparatorChar);
+        string p = OrganPath.Local(value.Trim());
         return Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(organDir, p));
     }
 

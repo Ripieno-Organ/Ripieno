@@ -188,7 +188,7 @@ internal sealed partial class ScoreWriterPage
             await TouchChoice.Tell(Owner, L.T("Togli il rigo"), L.T("La partitura ha un solo rigo: non si può togliere."));
             return;
         }
-        string name = sc.Staves[s].Name.Length > 0 ? sc.Staves[s].Name : L.F("Rigo {0}", s + 1);
+        string name = sc.Staves[s].Name.Length > 0 ? Score.ShownName(sc.Staves[s].Name) : L.F("Rigo {0}", s + 1);
         int answer = await TouchChoice.Ask(Owner, L.T("Togli il rigo"),
             L.F("Tolgo il rigo «{0}» con tutta la sua musica? (Ctrl+Z lo rimette)", name), L.T("Togli"), L.T("Annulla"));
         if (answer == 0 && _ed.RemoveStaff(s)) _status.Text = L.F("Tolto il rigo «{0}».", name);
@@ -202,7 +202,7 @@ internal sealed partial class ScoreWriterPage
         var title = d.AddText(L.T("Titolo"), L.T("Senza titolo"));
         var subtitle = d.AddText(L.T("Sottotitolo"), "");
         var composer = d.AddText(L.T("Compositore"), "");
-        var preset = d.AddCombo(L.T("Organico"), Score.Presets, 0);
+        var preset = d.AddCombo(L.T("Organico"), Score.Presets.Select(L.T), 0);
         var key = d.AddCombo(L.T("Tonalità"), KeyChoices(), 7);
         var time = d.AddCombo(L.T("Tempo (metro)"), TimeChoices, 0, editable: true);
         var count = d.AddText(L.T("Numero di battute"), "16");
@@ -296,7 +296,7 @@ internal sealed partial class ScoreWriterPage
 
     private static string SafeName(string s)
     {
-        foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
+        foreach (var c in Ripieno.Core.Io.FileNames.Invalid) s = s.Replace(c, '_');
         return string.IsNullOrWhiteSpace(s) ? "partitura" : s.Trim();
     }
 

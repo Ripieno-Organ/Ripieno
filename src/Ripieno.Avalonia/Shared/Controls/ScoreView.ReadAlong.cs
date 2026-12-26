@@ -212,7 +212,7 @@ public sealed partial class ScoreView
     {
         ScoreSheet.Scroll => L.T("Un rigo solo, lungo quanto il brano, che scorre sotto la riga del punto dove sei."),
         ScoreSheet.Pages => L.T("Il foglio sta fermo, con più righe una sotto l'altra; alla fine si gira pagina, una battuta prima come fa un voltapagine."),
-        ScoreSheet.Book => L.T("Due pagine affiancate come un libro aperto, per gli schermi larghi; alla fine della pagina destra il foglio gira intorno alla costola."),
+        ScoreSheet.Book => L.T("Due pagine affiancate, per gli schermi larghi: suoni quella sotto la riga marrone, e l'altra mostra già la pagina dopo. Passato alla nuova pagina, dopo la prima battuta quella finita lascia il posto alla successiva: nessun foglio che gira."),
         ScoreSheet.Halves => L.T("Il foglio sta fermo; quando suoni la metà di sotto, la metà di sopra mostra già la pagina dopo (sopra la riga marrone): non c'è mai un giro tutto in una volta."),
         _ => L.T("Il foglio sta fermo; finita una riga sale la successiva, così sotto quella che suoni vedi sempre le prossime."),
     };

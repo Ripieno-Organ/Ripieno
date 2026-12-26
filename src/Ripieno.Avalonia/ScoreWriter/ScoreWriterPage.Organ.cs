@@ -97,7 +97,7 @@ internal sealed partial class ScoreWriterPage
     private void UpdateOrganStatus()
     {
         if (_session.Organ == null) { _organStatus.Text = L.T("Nessun organo caricato: niente suono e niente tastiere"); return; }
-        var names = _ed.Score.Staves.Select((s, i) => (Staff: string.IsNullOrEmpty(s.Name) ? L.F("Rigo {0}", i + 1) : s.Name, Manual: ManualOf(i)))
+        var names = _ed.Score.Staves.Select((s, i) => (Staff: string.IsNullOrEmpty(s.Name) ? L.F("Rigo {0}", i + 1) : Score.ShownName(s.Name), Manual: ManualOf(i)))
             .Where(x => x.Manual >= 0).Select(x => $"{_session.KeyboardName(x.Manual)} → {x.Staff}");
         _organStatus.Text = _keyboardChoosesStaff ? string.Join(" · ", names) : L.T("Le tastiere scrivono sul rigo del cursore");
     }

@@ -317,7 +317,7 @@ public sealed partial class CantoScore
         // Keep the same bar at the left edge across a resize
         double keep = _layout != null ? BarAtX(_offset) : _restoreBar > 0 ? _restoreBar : 1;
         _restoreBar = 0;
-        _layout = new NotationLayout(_model, _song, font, w, h, dip, _ink, _paper);
+        _layout = NotationLayout.Engrave(_model, _song, font, w, h, dip, _ink, _paper);
         _layoutSize = new Size(w, h);
         // 14 Nov 2026, user (four voices cut at the bottom): the height at which the staves are still readable; the canto
         // editor keeps at least this much and its page scrolls when the screen is shorter

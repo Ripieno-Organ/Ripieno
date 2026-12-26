@@ -11,6 +11,9 @@ namespace Ripieno.Player.Engine.Sound;
 /// </summary>
 public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
 {
+    /// <summary>Why the native engine cannot be used on this PC (<see cref="NativeAudio.Fault"/>), or null: for the self-check.</summary>
+    public static string? NativeFault() => NativeAudio.Fault();
+
     private readonly int _maxVoices;
     // What is not a key: a table of a synthetic pipe changed
     private readonly EventQueue _events = new(16384);

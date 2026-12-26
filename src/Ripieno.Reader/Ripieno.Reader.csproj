@@ -13,6 +13,9 @@
 
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <!-- Linux: the SkiaSharp package carries the native library for Windows and macOS only (26 Dec 2026, first tests on
+         Ubuntu: every reading of a page stopped at «libSkiaSharp not found»). The same one Avalonia brings into Ripieno -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
   </ItemGroup>
 
   <ItemGroup>

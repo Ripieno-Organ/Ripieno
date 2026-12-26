@@ -7,8 +7,16 @@ name: build
 # Started by hand only (Actions > build > Run workflow): on a private repository the free minutes are few and a run
 # on three systems (macOS counts about ten times Linux) costs a few hundred of them. Once the repository is public,
 # where Actions is free, "push: branches: [main]" can come back.
+# 26 Dec 2026: the system is chosen at the start. «linux» alone is the cheap run (its minutes count once, Windows twice,
+# macOS ten times): the first real compile for Linux is made with it, in the private repository.
 on:
   workflow_dispatch:
+    inputs:
+      sistema:
+        description: Dove compilare
+        type: choice
+        default: linux
+        options: [linux, tutti]
 
 jobs:
   native:
@@ -16,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14, windows-latest]
+        os: ${{ fromJSON(inputs.sistema == 'tutti' && '["ubuntu-22.04","macos-14","windows-latest"]' || '["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -51,19 +59,12 @@ jobs:
   dotnet:
     name: .NET (${{ matrix.os }})
     needs: native
+    env:
+      RID: ${{ startsWith(matrix.os, 'ubuntu') && 'linux-x64' || startsWith(matrix.os, 'macos') && 'osx-arm64' || 'win-x64' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-            rid: linux-x64
-            build: Ripieno.CrossPlatform.slnf
-          - os: macos-14
-            rid: osx-arm64
-            build: Ripieno.CrossPlatform.slnf
-          - os: windows-latest
-            rid: win-x64
-            build: Ripieno.sln
+        os: ${{ fromJSON(inputs.sistema == 'tutti' && '["ubuntu-22.04","macos-14","windows-latest"]' || '["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -90,16 +91,27 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install portaudio rtmidi
       - name: Build
-        run: dotnet build ${{ matrix.build }} -c Release
+        run: dotnet build ${{ runner.os == 'Windows' && 'Ripieno.sln' || 'Ripieno.CrossPlatform.slnf' }} -c Release
+      # every suite runs even when one before it fails: one run says everything that is wrong on that system
       - name: Tests
         run: |
-          dotnet test tests/Ripieno.Core.Tests -c Release --no-build
-          dotnet test tests/Ripieno.Conversion.Tests -c Release --no-build
-          dotnet test tests/Ripieno.Player.Tests -c Release --no-build
+          set +e
+          failed=0
+          for suite in Ripieno.Core.Tests Ripieno.Conversion.Tests Ripieno.Player.Tests; do
+            dotnet test tests/$suite -c Release --no-build --logger "trx;LogFileName=$suite.trx" --results-directory risultati || failed=1
+          done
+          exit $failed
         shell: bash
-      - name: Publish the Avalonia program
-        run: dotnet publish src/Ripieno.Avalonia -c Release -r ${{ matrix.rid }} --self-contained true -o publish/Ripieno-${{ matrix.rid }}
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Ripieno-${{ matrix.rid }}
-          path: publish/Ripieno-${{ matrix.rid }}
+          name: test-${{ env.RID }}
+          path: risultati
+      - name: Publish the Avalonia program
+        if: always()
+        run: dotnet publish src/Ripieno.Avalonia -c Release -r ${{ env.RID }} --self-contained true -o publish/Ripieno-${{ env.RID }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Ripieno-${{ env.RID }}
+          path: publish/Ripieno-${{ env.RID }}

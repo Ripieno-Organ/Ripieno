@@ -30,6 +30,7 @@ public class ConsoleKeyboardsTests
         pedal.Stops.Add(new GoStop { Name = "Vogel", NumberOfAccessiblePipes = 1 });
         pedal.Stops.Add(new GoStop { Name = "OV Q8 stopnoise ON", NumberOfAccessiblePipes = 1 });
         pedal.Stops.Add(new GoStop { Name = "Blower", NumberOfAccessiblePipes = 61 });
+        pedal.Stops.Add(new GoStop { Name = "Pedal action", NumberOfAccessiblePipes = 32 });   // the trackers of Bureå Extended
         odf.Manuals[2].Stops.Add(new GoStop { Name = "Principal 8'", NumberOfAccessiblePipes = 49 });
         odf.Manuals[6].Stops.Add(new GoStop { Name = "Principal 8'", NumberOfAccessiblePipes = 61 });
         return odf;

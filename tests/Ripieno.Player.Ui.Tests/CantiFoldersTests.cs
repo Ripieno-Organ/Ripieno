@@ -98,8 +98,10 @@ public sealed class CantiFoldersTests : IDisposable
         var tags = Ripieno.Player.Engine.Liturgy.CantoPackage.TagsOf(path);
         Assert.Equal(["Comunione", "Canto mariano"], tags.Moments);            // nothing set up is lost
         Assert.Equal(["Maria", Ripieno.Player.Engine.Liturgy.PieceCard.ToFixLabel], tags.Card!.Labels);
+        Assert.DoesNotContain(CantoLibrary.For(settings, "Comunione"), c => c.Path == path);   // 24 Dec 2026: the Liturgia picks only confirmed cantos
 
         Assert.Null(CantoLibrary.SetToFix(path, false));
+        Assert.Contains(CantoLibrary.For(settings, "Comunione"), c => c.Path == path);
         listing = CantiFolders.ListFor(CantoLibrary.All(settings), _root, "Comunione");
         Assert.Contains(listing.Confirmed, c => c.Title == "Nome dolcissimo" && !c.ToFix);
         Assert.Equal(["Maria"], Ripieno.Player.Engine.Liturgy.CantoPackage.TagsOf(path).Card!.Labels);

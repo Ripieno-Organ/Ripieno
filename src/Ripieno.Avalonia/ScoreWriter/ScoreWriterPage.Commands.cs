@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Ripieno.Player;
 using Ripieno.Player.Services;
 using Ripieno.ScoreWriter.Editing;
+using Ripieno.ScoreWriter.Model;
 using Command = Ripieno.ScoreWriter.Editing.KeyboardCommands.Command;
 
 namespace Ripieno.Avalonia.ScoreWriter;
@@ -60,12 +61,7 @@ internal sealed partial class ScoreWriterPage
         Command.Rest => L.T("1 Pausa"),
         Command.Dot => L.T("2 Punto"),
         Command.Tie => L.T("3 Legatura"),
-        Command.Whole => L.T("Semibreve"),
-        Command.Half => L.T("Minima"),
-        Command.Quarter => L.T("Semiminima"),
-        Command.Eighth => L.T("Croma"),
-        Command.Sixteenth => L.T("Semicroma"),
-        _ => L.T("Biscroma"),
+        _ => Dur.Name(KeyboardCommands.ValueOf(c)!.Value),
     };
 
     private void UpdateCommandStrip()

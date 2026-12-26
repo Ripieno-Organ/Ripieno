@@ -142,6 +142,58 @@ public sealed partial class CantoEditing
         }
     }
 
+    // ------------------------------------------------------------------ the stops a part has of its own
+
+    /// <summary>«Ritornello: come le strofe», «Ultima strofa: Ripieno», «Ritornello: registri memorizzati».</summary>
+    public string PartLabel(CantoPart part) =>
+        part == CantoPart.Ritornello ? L.F("Ritornello: {0}", PartText(part)) : L.F("Ultima strofa: {0}", PartText(part));
+
+    /// <summary>A refrain's stops only where a refrain is marked; an organ piece has no parts.</summary>
+    public bool ShowsPart(CantoPart part) => !Canto.MusicOnly && (part != CantoPart.Ritornello || HasRefrain);
+
+    private static string PartAsRest(CantoPart part) => part == CantoPart.Ritornello ? L.T("come le strofe") : L.T("come le altre");
+
+    private string PartText(CantoPart part)
+    {
+        if (Canto.RegistrationFor(part, Session.OrganName) != null) return L.T("registri memorizzati");
+        return Canto.SoundOf(part) is { } sound ? L.T(Sounds.First(s => s.Sound == sound).Text) : PartAsRest(part);
+    }
+
+    /// <summary>
+    /// «Ritornello…» and «Ultima strofa…» (26 Dec 2026, user: «la strofa con una certa registrazione, il ritornello con
+    /// un'altra»): as the rest of the canto, one of the sounds found on any organ, or the stops drawn now on this organ.
+    /// Ripieno draws them when it plays the canto by itself; the rule of which part wins is <see cref="Canto.PartAt"/>.
+    /// </summary>
+    public async Task ChoosePart(CantoPart part)
+    {
+        var sounds = Sounds.Where(s => s.Sound != null).ToList();
+        bool organ = Session.OrganName.Length > 0;
+        var answers = new List<string> { part == CantoPart.Ritornello ? L.T("Come le strofe") : L.T("Come le altre strofe") };
+        answers.AddRange(sounds.Select(s => L.T(s.Text)));
+        if (organ) answers.Add(L.T("I registri accesi adesso su questo organo"));
+        answers.Add(L.T("Annulla"));
+        string what = part == CantoPart.Ritornello
+            ? L.T("Quando Ripieno suona il canto da solo (Liturgia, «Prova il canto»), all'inizio del ritornello accende questi registri e alla strofa rimette quelli di prima.")
+            : L.T("Quando Ripieno suona il canto da solo (Liturgia, «Prova il canto»), all'ultima strofa accende questi registri e li tiene fino alla fine, anche nel ritornello che la segue.");
+        int answer = await _boxes.Ask(part == CantoPart.Ritornello ? L.T("Registri del ritornello") : L.T("Registri dell'ultima strofa"),
+            what + " " + L.T("Un suono vale su ogni organo; i registri accesi adesso valgono solo per questo organo. Mentre suoni tu con le mani non cambia niente."),
+            answers.ToArray());
+        if (answer < 0 || answer == answers.Count - 1) return;
+        if (answer == 0) Canto.SetSoundOf(part, null, Session.OrganName);
+        else if (answer <= sounds.Count) Canto.SetSoundOf(part, sounds[answer - 1].Sound, Session.OrganName);
+        else
+        {
+            var drawn = Session.CaptureRegistration();
+            if (drawn.Count(e => !e.StartsWith("@", StringComparison.Ordinal)) == 0)
+            {
+                await _boxes.Ask(L.T("Nessun registro acceso"), L.T("Torna all'organo, accendi i registri che vuoi per questa parte del canto (tastiera e pedaliera) e poi scegli di nuovo «I registri accesi adesso su questo organo»."), L.T("Va bene"));
+                return;
+            }
+            Canto.SetRegistration(part, Session.OrganName, drawn);
+        }
+        Changed();
+    }
+
     // ------------------------------------------------------------------ attack and introduction
 
     /// <summary>

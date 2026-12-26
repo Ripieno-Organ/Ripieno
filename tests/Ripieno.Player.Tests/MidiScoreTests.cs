@@ -128,4 +128,30 @@ public class MidiScoreTests
             .AddNoteTrack("Grand'Organo", 1, right, 8).AddNoteTrack("Positivo", 2, left, 8).Build());
         Assert.Equal(4, MidiScore.Build(recording, (t, _) => t - 1, ["Grand'Organo", "Positivo"], pedalManual: null).Parts.Sum(p => p.Staves.Count));
     }
+
+    /// <summary>
+    /// 24 Dec 2026, user: the left hand of a MIDI file, mostly under middle C, is written in bass clef; one that plays
+    /// mostly above it (the trio sonatas) and every right hand stay in treble. Bach's pieces of the repository's Canti.
+    /// </summary>
+    [Theory]
+    [InlineData("Preludio in la maggiore BWV 536", true)]
+    [InlineData("Preludio in do minore BWV 549", true)]
+    [InlineData("Toccata e fuga in re minore BWV 565", true)]
+    [InlineData("Wachet auf (Sveglia, ci chiama la voce) BWV 645", true)]
+    [InlineData("Lobt Gott, ihr Christen allzugleich BWV 609 (2)", true)]
+    [InlineData("Trio Sonata IV in e minor BWV 528, parte 1", false)]
+    [InlineData("Trio Sonata V in do maggiore BWV 529 (1)", false)]
+    [InlineData("Ich ruf' zu dir, Herr Jesu Christ BWV 639 (2)", false)]
+    public void The_left_hand_is_in_bass_clef_when_most_of_it_is_under_middle_C(string piece, bool bass)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "Canti"))) dir = dir.Parent;
+        using var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(dir!.FullName, "Canti", "Bach, " + piece + ".cantoRipieno"));
+        using var midi = new MemoryStream();
+        using (var entry = zip.GetEntry("musica.mid")!.Open()) entry.CopyTo(midi);
+        var song = MidiSong.Read(midi.ToArray());
+        int pedal = song.Events.Where(e => e.Kind == MidiSongEventKind.NoteOn).Max(e => e.Track);   // the feet come last in all of these
+        var score = MidiScore.Build(song, (t, _) => t == pedal ? 0 : -1, ["Pedale", "Grand'Organo"], pedalManual: 0);
+        Assert.Equal([false, bass, true], score.Parts.Select(p => p.Staves.Single().Bass));
+    }
 }

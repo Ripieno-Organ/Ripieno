@@ -1,0 +1,42 @@
+{
+  "name": "08 - Canti",
+  "title": {
+    "it": "Ripieno - Preparare un canto",
+    "en": "Ripieno - Preparing a song"
+  },
+  "music": {
+    "midi": "tools/video/adeste/Adeste fideles (musica).musicxml",
+    "organ": "BureaChurchExtended.ripienoCache",
+    "stops": "Principal 8',Oktava 4',Oktava 2',Subbas 16'",
+    "intro": 6,
+    "outro": 7
+  },
+  "library": {
+    "score": "tools/video/adeste/pagina/Adeste fideles.pdf",
+    "pages": "canti"
+  },
+  "clip": {"organ": "Bureå Church (Extended", "piece": {"it": "Canti/Adeste fideles.cantoRipieno", "en": "Songs/Adeste fideles.cantoRipieno"}, "from": 8, "to": 10, "changes": [860, 560, 50, 180], "steps": [
+      {"do": "rest", "what": "", "lasts": 1},
+      {"do": "click", "what": "Bureå Church", "after": 0.3, "lasts": 1},
+      {"do": "click", "what": "Carica organo", "after": 0.3},
+      {"do": "click", "what": "Carica con queste impostazioni", "after": 1},
+      {"do": "rest", "what": "Canti", "lasts": 3},
+      {"do": "click", "what": "Canti", "after": 0.5, "lasts": 3},
+      {"do": "click", "what": "Ingresso", "after": 0.5, "lasts": 1},
+      {"do": "click", "what": "Adeste fideles", "after": 0.5, "lasts": 4},
+      {"do": "click", "what": "Prova il canto", "after": 1.0, "lasts": 5},
+      {"do": "end", "what": ""},
+      {"do": "rest", "what": "", "lasts": 6}
+  ]},
+  "scenes": [
+    {"page": "canti - pagina 1920x1080", "from": [0, 0, 1920], "to": [0, 0, 1920], "it": ["In questo video prepariamo un canto: dallo spartito all'organo."], "en": ["In this video we prepare a song: from the score to the organ."]},
+    {"pages": ["canti - pagina 1920x1080", "canti - cerca 1920x1080"], "from": [0, 0, 1920], "to": [0, 0, 1920], "it": ["Nella pagina Canti trovi tutti i tuoi canti. Puoi cercarli per titolo, o per momento della Messa."], "en": ["On the Songs page you find all your songs. You can look for them by title, or by moment of the Mass."]},
+    {"pages": ["canti - scelta file 1920x1080", "canti - riquadro 1920x1080"], "from": [0, 0, 1920], "to": [0, 0, 1920], "it": ["Per aggiungerne uno, importa lo spartito: un PDF, o la scansione di una pagina. Qui usiamo Adeste fideles."], "en": ["To add one, import the score: a PDF, or the scan of a page. Here we use Adeste fideles."]},
+    {"pages": ["canti - lettura 1920x1080", "canti - letto 1920x1080"], "from": [380, 180, 1160], "to": [480, 260, 960], "it": ["Ripieno legge le note e le parole, strofa per strofa."], "en": ["Ripieno reads the notes and the words, stanza by stanza."]},
+    {"pages": ["canti - editor 1920x1080", "canti - editor note 1920x1080", "canti - editor parole 1920x1080"], "from": [0, 0, 1920], "to": [0, 0, 1800], "it": ["Una lettura va sempre controllata. Guarda le note, le parole, le strofe e il ritornello, e correggi quello che serve."], "en": ["A reading must always be checked. Look at the notes, the words, the stanzas and the refrain, and correct what is needed."]},
+    {"pages": ["canti - momenti 1920x1080", "canti - salvato 1920x1080"], "from": [0, 0, 1920], "to": [0, 0, 1920], "it": ["Poi scegli in quali momenti si canta, e premi Salva. Da adesso il canto è confermato."], "en": ["Then choose the moments when it is sung, and press Save. From now on the song is confirmed."]},
+    {"page": "canti - liturgia 1920x1080", "from": [0, 0, 1920], "to": [260, 150, 1400], "it": ["È un passaggio importante: nella Liturgia trovi solo i canti confermati.", "Adesso ascoltiamolo."], "en": ["This step matters: in the Liturgy you find only the confirmed songs.", "Now let's listen to it."]},
+    {"clip": true, "it": [], "en": []},
+    {"card": {"it": ["Buon canto", "Ripieno, organo a canne virtuale libero e gratuito", "", "Musica: Adeste fideles, melodia di J. F. Wade (1711-1786), armonizzazione di Ripieno", "Suonata da Ripieno con l'organo della chiesa di Bureå (Hammarberg, 1967)", "Campioni: Lars Palo e Graham Goode, CC BY-SA 2.5 Svezia", "Questo video: CC BY-SA 2.5 Svezia"], "en": ["Enjoy your singing", "Ripieno, the free and open-source virtual pipe organ", "", "Music: Adeste fideles, melody by J. F. Wade (1711-1786), harmonised by Ripieno", "Played by Ripieno on the organ of Bureå church (Hammarberg, 1967)", "Samples: Lars Palo and Graham Goode, CC BY-SA 2.5 Sweden", "This video: CC BY-SA 2.5 Sweden"]}, "it": [], "en": []}
+  ]
+}

@@ -165,18 +165,22 @@ public sealed class MidiInput : IDisposable
 
     /// <summary>
     /// The organ the notes play (null = none), where each of its manuals listens and the transposer: remembered and
-    /// given to the router, the one owner of the routing of the notes while playing.
+    /// given to the router, the one owner of the routing of the notes while playing. <paramref name="helps"/>: those of
+    /// «Una tastiera sola» (<see cref="OneKeyboard.On"/>), null = none.
     /// </summary>
-    public void Route(OrganController? organ, IReadOnlyList<MidiBinding> manuals, int transpose)
+    public void Route(OrganController? organ, IReadOnlyList<MidiBinding> manuals, int transpose, MidiHelps? helps = null)
     {
         lock (_gate)
         {
             _organ = organ;
             _manuals = manuals;
             _transpose = transpose;
+            _helps = helps ?? MidiHelps.None;
             PushRoute();
         }
     }
+
+    private MidiHelps _helps = MidiHelps.None;
 
     private void PushRoute()
     {
@@ -192,6 +196,7 @@ public sealed class MidiInput : IDisposable
             };
         }
         router.Route(_organ, routes, _transpose);
+        router.Help(_organ == null ? MidiHelps.None : _helps);
     }
 
     private int SlotOf(string device) =>

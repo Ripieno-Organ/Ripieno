@@ -344,7 +344,7 @@ public static class CantiFolders
 
     /// <summary>The button that sends a confirmed canto back «Da sistemare» (CantoLibrary.SetToFix), and the one that confirms it again.</summary>
     public static string ToFixText => L.T("Da sistemare");
-    public static string ToFixTip => L.T("C'è qualcosa da rivedere: il canto torna tra quelli da sistemare e tiene tutto quello che hai già impostato");
+    public static string ToFixTip => L.T("C'è qualcosa da rivedere: il canto torna tra quelli da sistemare, tiene tutto quello che hai già impostato e in Liturgia non si sceglie finché non lo confermi");
     public static string ConfirmText => L.T("Confermato");
     public static string ConfirmTip => L.T("Il canto è a posto: torna tra i confermati");
 

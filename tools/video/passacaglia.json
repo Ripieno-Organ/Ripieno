@@ -1,0 +1,114 @@
+{
+  "name": "17 - Bach Passacaglia BWV 582",
+  "title": {
+    "it": "Ripieno - Bach, Passacaglia e fuga in do minore BWV 582",
+    "en": "Ripieno - Bach, Passacaglia and fugue in C minor BWV 582"
+  },
+  "film": {
+    "screen": true,
+    "organ": "Tre",
+    "piece": {
+      "it": "Bach, Passacaglia e fuga in do minore BWV 582",
+      "en": "Bach, Passacaglia and fugue in C minor BWV 582"
+    },
+    "songs": {},
+    "arrange": {
+      "source": "Canti/Bach, Passacaglia e fuga in do minore BWV 582.cantoRipieno",
+      "tracks": {
+        "1": {
+          "name": "right"
+        },
+        "3": {
+          "name": "left"
+        },
+        "5": {
+          "name": "pedal"
+        }
+      },
+      "second": -1
+    },
+    "special": "Noce gotico",
+    "memory": [
+      "0:Principal 16",
+      "0:Subbas 16",
+      "0:Principal 8",
+      "0:Oktava 4",
+      "0:Basun 16",
+      "0:Trumpet 8",
+      "1:Principal 8",
+      "1:Oktava 4",
+      "1:Oktava 2",
+      "1:Mixtur",
+      "2:Principal  8",
+      "2:Octava 4",
+      "2:Octava 2",
+      "2:Scharf",
+      "1:II-I"
+    ],
+    "composition": {
+      "plan": "passacaglia-piano.json",
+      "name": {
+        "it": "Tre organi svedesi",
+        "en": "Three Swedish organs"
+      },
+      "divisions": {
+        "it": [
+          "Pedale",
+          "Grand'Organo",
+          "Positivo",
+          "Recitativo"
+        ],
+        "en": [
+          "Pedal",
+          "Great",
+          "Positive",
+          "Swell"
+        ]
+      }
+    }
+  },
+  "library": {
+    "organs": {
+      "it": "Organi Ripieno",
+      "en": "Ripieno organs"
+    },
+    "songs": {
+      "it": "Canti",
+      "en": "Songs"
+    },
+    "packages": []
+  },
+  "card": {
+    "it": [
+      "Buona musica",
+      "Ripieno, organo a canne virtuale libero e gratuito",
+      "",
+      "Musica: J. S. Bach, Passacaglia e fuga in do minore, BWV 582",
+      "MIDI: The Mutopia Project, pubblico dominio",
+      "Suonata da Ripieno con una composizione di tre organi svedesi: Bureå, Kalvträsk e Piteå",
+      "Campioni: Lars Palo, Graham Goode e Panos Ghekas, CC BY-SA 2.5 Svezia",
+      "Questo video: CC BY-SA 2.5 Svezia"
+    ],
+    "en": [
+      "Enjoy the music",
+      "Ripieno, the free and open-source virtual pipe organ",
+      "",
+      "Music: J. S. Bach, Passacaglia and fugue in C minor, BWV 582",
+      "MIDI: The Mutopia Project, public domain",
+      "Played by Ripieno on a composition of three Swedish organs: Bureå, Kalvträsk and Piteå",
+      "Samples: Lars Palo, Graham Goode and Panos Ghekas, CC BY-SA 2.5 Sweden",
+      "This video: CC BY-SA 2.5 Sweden"
+    ]
+  },
+  "closing": {
+    "it": [],
+    "en": []
+  },
+  "steps": [
+    {"do": "rest", "what": "", "lasts": 2.5, "it": [], "en": []},
+    {"do": "click", "what": "1", "after": 0.3, "lasts": 2.5, "it": [], "en": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": []},
+    {"do": "play", "what": "", "after": 0.8, "it": [], "en": []},
+    {"do": "end", "what": "", "lasts": 5, "it": [], "en": []}
+  ]
+}

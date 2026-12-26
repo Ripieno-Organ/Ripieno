@@ -378,7 +378,7 @@ public sealed partial class ScoreView
         var size = new Size(w, h);
         if (_layout == null || _layoutSize != size || _layoutDip != dip || _layoutStaff != staffHeight || _layoutRow != rowWidth)
         {
-            _layout = new NotationLayout(_model!, song, font, w, staffHeight, dip, _ink, _paper, topRoom, rowWidth);
+            _layout = NotationLayout.Engrave(_model!, song, font, w, staffHeight, dip, _ink, _paper, topRoom, rowWidth);
             _layoutSize = size;
             _layoutDip = dip;
             _layoutStaff = staffHeight;

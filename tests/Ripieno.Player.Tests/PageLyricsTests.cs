@@ -80,6 +80,18 @@ public class PageLyricsTests
     }
 
     [Fact]
+    public void ALineUnderTheBaselineThatStopsBeforeTheNextWordIsNoTie()
+    {
+        // 24 Dec 2026, «a-do-re-mus__ Do-mi-num»: the line only holds the syllable, «Do» has a note of its own
+        var page = new Page();
+        int x = page.Letters(100, 3);
+        page.Tie(x + 1, 40);
+        x = page.Letters(x + 100, 2);
+        page.Letters(x + 60, 3);
+        Assert.DoesNotContain(ChunkLink.Tie, Assert.Single(page.Rows()).Chunks.Select(c => c.After));
+    }
+
+    [Fact]
     public void ATieUnderLettersPrintedTogetherCutsThemInTwoWords()
     {
         var page = new Page();

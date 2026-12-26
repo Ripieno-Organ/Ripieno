@@ -65,6 +65,24 @@ internal static class MemoryBarText
     public static string Swell => L.T("Cassa gen.");
     public static string SwellTip => L.T("Muove insieme tutte le casse espressive");
 
+    // ---- «Registrazioni pronte» (25 Dec 2026): OrganController.FillReadyMade, only on the organist's press
+    public static string Ready => L.T("Registrazioni pronte");
+    public static string ReadyTip => L.T("Riempie le memorie 1-5 vuote di questo gruppo, dalla più dolce al ripieno, e il crescendo se è vuoto, scegliendo i registri dai loro nomi. Quello che hai memorizzato tu non viene toccato");
+
+    /// <summary>What the press did, said to the organist: which memories, the crescendo, or why nothing.</summary>
+    public static string ReadyDone(ReadyMade done, string bank, string crescendo)
+    {
+        if (done.Locked) return L.T("Le memorie sono bloccate: togli «Blocca» e riprova.");
+        if (done.NothingRecognised) return L.T("Su questo organo non riconosco i registri dai nomi: le memorie si riempiono con Set.");
+        if (!done.Anything) return L.T("Niente da riempire: le memorie 1-5 di questo gruppo e il crescendo hanno già qualcosa.");
+        var said = new List<string>();
+        if (done.Generals.Count > 0)
+            said.Add(L.F("Memorie riempite nel gruppo {0}: {1}. Vanno dalla più dolce (la 1) al ripieno (la 5).", bank, string.Join(", ", done.Generals)));
+        if (done.Crescendo)
+            said.Add(L.F("Crescendo {0} preparato: aggiunge un registro alla volta sopra quelli che hai tirato, e li toglie quando lo chiudi.", crescendo));
+        return string.Join("\n", said);
+    }
+
     // ---- GrandOrgue's .cmb files (8 Nov 2026, «arrivare a Hauptwerk»: the memories already set up in GrandOrgue come along)
     public static string GrandOrgueTitle => L.T("Memorie e GrandOrgue");
     public static string GrandOrgueQuestion => L.T("Le combinazioni (generali, divisionali, sequenza, crescendo) si possono prendere da un file di GrandOrgue (.cmb) "

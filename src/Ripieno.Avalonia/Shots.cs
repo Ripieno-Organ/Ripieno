@@ -211,6 +211,7 @@ internal static partial class Shots
         pages = [.. pages, .. ImportPages(), .. ScoreWriterPages(bare), .. ReadPages()];   // Shots.Import.cs, Shots.ScoreWriter.cs
         // RIPIENO_SCATTI_SOLO=<part of a name>: only those pages (a page checked again without drawing all the others)
         string? only = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_SOLO");
+        if (string.IsNullOrEmpty(only) || only.Contains("leggere", StringComparison.OrdinalIgnoreCase)) await BookChecks(folder);
         foreach (var (name, make) in pages)
             foreach (var (width, height) in sizes)
             {

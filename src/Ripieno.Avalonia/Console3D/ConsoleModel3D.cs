@@ -97,6 +97,9 @@ public sealed class ConsoleModel3D
         ManualBounds = Model.Bounds;
         if (pedals != null)
         {
+            // under keyboards the pedalboard's frame is always of the organ's wood, whoever asks for it (26 Dec 2026, user:
+            // «deve essere sempre colorata uguale all'organo»); a pedalboard alone keeps the wood it is given
+            if (Manuals > 0) pedals = pedals with { Case = look.Case };
             Pedalboard = new PedalboardModel3D(pedals);
             double heels = -PedalSharpsBehind + PedalboardModel3D.Length - PedalboardModel3D.MiddleSharpLength(pedals);
             Pedalboard.Model.Transform = new TranslateTransform3D(0, d.NaturalThickness - PedalDrop - PedalboardModel3D.Top, heels);

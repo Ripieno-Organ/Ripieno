@@ -184,7 +184,10 @@ public class SurroundRoutingTests
         var taps = new float[Rate * 30 / 1000 + 1];
         taps[^1] = 0.5f;
         engine.SetMicrophoneSimulation(organ, new MicrophoneSimulation("Vicino", ["Lontano"], [true], new ImpulseResponse(taps, (float[])taps.Clone(), Rate), ""));
-        for (int i = 0; i < 200 && engine.MicrophoneSimulationBuilding; i++) Thread.Sleep(10);
+        // Built on the side: under load it can take longer than any fixed wait, so wait for it to end (26 Dec 2026)
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (engine.MicrophoneSimulationBuilding && wait.Elapsed.TotalSeconds < 20) Thread.Sleep(5);
+        Assert.False(engine.MicrophoneSimulationBuilding);
         Render(engine, 4, 0.2);   // the response fades in
         engine.PipeOn(0);
         var (output, _) = Render(engine, 4, 1.0);

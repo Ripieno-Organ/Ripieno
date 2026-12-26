@@ -12,7 +12,9 @@ public static class RepertoireStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string Folder => Path.Combine(PlayerSettings.Folder, "Repertori");
+    /// <summary>Where they are; only a film sets another one, so the organist's own repertoires are neither seen nor written.</summary>
+    public static string Folder { get => _folder ?? Path.Combine(PlayerSettings.Folder, "Repertori"); set => _folder = value; }
+    private static string? _folder;
 
     /// <summary>Names of the saved repertoires, in alphabetical order.</summary>
     public static List<string> Names()
@@ -83,7 +85,7 @@ public static class RepertoireStore
     /// <summary>A name that can be a file name.</summary>
     public static string SafeName(string name)
     {
-        var bad = Path.GetInvalidFileNameChars();
+        var bad = Ripieno.Core.Io.FileNames.Invalid;
         return new string(name.Trim().Where(c => Array.IndexOf(bad, c) < 0).ToArray());
     }
 

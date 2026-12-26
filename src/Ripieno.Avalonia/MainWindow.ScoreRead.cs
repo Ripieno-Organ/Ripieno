@@ -201,7 +201,7 @@ public sealed partial class MainWindow
     {
         var all = Enum.GetValues<ReadAlongAdvance>();
         string how = string.Join("\n\n", all.Select(a => Ripieno.Player.Controls.ScoreView.AdvanceName(a) + ". " + Ripieno.Player.Controls.ScoreView.AdvanceHow(a)));
-        int chosen = await TouchChoice.Ask(this, L.T("Che cosa fa avanzare la partitura"), how, all.Select(Ripieno.Player.Controls.ScoreView.AdvanceName).ToArray());
+        int chosen = await TouchChoice.Choose(this, L.T("Che cosa fa avanzare la partitura"), how, Array.IndexOf(all, score.ReadAdvance), all.Select(Ripieno.Player.Controls.ScoreView.AdvanceName).ToArray());
         if (chosen >= 0) score.ReadAdvance = all[chosen];
     }
 
@@ -238,7 +238,7 @@ public sealed partial class MainWindow
         var all = Enum.GetValues<Ripieno.Player.Services.ScoreSheet>();
         string how = string.Join("\n\n", all.Select(s => Ripieno.Player.Controls.ScoreView.SheetName(s) + ". " + Ripieno.Player.Controls.ScoreView.SheetHow(s)))
                      + "\n\n" + Ripieno.Player.Controls.ScoreView.HowToTurn;
-        int chosen = await TouchChoice.Ask(this, L.T("Come vedi il foglio"), how, all.Select(Ripieno.Player.Controls.ScoreView.SheetName).ToArray());
+        int chosen = await TouchChoice.Choose(this, L.T("Come vedi il foglio"), how, Array.IndexOf(all, score.ReadSheet), all.Select(Ripieno.Player.Controls.ScoreView.SheetName).ToArray());
         if (chosen >= 0) score.ReadSheet = all[chosen];
     }
 

@@ -65,7 +65,7 @@ public static class GeneralSettings
     public static IReadOnlyList<Choice> Polyphonies => [C("1024 (computer lenti)", 1024), C("2048 (base)", 2048), C("4096 (consigliata)", 4096), C("8192 (massima, organi grandi)", 8192)];
 
     public static IReadOnlyList<Choice> MixThreads =>
-        [C("Automatico: tutti i core (consigliato)", 0), C("1 core (come le versioni precedenti)", 1), C("2 core", 2), C("4 core", 4), C("8 core", 8)];
+        [C("Automatico: quanti ne servono (consigliato)", 0), C("1 core (come le versioni precedenti)", 1), C("2 core", 2), C("4 core", 4), C("8 core", 8)];
 
     public static IReadOnlyList<Choice> Qualities =>
     [

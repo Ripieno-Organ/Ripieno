@@ -1,4 +1,4 @@
-using System.IO;
+using Ripieno.Player.Engine.Liturgy;
 
 namespace Ripieno.Player.Services;
 
@@ -16,27 +16,13 @@ namespace Ripieno.Player.Services;
 public static class FavouriteCanti
 {
     /// <summary>The identity of a canto among the favourites: its file name («Pange lingua.cantoRipieno»).</summary>
-    public static string KeyOf(string path) => Path.GetFileName(path);
+    public static string KeyOf(string path) => StarredPieces.KeyOf(path);
 
     /// <summary>True when the canto at <paramref name="path"/> is starred.</summary>
-    public static bool Is(PlayerSettings settings, string path)
-    {
-        string key = KeyOf(path);
-        // A plain loop: the lists are short and this is read once per tile, with no lambda to allocate
-        foreach (string favourite in settings.FavouriteCanti)
-            if (string.Equals(favourite, key, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
+    public static bool Is(PlayerSettings settings, string path) => StarredPieces.Is(settings.FavouriteCanti, path);
 
     /// <summary>Stars or unstars the canto, without saving; true when something changed.</summary>
-    public static bool Set(PlayerSettings settings, string path, bool on)
-    {
-        string key = KeyOf(path);
-        if (key.Length == 0 || Is(settings, path) == on) return false;
-        if (on) settings.FavouriteCanti.Add(key);
-        else settings.FavouriteCanti.RemoveAll(f => string.Equals(f, key, StringComparison.OrdinalIgnoreCase));
-        return true;
-    }
+    public static bool Set(PlayerSettings settings, string path, bool on) => StarredPieces.Set(settings.FavouriteCanti, path, on);
 
     /// <summary>The star touched: switched over and saved in the settings; returns whether the canto is now a favourite.</summary>
     public static bool Toggle(PlayerSettings settings, string path)
@@ -71,7 +57,7 @@ public static class FavouriteCanti
     // ------------------------------------------------------------------ words
 
     /// <summary>The star of a canto: full when it is a favourite.</summary>
-    public static string Star(bool on) => on ? "★" : "☆";
+    public static string Star(bool on) => StarredPieces.Star(on);
 
     public static string StarTip(bool on) => on
         ? L.T("Togli il canto dai preferiti")

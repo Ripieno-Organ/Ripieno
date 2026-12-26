@@ -15,8 +15,9 @@ public static class RealPathResolver
     // Directory -> (name as written -> name as stored). Sample sets have thousands of files,
     // so each directory is listed once.
     // Keyed as the file system compares names: two folders that differ only in case are two folders on Linux
+    private static readonly bool CaseMatters = OperatingSystem.IsLinux() || OperatingSystem.IsAndroid();
     private static readonly Dictionary<string, Dictionary<string, string>> DirectoryCache =
-        new(OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        new(CaseMatters ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A file named in an organ, found whatever the case of its name (20 Nov 2026, Linux): the .organ files are written
@@ -61,6 +62,8 @@ public static class RealPathResolver
 
         try
         {
+            // Linux: a path spelled with another case does not exist as written; it is found first, then spelled
+            absolutePath = FindIgnoringCase(absolutePath);
             if (!File.Exists(absolutePath) && !Directory.Exists(absolutePath)) return absolutePath;
 
             string full = Path.GetFullPath(absolutePath);
@@ -75,7 +78,9 @@ public static class RealPathResolver
             string current = root;
             foreach (var part in parts)
             {
-                current = Path.Combine(current, RealName(current, part));
+                // Where case tells two names apart, the name that is there as written is the real one
+                string asWritten = Path.Combine(current, part);
+                current = CaseMatters && Path.Exists(asWritten) ? asWritten : Path.Combine(current, RealName(current, part));
             }
             return current;
         }

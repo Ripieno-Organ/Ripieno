@@ -112,6 +112,7 @@ public sealed partial class Engraver
         var set = new SortedSet<int>();
         var accCols = new Dictionary<int, int>();
         var accPs = new Dictionary<(int S, int T), List<int>>();
+        var accLedger = new Dictionary<int, double>();   // an accidental beside a ledger line stands further left
         var breaths = new HashSet<int>();
         var dots = new Dictionary<int, int>();
         var seconds = new HashSet<int>();
@@ -137,6 +138,7 @@ public sealed partial class Engraver
                         {
                             if (!accPs.TryGetValue((s, t), out var ps)) accPs[(s, t)] = ps = new();
                             ps.Add(topD - e.Notes[n].Pitch.Diatonic);
+                            if (OffStaff(topD - e.Notes[n].Pitch.Diatonic)) accLedger[t] = LedgerReach;
                         }
                     if (e.Dots > 0) dots[t] = Math.Max(dots.GetValueOrDefault(t), e.Dots);
                     if (e.Breath) breaths.Add(t);
@@ -168,7 +170,7 @@ public sealed partial class Engraver
         {
             int next = i + 1 < mm.Ticks.Count ? mm.Ticks[i + 1] : mm.Len;
             double w = Space(Math.Max(1, next - mm.Ticks[i]));
-            if (i + 1 < mm.Ticks.Count) w += accCols.GetValueOrDefault(mm.Ticks[i + 1]) * 1.05 * sp;
+            if (i + 1 < mm.Ticks.Count) w += accCols.GetValueOrDefault(mm.Ticks[i + 1]) * 1.05 * sp + accLedger.GetValueOrDefault(mm.Ticks[i + 1]);
             w += dots.GetValueOrDefault(mm.Ticks[i]) * 0.55 * sp;
             if (seconds.Contains(mm.Ticks[i])) w += 1.0 * sp;
             if (breaths.Contains(mm.Ticks[i])) w += 2.2 * sp;   // room for the comma (moved on when a fermata stands over the note)
@@ -203,7 +205,8 @@ public sealed partial class Engraver
             for (int q = i; q < Math.Min(j, mm.Ticks.Count); q++) have += mm.SegW[q];
             if (have < need) mm.SegW[Math.Min(j, mm.Ticks.Count) - 1] += need - have;
         }
-        mm.LeftPad = 1.1 * sp + accCols.GetValueOrDefault(mm.Ticks[0]) * 1.05 * sp;
+        mm.LeftPad = 1.1 * sp + accCols.GetValueOrDefault(mm.Ticks[0]) * 1.05 * sp + accLedger.GetValueOrDefault(mm.Ticks[0]);
+        if (half[0] > 0) mm.LeftPad = Math.Max(mm.LeftPad, half[0] + 0.3 * sp);   // the first syllable keeps clear of the bar line too
         // chiavi a meta' battuta e abbellimenti occupano spazio prima della nota
         foreach (var (t, w) in midClefTicks.Select(t => (t, 2.6 * sp)).Concat(graceW.Select(kv => (kv.Key, kv.Value))))
         {
@@ -306,16 +309,16 @@ public sealed partial class Engraver
 
     static readonly Dictionary<string, string> ShortStaffNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        [Score.Soprano] = "S.", [Score.Alto] = "C.", [Score.Tenor] = "T.", [Score.Bass] = "B.",
-        [Score.SopranoAlto] = "S. C.", [Score.TenorBass] = "T. B.",
+        [Score.Soprano] = "S.", [Score.Alto] = L.Pick("C.", "A."), [Score.Tenor] = "T.", [Score.Bass] = "B.",
+        [Score.SopranoAlto] = L.Pick("S. C.", "S. A."), [Score.TenorBass] = "T. B.",
     };
 
     /// <summary>A staff's name as written: in full, or short on the systems after the first (as MuseScore's short names).</summary>
     static string StaffLabel(string name, bool shortName)
     {
-        if (!shortName) return name;
-        string n = name.Trim();
-        if (ShortStaffNames.TryGetValue(n, out var abbr)) return abbr;
+        if (!shortName) return Score.ShownName(name);
+        if (ShortStaffNames.TryGetValue(name.Trim(), out var abbr)) return abbr;
+        string n = Score.ShownName(name).Trim();
         return n.Length > 5 && !n.Contains('.') ? n[..3] + "." : n;   // «Organo» -> «Org.»; «Canto», «M.D.», «Ped.» stay
     }
 
@@ -397,6 +400,9 @@ public sealed partial class Engraver
         int n = sc.Staves.Count;
         var above = new double[n];
         var below = new double[n];
+        // how far the notes with their stems (and the words) really go, over and under each staff
+        var reachUp = new double[n];
+        var reachDown = new double[n];
         sy.LyricOffset = new double[n];
         for (int s = 0; s < n; s++)
         {
@@ -426,6 +432,7 @@ public sealed partial class Engraver
                             bool stemDown = two ? !StaffMeasure.StemsUp(v) : (ps.Max() - 4) <= (4 - ps.Min());
                             double bottom = ps.Max() * sp / 2 + (stemDown && e.Type != DurationType.Whole ? 3.5 * sp : 0.6 * sp);
                             lowest = Math.Max(lowest, bottom);
+                            reachUp[s] = Math.Max(reachUp[s], (!stemDown && e.Type != DurationType.Whole ? 3.5 * sp : 0.6 * sp) - ps.Min() * sp / 2);
                         }
                         text |= e.Text != null || e.Fermata || e.Trill || e.Ottava > 0 || e.Fingering != null || e.Pedal is PedalMark.RightToe or PedalMark.RightHeel;
                         dyn |= e.Dynamic != null || e.Wedge != WedgeType.None || e.WedgeStop || e.Ottava < 0 || e.Pedal is PedalMark.LeftToe or PedalMark.LeftHeel;
@@ -438,6 +445,7 @@ public sealed partial class Engraver
             // il testo va sotto a teste, gambi e dinamiche
             sy.LyricOffset[s] = Math.Max(4 * sp + below[s] - 0.4 * sp, lowest + 0.8 * sp + (dyn ? 2.4 * sp : 0));
             if (verses > 0) below[s] = Math.Max(below[s], sy.LyricOffset[s] - 4 * sp) + verses * LyricLine + 0.6 * sp;
+            reachDown[s] = verses > 0 ? below[s] : lowest - 4 * sp;
         }
         if (n > 0) above[0] += 1.0 * sp;
         if (n > 0 && sy.First == 0) above[0] += 2.4 * sp;   // the metronome mark over the first system
@@ -448,7 +456,8 @@ public sealed partial class Engraver
         for (int s = 0; s < n; s++)
         {
             sy.Offsets[s] = y;
-            if (s + 1 < n) y += 4 * sp + Math.Max(5.5 * sp, below[s] + above[s + 1]);
+            // (24 Dec 2026: alto stems down and tenor stems up ran into each other between the two staves of the organ)
+            if (s + 1 < n) y += 4 * sp + Math.Max(5.5 * sp, Math.Max(below[s] + above[s + 1], reachDown[s] + reachUp[s + 1] + 0.6 * sp));
         }
         sy.Height = n > 0 ? y + 4 * sp + below[n - 1] : 4 * sp;
     }

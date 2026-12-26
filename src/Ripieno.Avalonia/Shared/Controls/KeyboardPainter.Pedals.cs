@@ -1,3 +1,4 @@
+using Ripieno.Player.Controls.Organ3D;
 using Ripieno.Player.Engine.Model;
 using Ripieno.Player.Themes;
 
@@ -12,7 +13,6 @@ namespace Ripieno.Player.Controls;
 public sealed partial class KeyboardPainter
 {
     // (the share of the pitch a bar takes is the theme's PedalboardTheme.Bar)
-    private const double PedalOctaveGap = 0.45;
 
     // The radiating pedalboard of the picture: its pedals are 0.86 as wide apart (measured on the user's overlay of the picture, 28 Oct 2026) at the front as at the back,
     // and the front rail rises in the middle by this share of the pedals' length
@@ -42,18 +42,8 @@ public sealed partial class KeyboardPainter
     }
 
     /// <summary>Where each pedal stands across the pedalboard, in pitches from the left edge, and the whole width.</summary>
-    internal static (double[] Centres, double Width) PedalSlots(int first, int last, double gap = PedalOctaveGap)
-    {
-        var centres = new double[last - first + 1];
-        double x = 0.5;
-        for (int note = first; note <= last; note++)
-        {
-            if (note > first && note % 12 is 0 or 5) x += gap;
-            centres[note - first] = x;
-            x += 1;
-        }
-        return (centres, x - 0.5);
-    }
+    internal static (double[] Centres, double Width) PedalSlots(int first, int last, double gap = PedalGeometry.OctaveGap) =>
+        PedalGeometry.Slots(first, last, gap);
 
     private void DrawPedalboardPhoto(DrawingContext dc, ManualControl pedal, Rect room, PedalboardTheme t)
     {

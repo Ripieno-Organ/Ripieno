@@ -13,7 +13,7 @@ public static class ScoreWorkFile
     /// <summary>A file name made of the canto's title.</summary>
     public static string FileName(string title)
     {
-        var invalid = Path.GetInvalidFileNameChars();
+        var invalid = Ripieno.Core.Io.FileNames.Invalid;
         string name = new string(title.Select(c => invalid.Contains(c) ? ' ' : c).ToArray()).Trim().TrimEnd('.');
         return name.Length == 0 ? "Canto" : name.Length > 80 ? name[..80].Trim() : name;
     }

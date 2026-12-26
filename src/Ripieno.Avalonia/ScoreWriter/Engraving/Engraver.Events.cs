@@ -321,6 +321,12 @@ public sealed partial class Engraver
         return SelBrush;
     }
 
+    /// <summary>How far a ledger line goes past the head, on each side.</summary>
+    double LedgerReach => 0.35 * sp;
+
+    /// <summary>A note at this place (0 = top line, 8 = bottom line) has ledger lines.</summary>
+    static bool OffStaff(int p) => p <= -2 || p >= 10;
+
     void DrawEvent(DrawingContext dc, EvInfo info, MMetrics mm)
     {
         var e = info.Ev;
@@ -338,7 +344,7 @@ public sealed partial class Engraver
         for (int k = 0; k < info.P.Length; k++)
         {
             int p = info.P[k];
-            double l = info.Cx[k] - hw / 2 - 0.35 * sp, r = info.Cx[k] + hw / 2 + 0.35 * sp;
+            double l = info.Cx[k] - hw / 2 - LedgerReach, r = info.Cx[k] + hw / 2 + LedgerReach;
             for (int q = -2; q >= p; q -= 2) dc.DrawLine(ledgerPen, new Point(l, top + q * sp / 2), new Point(r, top + q * sp / 2));
             for (int q = 10; q <= p; q += 2) dc.DrawLine(ledgerPen, new Point(l, top + q * sp / 2), new Point(r, top + q * sp / 2));
         }
@@ -358,12 +364,12 @@ public sealed partial class Engraver
         }
 
         // the accidentals of every voice at this moment share columns, left of the leftmost head of the moment
-        double left = info.AccLeft;
+        double left = info.AccLeft, clear = info.P.Any(OffStaff) ? LedgerReach + 0.2 * sp : 0.2 * sp;   // never on the ledger line of its note
         for (int k = 0; k < info.P.Length; k++)
         {
             if (!mm.Acc.TryGetValue((info.Ref.Staff, info.Ref.Voice, info.Index, k), out int alter)) continue;
             int c = info.AccCol.GetValueOrDefault((info.Ref.Voice, info.Index, k));
-            DrawAccidental(dc, NoteBrush(info, k), alter, Math.Min(left, info.Cx.Min() - hw / 2) - 0.2 * sp - c * 1.05 * sp, info.Y[k]);
+            DrawAccidental(dc, NoteBrush(info, k), alter, Math.Min(left, info.Cx.Min() - hw / 2) - clear - c * 1.05 * sp, info.Y[k]);
         }
 
         if (e.Dots > 0)
