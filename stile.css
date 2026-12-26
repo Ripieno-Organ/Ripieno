@@ -32,7 +32,7 @@ header .nome{font:600 25px Gelasio,Georgia,serif;margin-right:auto;gap:10px}
 .hero .nota{font-size:16px;margin-top:14px}
 .hero img{width:100%;border-radius:6px;box-shadow:0 24px 50px #1b0803}
 figure{margin:0}
-figcaption{margin-top:12px;font-size:15px;color:#f0dcd3}
+figcaption{position:relative;margin-top:12px;font-size:15px;color:#f0dcd3}
 .tasti{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
 .tasto{font:500 19px Barlow,Arial,sans-serif;min-height:50px;padding:10px 24px;border-radius:25px;display:inline-flex;align-items:center;text-decoration:none;background:#fff;color:var(--red);border:2px solid #fff;cursor:pointer}
 .tasto:hover{background:#f6e9e4}
@@ -64,6 +64,10 @@ figcaption{margin-top:12px;font-size:15px;color:#f0dcd3}
 /* the play mark is a porcelain stop knob */
 .foto i{position:absolute;left:12px;bottom:12px;width:48px;height:48px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #d9cfca,0 4px 10px #0009}
 .foto i::after{content:"";position:absolute;left:19px;top:14px;border:solid transparent;border-width:10px 0 10px 16px;border-left-color:var(--red)}
+.foto.grande{box-shadow:0 24px 50px #1b0803}
+.foto.grande i{left:50%;top:50%;bottom:auto;width:84px;height:84px;margin:-42px 0 0 -42px}
+.foto.grande i::after{left:33px;top:25px;border-width:17px 0 17px 27px}
+.foto.grande:hover i{transform:scale(1.1)}
 .video a:hover .foto i{transform:scale(1.1)}
 .video h3{font-size:20px;line-height:1.25;font-weight:600;margin-top:12px}
 .video a:hover h3{text-decoration:underline}
