@@ -120,6 +120,13 @@ Get-ChildItem -LiteralPath $themesWork -File -Recurse -ErrorAction SilentlyConti
 $themeFiles = @(Get-ChildItem (Join-Path $root 'src\Ripieno.Avalonia\Themes') -File -Recurse).Count
 $themesOut = @(Get-ChildItem (Join-Path $work 'Themes') -File -Recurse -ErrorAction SilentlyContinue).Count
 if ($themesOut -ne $themeFiles) { $missing += "Themes ($themesOut file di $themeFiles)" }
+# The language files (Languages): one deleted from the sources goes, all the others must be there
+$languageSource = Join-Path $root 'src\Ripieno.Core\Localization'
+Get-ChildItem (Join-Path $work 'Lingue') -File -ErrorAction SilentlyContinue |
+    Where-Object { -not (Test-Path -LiteralPath (Join-Path $languageSource $_.Name)) } | Remove-Item -Force
+foreach ($file in Get-ChildItem $languageSource -File | Where-Object { $_.Extension -in '.json', '.txt' }) {
+    if (-not (Test-Path (Join-Path $work "Lingue\$($file.Name)"))) { $missing += "Lingue\$($file.Name)" }
+}
 foreach ($kind in 'Stops', 'Backgrounds', 'Keyboards', 'Pedalboards', 'Special') {
     if (@(Get-ChildItem (Join-Path $work "Themes\$kind") -Filter 'theme.json' -File -Recurse -ErrorAction SilentlyContinue).Count -lt 1) { $missing += "Themes\$kind" }
 }

@@ -11,7 +11,7 @@ public sealed partial class MainWindow
     /// <param name="existing">A composition opened again to review it («Modifica composizione…»), null = a new one.</param>
     private async Task ShowCompositionAsync(string? existing = null)
     {
-        var session = await SessionAsync();
+        if (await SessionOrTellAsync() is not { } session) return;
         // The caches of the library that have samples: the Fourier ones play from numbers, not from samples to share
         var caches = _all.Where(c => IsPackage(c.Path) && OrganVariants.KindOf(c.Path) == CacheKind.Samples && File.Exists(c.Path))
             .Select(c => (c.Path, c.Name)).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();

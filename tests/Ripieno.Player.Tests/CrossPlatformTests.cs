@@ -38,9 +38,11 @@ public class CrossPlatformTests
     {
         using var signal = new WakeSignal(manualReset: false, initiallySet: false);
         Assert.False(signal.WaitOne(5));
-        var setter = Task.Run(async () => { await Task.Delay(20); signal.Set(); });
+        // a thread of its own: with every suite running at once the shared ones came later than the 5 s below
+        var setter = new Thread(() => { Thread.Sleep(20); signal.Set(); });
+        setter.Start();
         Assert.True(signal.WaitOne(5000));
-        setter.Wait();
+        setter.Join();
         Assert.False(signal.WaitOne(5));
     }
 

@@ -1,25 +1,29 @@
 using System.Globalization;
-using System.Reflection;
-using System.Text.Json;
 
 namespace Ripieno;
 
 /// <summary>
-/// Ripieno's two languages (12 Nov 2026, user: Italian by default, English chosen at the first start or in the settings).
+/// The texts of Ripieno in the language chosen (12 Nov 2026, user: Italian by default, the others chosen at the first start
+/// or in the settings); which languages there are is known by <see cref="Languages"/> alone.
 /// The Italian text written in the code IS the key: <c>L.T("Torna all'organo")</c> gives it back unchanged in Italian and
-/// its translation from en.json in English. A text with no translation stays Italian (never empty, never a key name).
-/// Texts with values use <c>L.F("Carico {0} di {1}", a, b)</c>: the placeholders are the same in both languages, so the
+/// its translation from en.json in English, from hu.json in Hungarian... A text its language has not yet is shown in
+/// English; one with no translation at all stays Italian (never empty, never a key name).
+/// Texts with values use <c>L.F("Carico {0} di {1}", a, b)</c>: the placeholders are the same in every language, so the
 /// translation can move them around. The language is chosen once at start; changing it applies at the next start.
 /// </summary>
 public static class L
 {
-    public const string Italian = "it";
-    public const string English = "en";
+    /// <summary>The language the code is written in, and the one under all the others.</summary>
+    public const string Italian = "it", English = "en";
 
-    private static Dictionary<string, string> _english = new(StringComparer.Ordinal);
+    /// <summary>The translations into the current language, by their Italian text; empty in Italian.</summary>
+    private static Dictionary<string, string> _translations = new(StringComparer.Ordinal);
 
-    /// <summary>"it" or "en".</summary>
-    public static string Language { get; private set; } = Italian;
+    /// <summary>The language of this run.</summary>
+    public static LanguageInfo Current { get; private set; } = Languages.Find(Italian)!;
+
+    /// <summary>Its code: "it", "en", "hu"...</summary>
+    public static string Language => Current.Code;
 
     public static bool IsEnglish => Language == English;
 
@@ -27,22 +31,34 @@ public static class L
     /// How numbers are written in the current language (13 Nov 2026: English showed «1,5 beats» on an Italian Windows):
     /// decimal point in English, comma in Italian, whatever Windows is set to.
     /// </summary>
-    public static CultureInfo Culture => CultureInfo.GetCultureInfo(IsEnglish ? "en-GB" : "it-IT");
+    public static CultureInfo Culture => Current.Culture;
 
-    /// <summary>Sets the language for this run; English loads the dictionary embedded in Ripieno.Core.</summary>
+    /// <summary>
+    /// Sets the language for this run. None chosen yet = Italian; one that is no longer there (its file was taken away) = English.
+    /// </summary>
     public static void Use(string? language)
     {
-        Language = language == English ? English : Italian;
-        _english = IsEnglish ? LoadEnglish() : new(StringComparer.Ordinal);
+        Current = Languages.Find(language ?? Italian) ?? Languages.Find(English)!;
+        _translations = TextsOf(Current);
         // .NET's own messages (exceptions shown to the user) follow the chosen language, not the one of Windows (14 Nov 2026)
-        var ui = CultureInfo.GetCultureInfo(IsEnglish ? "en-GB" : "it-IT");
+        var ui = Culture;
         CultureInfo.DefaultThreadCurrentUICulture = ui;
         CultureInfo.CurrentUICulture = ui;
     }
 
+    /// <summary>English under every language but Italian: a new text not yet translated shows in English, not in Italian.</summary>
+    public static Dictionary<string, string> TextsOf(LanguageInfo language)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (language.Code is not (Italian or English))
+            foreach (var (key, text) in Languages.Find(English)!.Texts) map[key] = text;
+        foreach (var (key, text) in language.Texts) map[key] = text;
+        return map;
+    }
+
     /// <summary>The text in the current language.</summary>
     public static string T(string italian) =>
-        IsEnglish && _english.TryGetValue(italian, out string? english) ? english : italian;
+        _translations.TryGetValue(italian, out string? translated) ? translated : italian;
 
     /// <summary>The text with its values, in the current language: placeholders {0}, {1:0.0} as in string.Format.</summary>
     public static string F(string italian, params object?[] args)
@@ -64,37 +80,37 @@ public static class L
     /// The whole name is looked up first; then the name without its number. A name with no translation stays as it is
     /// (a section named by the user).
     /// </summary>
-    public static string Numbered(string italian) => IsEnglish ? Numbered(italian, _english) : italian;
+    public static string Numbered(string italian) => Numbered(italian, _translations);
 
     /// <summary><see cref="Numbered(string)"/> with the given dictionary (the tests, which never switch the language).</summary>
-    public static string Numbered(string italian, IReadOnlyDictionary<string, string> english)
+    public static string Numbered(string italian, IReadOnlyDictionary<string, string> translations)
     {
-        if (english.TryGetValue(italian, out string? whole)) return whole;
+        if (translations.TryGetValue(italian, out string? whole)) return whole;
         int space = italian.LastIndexOf(' ');
         if (space <= 0 || space == italian.Length - 1 || !italian[(space + 1)..].All(char.IsAsciiDigit)) return italian;
-        return english.TryGetValue(italian[..space], out string? head) ? head + italian[space..] : italian;
+        return translations.TryGetValue(italian[..space], out string? head) ? head + italian[space..] : italian;
     }
 
-    /// <summary>Picks the text written for each language (for the few texts that are not a translation, like a subtitle).</summary>
-    public static string Pick(string italian, string english) => IsEnglish ? english : italian;
+    /// <summary>
+    /// Picks the text written for each language (for the few texts that are not a translation, like the credits). In
+    /// the languages that come from a file it is looked up there by its English text.
+    /// </summary>
+    public static string Pick(string italian, string english) => Language switch
+    {
+        English => english,
+        Italian => italian,
+        _ => T(english),
+    };
 
-    /// <summary>True when the text has an English translation (the screen translator uses it to leave other texts alone).</summary>
+    /// <summary>True when the text has a translation in the current language (the screen translator uses it to leave other texts alone).</summary>
     public static bool TryTranslate(string italian, out string translated)
     {
         translated = italian;
-        if (!IsEnglish || !_english.TryGetValue(italian, out string? english)) return false;
-        translated = english;
+        if (!_translations.TryGetValue(italian, out string? found)) return false;
+        translated = found;
         return true;
     }
 
-    /// <summary>The whole dictionary, for the tests.</summary>
-    public static IReadOnlyDictionary<string, string> EnglishDictionary() => LoadEnglish();
-
-    private static Dictionary<string, string> LoadEnglish()
-    {
-        using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Ripieno.Core.Localization.en.json");
-        if (stream == null) return new(StringComparer.Ordinal);
-        var map = JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? [];
-        return new Dictionary<string, string>(map.Where(p => !string.IsNullOrEmpty(p.Value)), StringComparer.Ordinal);
-    }
+    /// <summary>The English texts, for the tests.</summary>
+    public static IReadOnlyDictionary<string, string> EnglishDictionary() => Languages.Find(English)!.Texts;
 }

@@ -216,8 +216,12 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern void ripieno_card_extra_recorded(nint card, int on);
     [DllImport(Library)] internal static extern ulong ripieno_card_run(nint card, float* capture, int captureFrames, int frames, int blocks, int periodMicros);
 
-    /// <summary>Makes sure the DLL is loaded and speaks this ABI (throws otherwise).</summary>
-    public static void EnsureReady() => _ = Ready.Value;
+    /// <summary>Makes sure the DLL is loaded and speaks this ABI; throws otherwise, saying what to do (shown to the user as it is).</summary>
+    public static void EnsureReady()
+    {
+        if (Fault() is { } fault)
+            throw new InvalidOperationException(L.F("Il motore del suono non parte: {0}\n\nScarica di nuovo Ripieno. Se lo hai compilato dai sorgenti, esegui prima tools\\build-native.ps1 (Linux e macOS: tools/build-native.sh) e poi compila di nuovo.", fault));
+    }
 
     /// <summary>The convolution over a response already prepared (<see cref="ConvolutionReverb.Prepare"/>).</summary>
     public static nint NewReverb(float[] left, float[] right, bool backgroundTail)

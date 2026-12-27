@@ -116,8 +116,8 @@ internal sealed class RehearsalModel
 
     private static readonly string[] Names = ["Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "Sib", "Si"];
 
-    /// <summary>A pitch as an Italian choir names it: the middle C is «Do3» (19 Dec 2026, user: «all'italiana»); in English it is C4.</summary>
-    internal static string PitchName(int midi) => L.T(Names[midi % 12]) + (midi / 12 - (L.IsEnglish ? 1 : 2)).ToString(CultureInfo.InvariantCulture);
+    /// <summary>A pitch as an Italian choir names it: the middle C is «Do3» (19 Dec 2026, user: «all'italiana»); elsewhere C4 («@middleC» of the language's file).</summary>
+    internal static string PitchName(int midi) => L.T(Names[midi % 12]) + (midi / 12 - 5 + L.Current.MiddleC).ToString(CultureInfo.InvariantCulture);
 
     internal static string LineText(ChoirLine line) =>
         L.F("{0} · {1}–{2} · {3} note", line.Name, PitchName(line.Lowest), PitchName(line.Highest), line.Notes.Count);

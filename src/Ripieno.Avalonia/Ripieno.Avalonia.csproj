@@ -14,7 +14,7 @@
     <Product>Ripieno</Product>
     <!-- Semantic versioning, raised at every release: MAJOR.MINOR.PATCH. 0.x = not stable yet; MINOR for new
          features, PATCH for fixes only; 1.0.0 = first stable release. Shown in the title bar and the library header -->
-    <Version>0.9.195</Version>
+    <Version>0.9.197</Version>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -77,6 +77,8 @@
     <!-- Every theme shipped with Ripieno, one folder per theme in a folder per kind (ThemeFiles, 12 Dec 2026), and how to
          make one: the Themes folder beside the exe -->
     <None Update="Themes\**" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The language files beside the exe too (Languages reads this folder first), with how to write one: LEGGIMI.txt -->
+    <None Include="..\Ripieno.Core\Localization\*.json;..\Ripieno.Core\Localization\LEGGIMI.txt" Link="Lingue\%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The demo organs (synthetic, «Organi demo» beside the program): the home shows them «da preparare» until imported -->
     <None Include="..\..\assets\Organi demo\*.ripienoSintesi" Link="Organi demo\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The licence texts travel with the program (GPL and the notices of the other projects) -->
@@ -107,6 +109,15 @@
     <None Include="Native\libripieno_3d.so" Condition="Exists('Native\libripieno_3d.so')" Link="libripieno_3d.so" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Native\libripieno_3d.dylib" Condition="Exists('Native\libripieno_3d.dylib')" Link="libripieno_3d.dylib" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- The program without its native libraries opens and then cannot play: said here, with what to run (27 Dec 2026, VPO-Forum:
+       the solution built from the public sources, where they are not kept, and nothing told what was missing) -->
+  <Target Name="NativeLibrariesThere" BeforeTargets="BeforeBuild" Condition="'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('win'))">
+    <Error Condition="$([MSBuild]::IsOSPlatform('Windows')) and (!Exists('..\Ripieno.Player.Engine\Native\ripieno_audio.dll') or !Exists('Native\ripieno_3d.dll'))"
+      Text="The audio engine and the 3D renderer are not built yet: run tools\build-native.ps1 (it needs Rust), then build again. See «Building» in README.md." />
+    <Warning Condition="$([MSBuild]::IsOSPlatform('Windows')) and !Exists('Native\portaudio.dll')"
+      Text="portaudio.dll is not built yet, so Ripieno will find no sound card: run src\Ripieno.Avalonia\Native\build-portaudio.cmd. See «Building» in README.md." />
+  </Target>
 
   <!-- Whisper's native DLLs stay beside the exe in runtimes\win-x64 (3 Dec 2026: packed into the single file they were never
        found - Whisper.net looks for them under runtimes\ in the program's folder - and dictation wrote no words) -->

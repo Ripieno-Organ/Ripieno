@@ -104,7 +104,7 @@ internal sealed partial class ScoreWriterPage
         // The organ's own: registration words over the staff (SetText)
         list.Children.Add(Palette(L.Pick("Registrazione", "Registration"), true,
             (L.IsEnglish ? new[] { "Principal 8'", "Octave 4'", "Ripieno", "Tutti", "Flute 8'", "Vox humana", "Tremulant", "Reeds", "Man. I", "Man. II", "Ped.", "No ped." }
-                : ["Principale 8'", "Ottava 4'", "Ripieno", "Tutti", "Flauto 8'", "Voce umana", "Tremolo", "Ance", "Man. I", "Man. II", "Ped.", "Senza ped."])
+                : new[] { "Principale 8'", "Ottava 4'", "Ripieno", "Tutti", "Flauto 8'", "Voce umana", "Tremolo", "Ance", "Man. I", "Man. II", "Ped.", "Senza ped." }.Select(L.T).ToArray())
                 .Select(t => Cell(t, L.F("Scrive «{0}» sopra la nota selezionata", t), () => _ed.SetText(t), small: true))
                 .Append(Cell("…", L.T("Altro testo…"), () => _ = TextAbove())).ToArray()));
 

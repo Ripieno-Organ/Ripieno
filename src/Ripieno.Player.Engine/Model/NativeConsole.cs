@@ -40,7 +40,8 @@ internal sealed unsafe class NativeConsole
 
     ~NativeConsole()
     {
-        NativeAudio.ripieno_console_free(_handle);
+        // 0 when it was never made (no engine beside the program): a throw here would end the whole program
+        if (_handle != 0) NativeAudio.ripieno_console_free(_handle);
         _handle = 0;
     }
 

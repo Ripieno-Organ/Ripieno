@@ -13,7 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Localization/en.json" LogicalName="Ripieno.Core.Localization.en.json" />
+    <!-- Every language file of the folder: a new one needs nothing here (Languages) -->
+    <EmbeddedResource Include="Localization/*.json" LogicalName="Ripieno.Core.Localization.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

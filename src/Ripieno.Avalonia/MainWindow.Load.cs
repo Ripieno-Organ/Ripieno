@@ -35,6 +35,21 @@ public sealed partial class MainWindow
         return _sessionMaking;
     }
 
+    /// <summary>
+    /// The session for what a button opens; null when it cannot be made, and the window has said why (27 Dec 2026: built
+    /// from the sources without the audio engine, «Impostazioni» did nothing at all and said nothing, VPO-Forum).
+    /// </summary>
+    private async Task<OrganSession?> SessionOrTellAsync()
+    {
+        try { return await SessionAsync(); }
+        catch (Exception ex)
+        {
+            AudioLoadLog.AppendError("sessione non avviata", ex);
+            await Pages.TouchChoice.Tell(this, L.T("Ripieno non è pronto a suonare"), ex.Message);
+            return null;
+        }
+    }
+
     // The one session being made: two loads at once share it (8 Dec 2026: two sessions, two audio starts, no sound)
     private Task<OrganSession>? _sessionMaking;
 
@@ -43,6 +58,8 @@ public sealed partial class MainWindow
         if (_session != null) return _session;
         var session = await Task.Run(() =>
         {
+            // before anything else: without it no sound card is at fault, and nothing else is tried (27 Dec 2026)
+            Ripieno.Player.Engine.Sound.SoundEngine.RequireNative();
             var made = _newSession();
             made.StartAudio();
             made.OpenMidi();

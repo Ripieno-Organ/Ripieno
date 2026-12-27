@@ -1,0 +1,12 @@
+{
+  "@name": "Italiano",
+  "@culture": "it-IT",
+  "@flag": "vertical #009246 #F1F2F1 #CE2B37",
+  "@subtitle": "organo a canne virtuale e canti per la liturgia",
+  "@choose": "Scegli la lingua",
+  "@switch.title": "Lingua: italiano",
+  "@switch.text": "Ripieno parlerà italiano dal prossimo avvio.",
+  "@switch.now": "Riavvia adesso",
+  "@switch.later": "Più tardi",
+  "@middleC": "3"
+}

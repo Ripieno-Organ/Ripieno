@@ -12,7 +12,7 @@ pedalboard, and it can also accompany the hymns by itself, stanza after stanza, 
   prepare and run a celebration; a page for choir rehearsals.
 - **Scores**: a score editor, and a reader that turns scans and PDFs into playable scores.
 
-The program speaks Italian and English. It is still a 0.x version: things change from one release to the next.
+The program speaks Italian, English and Hungarian. It is still a 0.x version: things change from one release to the next.
 
 ## Download
 
@@ -24,6 +24,9 @@ Organ sample sets are not included, apart from the small synthetic demo organs.
 ## Building
 
 You need the .NET 10 SDK and Rust; on Windows also the Visual Studio C++ Build Tools, for PortAudio.
+
+Three commands, in this order. The solution alone (`Ripieno.sln`) does not build the parts in Rust and C++; once the first
+two have been run, it can be used as usual.
 
 ```
 pwsh tools/build-native.ps1                               # audio engine and 3D renderer
