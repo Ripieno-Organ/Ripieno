@@ -9,6 +9,9 @@
 <link rel="alternate" hreflang="it" href="https://ripieno-organ.github.io/Ripieno/it/">
 <link rel="alternate" hreflang="en" href="https://ripieno-organ.github.io/Ripieno/en/">
 <link rel="alternate" hreflang="de" href="https://ripieno-organ.github.io/Ripieno/de/">
+<link rel="alternate" hreflang="es" href="https://ripieno-organ.github.io/Ripieno/es/">
+<link rel="alternate" hreflang="fr" href="https://ripieno-organ.github.io/Ripieno/fr/">
+<link rel="alternate" hreflang="hu" href="https://ripieno-organ.github.io/Ripieno/hu/">
 <meta property="og:title" content="Ripieno, organo a canne virtuale">
 <meta property="og:description" content="Ripieno è un organo a canne virtuale libero e gratuito, pensato per la liturgia: organi campionati, canti con strofe e parole, prove del coro, partiture.">
 <meta property="og:image" content="https://ripieno-organ.github.io/Ripieno/img/marchio.png">
@@ -20,7 +23,7 @@
 <header><div class="in">
 <a class="nome" href="./"><img src="../img/icona.png" width="44" height="44" alt="">Ripieno</a>
 <a href="#liturgia">Liturgia</a><a href="#organo">Organo</a><a href="#video">Video</a><a href="#scarica">Scarica</a>
-<a href="../en/" lang="en" hreflang="en"><img class="bandiera" src="../bandiere/en.svg" width="27" height="18" alt="">English</a><a href="../de/" lang="de" hreflang="de"><img class="bandiera" src="../bandiere/de.svg" width="27" height="18" alt="">Deutsch</a>
+<details class="lingue"><summary title="Lingua"><img class="bandiera" src="../bandiere/it.svg" width="27" height="18" alt="">Italiano</summary><ul><li><a href="../it/" lang="it" hreflang="it" aria-current=true><img class="bandiera" src="../bandiere/it.svg" width="27" height="18" alt="">Italiano</a></li><li><a href="../en/" lang="en" hreflang="en"><img class="bandiera" src="../bandiere/en.svg" width="27" height="18" alt="">English</a></li><li><a href="../de/" lang="de" hreflang="de"><img class="bandiera" src="../bandiere/de.svg" width="27" height="18" alt="">Deutsch</a></li><li><a href="../es/" lang="es" hreflang="es"><img class="bandiera" src="../bandiere/es.svg" width="27" height="18" alt="">Español</a></li><li><a href="../fr/" lang="fr" hreflang="fr"><img class="bandiera" src="../bandiere/fr.svg" width="27" height="18" alt="">Français</a></li><li><a href="../hu/" lang="hu" hreflang="hu"><img class="bandiera" src="../bandiere/hu.svg" width="27" height="18" alt="">Magyar</a></li></ul></details>
 </div></header>
 <main>
 <section class="band wood hero"><div class="auguri"><i></i><p>Buon Natale a chi suona, a chi canta e a chi ascolta.</p></div>
@@ -67,7 +70,7 @@
 
 <section class="band wood scarica" id="scarica"><div class="in">
 <div><h2>Scarica Ripieno</h2><ol><li>Scarica lo zip dell&#x27;ultima versione.</li><li>Estrailo in una cartella.</li><li>Avvia Ripieno.exe. Per toglierlo, cancella la cartella.</li></ol></div>
-<div><p>Serve Windows a 64 bit. Gli organi campionati non sono compresi, tranne piccoli organi demo sintetici: si importano quelli che hai, secondo la loro licenza. Il programma parla italiano e inglese ed è ancora una versione 0.x.</p><div class="tasti"><a class="tasto" href="https://github.com/Ripieno-Organ/Ripieno/releases/latest">Vai all&#x27;ultima versione</a></div></div>
+<div><p>Serve Windows a 64 bit. Gli organi campionati non sono compresi, tranne piccoli organi demo sintetici: si importano quelli che hai, secondo la loro licenza. Il programma parla italiano, inglese e ungherese; con la prossima versione arrivano spagnolo, tedesco e francese. È ancora una versione 0.x.</p><div class="tasti"><a class="tasto" href="https://github.com/Ripieno-Organ/Ripieno/releases/latest">Vai all&#x27;ultima versione</a></div></div>
 <dl class="doti altri"><div><dt>Linux e Mac: in arrivo</dt><dd>Ripieno si compila già per Linux e Mac, ma non l&#x27;abbiamo ancora provato su computer veri. <a href="https://github.com/Ripieno-Organ/Ripieno/issues">Vuoi provarlo? Scrivici su GitHub</a>.</dd></div><div><dt>Android: in arrivo</dt><dd>Una versione leggera per lo smartphone, solo per suonare: colleghi le tastiere MIDI e ascolti l&#x27;organo dall&#x27;uscita cuffie.</dd></div><div><dt>Hai trovato un errore?</dt><dd>Ogni segnalazione ci aiuta a migliorare Ripieno, anche la più piccola. <a href="https://github.com/Ripieno-Organ/Ripieno/issues">Segnalalo su GitHub</a>.</dd></div></dl>
 </div></section>
 
@@ -102,6 +105,10 @@ document.addEventListener('click', ev => {
 box.addEventListener('close', () => box.querySelector('iframe')?.remove());
 box.addEventListener('click', ev => { if (ev.target === box) box.close(); });
 document.getElementById('lettore-chiudi').onclick = () => box.close();
+// the menu of languages closes with a touch elsewhere or with Esc
+const languages = document.querySelector('.lingue');
+document.addEventListener('click', ev => { if (!languages.contains(ev.target)) languages.open = false; });
+languages.addEventListener('keydown', ev => { if (ev.key === 'Escape') { languages.open = false; languages.firstElementChild.focus(); } });
 </script>
 </body>
 </html>

@@ -25,6 +25,17 @@ header .in{display:flex;flex-wrap:wrap;align-items:center;gap:0 26px;min-height:
 header a{font:500 17px Barlow,Arial,sans-serif;text-decoration:none;min-height:44px;display:flex;align-items:center}
 header a:hover{text-decoration:underline}
 header .bandiera{margin-right:8px;border-radius:2px;box-shadow:0 0 0 1px #fff6}
+.lingue{position:relative}
+.lingue summary{font:500 17px Barlow,Arial,sans-serif;min-height:44px;padding:0 12px;display:flex;align-items:center;list-style:none;cursor:pointer;border:1px solid #fff6;border-radius:6px;user-select:none}
+.lingue summary::-webkit-details-marker{display:none}
+.lingue summary::after{content:"";margin-left:10px;border:solid transparent;border-width:6px 5px 0;border-top-color:#fff}
+.lingue[open] summary::after{transform:rotate(180deg)}
+.lingue summary:hover{background:#ffffff1f}
+.lingue ul{position:absolute;z-index:5;right:0;top:calc(100% + 6px);min-width:100%;margin:0;padding:6px;list-style:none;background:#fff;color:var(--ink);border-radius:6px;box-shadow:0 12px 30px #0008}
+.lingue li a{padding:0 14px 0 10px;border-radius:4px;white-space:nowrap}
+.lingue li a:hover{background:#f6e9e4;text-decoration:none}
+.lingue li a[aria-current]{font-weight:600;color:var(--red)}
+.lingue li .bandiera{box-shadow:0 0 0 1px #0003}
 header .nome{font:600 25px Gelasio,Georgia,serif;margin-right:auto;gap:10px}
 
 .hero{overflow:hidden;padding-block:clamp(32px,5vw,72px)}
@@ -104,6 +115,7 @@ footer p{max-width:85ch;margin-top:8px}
 @media(max-width:560px){
   .cifre,.doti,.altri,.autori{grid-template-columns:minmax(0,1fr)}
   header .in{gap:0 18px;padding-block:6px}
-  header .nome{width:100%}
+  header .nome{order:-2;flex:1 0 50%}
+  .lingue{order:-1}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

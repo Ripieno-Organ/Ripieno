@@ -9,6 +9,9 @@
 <link rel="alternate" hreflang="it" href="https://ripieno-organ.github.io/Ripieno/it/">
 <link rel="alternate" hreflang="en" href="https://ripieno-organ.github.io/Ripieno/en/">
 <link rel="alternate" hreflang="de" href="https://ripieno-organ.github.io/Ripieno/de/">
+<link rel="alternate" hreflang="es" href="https://ripieno-organ.github.io/Ripieno/es/">
+<link rel="alternate" hreflang="fr" href="https://ripieno-organ.github.io/Ripieno/fr/">
+<link rel="alternate" hreflang="hu" href="https://ripieno-organ.github.io/Ripieno/hu/">
 <meta property="og:title" content="Ripieno, eine virtuelle Pfeifenorgel">
 <meta property="og:description" content="Ripieno ist eine kostenlose, quelloffene virtuelle Pfeifenorgel für die Liturgie: gesampelte Orgeln, Lieder mit Strophen und Text, Chorproben, Noten.">
 <meta property="og:image" content="https://ripieno-organ.github.io/Ripieno/img/marchio.png">
@@ -20,7 +23,7 @@
 <header><div class="in">
 <a class="nome" href="./"><img src="../img/icona.png" width="44" height="44" alt="">Ripieno</a>
 <a href="#liturgia">Liturgie</a><a href="#organo">Orgel</a><a href="#video">Videos</a><a href="#scarica">Download</a>
-<a href="../it/" lang="it" hreflang="it"><img class="bandiera" src="../bandiere/it.svg" width="27" height="18" alt="">Italiano</a><a href="../en/" lang="en" hreflang="en"><img class="bandiera" src="../bandiere/en.svg" width="27" height="18" alt="">English</a>
+<details class="lingue"><summary title="Sprache"><img class="bandiera" src="../bandiere/de.svg" width="27" height="18" alt="">Deutsch</summary><ul><li><a href="../it/" lang="it" hreflang="it"><img class="bandiera" src="../bandiere/it.svg" width="27" height="18" alt="">Italiano</a></li><li><a href="../en/" lang="en" hreflang="en"><img class="bandiera" src="../bandiere/en.svg" width="27" height="18" alt="">English</a></li><li><a href="../de/" lang="de" hreflang="de" aria-current=true><img class="bandiera" src="../bandiere/de.svg" width="27" height="18" alt="">Deutsch</a></li><li><a href="../es/" lang="es" hreflang="es"><img class="bandiera" src="../bandiere/es.svg" width="27" height="18" alt="">Español</a></li><li><a href="../fr/" lang="fr" hreflang="fr"><img class="bandiera" src="../bandiere/fr.svg" width="27" height="18" alt="">Français</a></li><li><a href="../hu/" lang="hu" hreflang="hu"><img class="bandiera" src="../bandiere/hu.svg" width="27" height="18" alt="">Magyar</a></li></ul></details>
 </div></header>
 <main>
 <section class="band wood hero"><div class="auguri"><i></i><p>Frohe Weihnachten allen, die spielen, singen und zuhören.</p></div>
@@ -67,7 +70,7 @@
 
 <section class="band wood scarica" id="scarica"><div class="in">
 <div><h2>Ripieno herunterladen</h2><ol><li>Lade die Zip-Datei der neuesten Version herunter.</li><li>Entpacke sie in einen Ordner.</li><li>Starte Ripieno.exe. Zum Entfernen löschst du einfach den Ordner.</li></ol></div>
-<div><p>Benötigt wird Windows mit 64 Bit. Gesampelte Orgeln sind nicht enthalten, nur kleine synthetische Demo-Orgeln: Du importierst die Orgeln, die du hast, wie es ihre Lizenz erlaubt. Das Programm gibt es auf Englisch und Italienisch, noch nicht auf Deutsch, und es ist noch eine Version 0.x.</p><div class="tasti"><a class="tasto" href="https://github.com/Ripieno-Organ/Ripieno/releases/latest">Zur neuesten Version</a></div></div>
+<div><p>Benötigt wird Windows mit 64 Bit. Gesampelte Orgeln sind nicht enthalten, nur kleine synthetische Demo-Orgeln: Du importierst die Orgeln, die du hast, wie es ihre Lizenz erlaubt. Das Programm gibt es auf Italienisch, Englisch und Ungarisch; Deutsch kommt mit der nächsten Version. Es ist noch eine Version 0.x.</p><div class="tasti"><a class="tasto" href="https://github.com/Ripieno-Organ/Ripieno/releases/latest">Zur neuesten Version</a></div></div>
 <dl class="doti altri"><div><dt>Linux und Mac: demnächst</dt><dd>Ripieno lässt sich schon für Linux und Mac kompilieren, wir haben es aber noch nicht auf echten Computern ausprobiert. <a href="https://github.com/Ripieno-Organ/Ripieno/issues">Möchtest du es testen? Schreib uns auf GitHub</a>.</dd></div><div><dt>Android: demnächst</dt><dd>Eine leichte Version fürs Smartphone, nur zum Spielen: MIDI-Tastaturen anschließen und die Orgel über den Kopfhörerausgang hören.</dd></div><div><dt>Einen Fehler gefunden?</dt><dd>Jede Meldung hilft uns, Ripieno zu verbessern, auch die kleinste. <a href="https://github.com/Ripieno-Organ/Ripieno/issues">Melde ihn auf GitHub</a>.</dd></div></dl>
 </div></section>
 
@@ -102,6 +105,10 @@ document.addEventListener('click', ev => {
 box.addEventListener('close', () => box.querySelector('iframe')?.remove());
 box.addEventListener('click', ev => { if (ev.target === box) box.close(); });
 document.getElementById('lettore-chiudi').onclick = () => box.close();
+// the menu of languages closes with a touch elsewhere or with Esc
+const languages = document.querySelector('.lingue');
+document.addEventListener('click', ev => { if (!languages.contains(ev.target)) languages.open = false; });
+languages.addEventListener('keydown', ev => { if (ev.key === 'Escape') { languages.open = false; languages.firstElementChild.focus(); } });
 </script>
 </body>
 </html>
