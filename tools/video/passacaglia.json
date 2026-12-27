@@ -2,7 +2,8 @@
   "name": "17 - Bach Passacaglia BWV 582",
   "title": {
     "it": "Ripieno - Bach, Passacaglia e fuga in do minore BWV 582",
-    "en": "Ripieno - Bach, Passacaglia and fugue in C minor BWV 582"
+    "en": "Ripieno - Bach, Passacaglia and fugue in C minor BWV 582",
+    "hu": "Ripieno - Bach: c-moll passacaglia és fúga, BWV 582"
   },
   "film": {
     "screen": true,
@@ -98,17 +99,28 @@
       "Played by Ripieno on a composition of three Swedish organs: Bureå, Kalvträsk and Piteå",
       "Samples: Lars Palo, Graham Goode and Panos Ghekas, CC BY-SA 2.5 Sweden",
       "This video: CC BY-SA 2.5 Sweden"
+    ],
+    "hu": [
+      "Jó zenélést!",
+      "Ripieno, az ingyenes és nyílt forráskódú virtuális síporgona",
+      "",
+      "Zene: J. S. Bach: c-moll passacaglia és fúga, BWV 582",
+      "MIDI: The Mutopia Project, közkincs",
+      "Előadja a Ripieno három svéd orgona összeállításán: Bureå, Kalvträsk és Piteå",
+      "Hangminták: Lars Palo, Graham Goode és Panos Ghekas, CC BY-SA 2.5 Svédország",
+      "Ez a videó: CC BY-SA 2.5 Svédország"
     ]
   },
   "closing": {
     "it": [],
-    "en": []
+    "en": [],
+    "hu": []
   },
   "steps": [
-    {"do": "rest", "what": "", "lasts": 2.5, "it": [], "en": []},
-    {"do": "click", "what": "1", "after": 0.3, "lasts": 2.5, "it": [], "en": []},
-    {"do": "go", "what": "1880 760", "it": [], "en": []},
-    {"do": "play", "what": "", "after": 0.8, "it": [], "en": []},
-    {"do": "end", "what": "", "lasts": 5, "it": [], "en": []}
+    {"do": "rest", "what": "", "lasts": 2.5, "it": [], "en": [], "hu": []},
+    {"do": "click", "what": "1", "after": 0.3, "lasts": 2.5, "it": [], "en": [], "hu": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": [], "hu": []},
+    {"do": "play", "what": "", "after": 0.8, "it": [], "en": [], "hu": []},
+    {"do": "end", "what": "", "lasts": 5, "it": [], "en": [], "hu": []}
   ]
 }
