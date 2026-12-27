@@ -43,8 +43,7 @@ public static class WholeOrgan3D
             int knobs = side < 0 ? leftKnobs : rightKnobs;
             organ.Children.Add(Jamb(console, side, outer, topY, -d.SlipHeight - TableThickness / 2, knobs, wood, knobWood, porcelain, names));
         }
-        // canopy, back, knee panel, music desk
-        organ.Children.Add(new Mesh3D().Block(-sideX - 34, sideX + 34, top, top + 30, back, 40).Model(wood));
+        // back, knee panel, music desk, canopy
         organ.Children.Add(new Mesh3D().Block(-sideX, sideX, floor, top, back, back + 20).Model(wood));
         // the key table the manuals and the jambs stand on, from side board to side board and back to the cabinet's back
         // (23 Dec 2026, user, on an organ of one manual: «la tastiera giace nel vuoto»)
@@ -59,6 +58,7 @@ public static class WholeOrgan3D
         // (never further forward than the jambs' inner edge: with one manual the ledge would come out through them)
         const double ledge = 60;
         double deskZ = Math.Min(-(console.Manuals - 1) * d.Setback - d.NaturalLength - 30, JambInnerZ - 2 - ledge);
+        AddCanopy(organ, outer, sideX, top, back, deskZ, wood);
         var desk = new Mesh3D().Block(-outer, outer, 0, 300, -14, 0).Model(wood);
         desk.Transform = Place(new Vector3D(1, 0, 0), -14, new Vector3D(0, topY + 90, deskZ + 40));
         organ.Children.Add(desk);
@@ -112,6 +112,27 @@ public static class WholeOrgan3D
         // the camera frames the organ, not the whole floor around it
         console.FarBounds = console.Bounds;
         console.Model.Children.Add(loft);
+    }
+
+    /// <summary>
+    /// The board that closes the cabinet above (27 Dec 2026, a reader of The Organ Forum: it reached out over the keys like
+    /// a closed lid, «visually dangerous»): over the manuals it stops at the music desk, so they are open from above as on a
+    /// real console; each side it comes forward over the jamb only, its edge following the jamb's face.
+    /// </summary>
+    private static void AddCanopy(Model3DGroup organ, double outer, double sideX, double top, double back, double deskZ, Material wood)
+    {
+        const double thickness = 30, overhang = 15;
+        double side = sideX + 34, inner = JambInnerZ + overhang;
+        double corner = inner + (side - outer) * Math.Tan(JambTurn * Math.PI / 180);
+        // seen from above, x across and z towards the front, clockwise with z up
+        Point[] outline =
+        [
+            new(-side, back), new(-side, corner), new(-outer, inner), new(-outer, deskZ),
+            new(outer, deskZ), new(outer, inner), new(side, corner), new(side, back),
+        ];
+        var board = new Mesh3D().ExtrudeAcross(0, thickness, outline).Model(wood);
+        board.Transform = Place(new Vector3D(1, 0, 0), 90, new Vector3D(0, top + thickness, 0));
+        organ.Children.Add(board);
     }
 
     /// <summary>
