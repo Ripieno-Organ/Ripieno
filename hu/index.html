@@ -49,7 +49,7 @@
 </div></section>
 
 <section class="band" id="video"><div class="in">
-<h2>Ismerd meg a videókból</h2><p class="intro">Egyenként két–öt perc, mindegyik egy témáról. A videók angol nyelvűek, angol felirattal.</p>
+<h2>Ismerd meg a videókból</h2><p class="intro">Egyenként két–öt perc, mindegyik egy témáról. A videók angol nyelvűek, magyar felirattal.</p>
 <ul class="video">
 <li><a href="https://youtu.be/VegjW3ymIOU" data-video="VegjW3ymIOU" data-titolo="Köszönetnyilvánítás és licencek"><span class="foto"><img src="../img/01-en.webp" width="640" height="360" loading="lazy" alt=""><i></i></span><h3>Köszönetnyilvánítás és licencek</h3><p>Mi a Ripieno, és kiknek a munkája tette lehetővé.</p></a></li>
 <li><a href="https://youtu.be/zoZsNP_aeC4" data-video="zoZsNP_aeC4" data-titolo="Orgona importálása"><span class="foto"><img src="../img/02-en.webp" width="640" height="360" loading="lazy" alt=""><i></i></span><h3>Orgona importálása</h3><p>A letöltött fájltól a könyvtáradban lévő orgonáig.</p></a></li>
@@ -95,7 +95,7 @@ document.addEventListener('click', ev => {
   if (!link || ev.ctrlKey || ev.metaKey || ev.shiftKey || !box.showModal) return;
   ev.preventDefault();
   const frame = document.createElement('iframe');
-  frame.src = 'https://www.youtube-nocookie.com/embed/' + link.dataset.video + '?autoplay=1&rel=0&cc_lang_pref=en&hl=hu';
+  frame.src = 'https://www.youtube-nocookie.com/embed/' + link.dataset.video + '?autoplay=1&rel=0&cc_lang_pref=hu&cc_load_policy=1&hl=hu';
   frame.title = link.dataset.titolo;
   frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
   frame.referrerPolicy = 'strict-origin-when-cross-origin';

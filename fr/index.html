@@ -49,7 +49,7 @@
 </div></section>
 
 <section class="band" id="video"><div class="in">
-<h2>Le découvrir en vidéo</h2><p class="intro">De deux à cinq minutes chacune, un sujet à la fois. Les vidéos sont en anglais, avec des sous-titres anglais.</p>
+<h2>Le découvrir en vidéo</h2><p class="intro">De deux à cinq minutes chacune, un sujet à la fois. Les vidéos sont en anglais, avec des sous-titres français.</p>
 <ul class="video">
 <li><a href="https://youtu.be/VegjW3ymIOU" data-video="VegjW3ymIOU" data-titolo="Crédits et licences"><span class="foto"><img src="../img/01-en.webp" width="640" height="360" loading="lazy" alt=""><i></i></span><h3>Crédits et licences</h3><p>Ce qu&#x27;est Ripieno, et le travail de ceux qui l&#x27;ont rendu possible.</p></a></li>
 <li><a href="https://youtu.be/zoZsNP_aeC4" data-video="zoZsNP_aeC4" data-titolo="Importer un orgue"><span class="foto"><img src="../img/02-en.webp" width="640" height="360" loading="lazy" alt=""><i></i></span><h3>Importer un orgue</h3><p>Du fichier téléchargé à l&#x27;orgue dans votre bibliothèque.</p></a></li>
@@ -95,7 +95,7 @@ document.addEventListener('click', ev => {
   if (!link || ev.ctrlKey || ev.metaKey || ev.shiftKey || !box.showModal) return;
   ev.preventDefault();
   const frame = document.createElement('iframe');
-  frame.src = 'https://www.youtube-nocookie.com/embed/' + link.dataset.video + '?autoplay=1&rel=0&cc_lang_pref=en&hl=fr';
+  frame.src = 'https://www.youtube-nocookie.com/embed/' + link.dataset.video + '?autoplay=1&rel=0&cc_lang_pref=fr&cc_load_policy=1&hl=fr';
   frame.title = link.dataset.titolo;
   frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
