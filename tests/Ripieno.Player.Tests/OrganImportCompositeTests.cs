@@ -90,7 +90,8 @@ public sealed class OrganImportCompositeTests : IDisposable
         for (int n = 0; n < keys.Length; n++)
         {
             var expected = WavLoader.Decode(Wav(n), "w", fullResolution: true, mono: false);
-            Assert.True(expected.Data.AsSpan().SequenceEqual(pack.Read(keys[n], true, false)!.Data), keys[n]);
+            // the package spells its keys as this system spells paths
+            Assert.True(expected.Data.AsSpan().SequenceEqual(pack.Read(Ripieno.Core.Io.OrganPath.Local(keys[n]), true, false)!.Data), keys[n]);
         }
     }
 
@@ -128,7 +129,8 @@ public sealed class OrganImportCompositeTests : IDisposable
     /// <summary>Stands for Ripieno.Conversion: an organ on the given samples, with the names of its packages.</summary>
     private sealed class FakeHauptwerk(string[] samples) : IHauptwerkConverter
     {
-        public IReadOnlyList<string> SampleFiles(string xmlPath) => samples;
+        // as Ripieno.Conversion gives them: paths of this system below the sample-set root
+        public IReadOnlyList<string> SampleFiles(string xmlPath) => [.. samples.Select(Ripieno.Core.Io.OrganPath.Local)];
 
         public IReadOnlyDictionary<int, string> PackageNames(string xmlPath) =>
             new Dictionary<int, string> { [1234] = "Caen", [5678] = "Doesburg" };
@@ -173,7 +175,7 @@ public sealed class OrganImportCompositeTests : IDisposable
         var importer = new OrganImporter(Path.Combine(_dir, "cache"), new FakeHauptwerk([caen1, doesburg, caen2])) { Destination = Library };
         var half = await importer.ImportAsync([compXml], null, null, CancellationToken.None);
         Assert.Equal(ImportOutcome.Incomplete, half.Outcome);
-        Assert.Equal([doesburg], half.Missing);   // one file: named as it is
+        Assert.Equal([Ripieno.Core.Io.OrganPath.Local(doesburg)], half.Missing);   // one file: named as it is
 
         // Doesburg's archive completes it, and Caen is read from its package, not copied
         string doesburgZip = Path.Combine(_dir, "in2", "Doesburg.zip");
@@ -184,7 +186,7 @@ public sealed class OrganImportCompositeTests : IDisposable
         Assert.Contains(Path.GetFullPath(caen.Package!), pack.SamplesPackages.Select(Path.GetFullPath));
         Assert.Equal(3, pack.Count);
         var c = WavLoader.Decode(Wav(2), "c", fullResolution: true, mono: false);
-        Assert.True(c.Data.AsSpan().SequenceEqual(pack.Read(doesburg, true, false)!.Data));
+        Assert.True(c.Data.AsSpan().SequenceEqual(pack.Read(Ripieno.Core.Io.OrganPath.Local(doesburg), true, false)!.Data));
     }
 
     [Fact]

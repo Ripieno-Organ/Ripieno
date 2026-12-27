@@ -23,30 +23,20 @@ internal static class Console3DPage
         // the stops stand in columns on the jambs whatever the orientation chosen for the flat console
         var left = new ThemedConsole(session, stopsTheme, StopOrientation.Vertical) { ShowKeyboards = false, Part = ThemedConsole.ConsolePart.LeftJamb };
         var right = new ThemedConsole(session, stopsTheme, StopOrientation.Vertical) { ShowKeyboards = false, Part = ThemedConsole.ConsolePart.RightJamb };
-        var grid = new Grid();
+        // built from numbers, not from text: «0.22*» written on an Italian PC came out «0,22*», read as SIX columns, and the
+        // organ ended in a narrow strip with no jambs (26 Nov 2026)
+        var grid = new Grid { ColumnDefinitions = [new ColumnDefinition(), new ColumnDefinition(), new ColumnDefinition()], Children = { left, organ, right } };
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(organ, 1);
+        Grid.SetColumn(right, 2);
+        // Only the widths change: the organ taken out of the page and put back started its 3D engine again, over a second
+        // with the picture of before (25 Dec 2026)
         void Arrange()
         {
-            grid.Children.Clear();
-            grid.ColumnDefinitions.Clear();
-            if (!view.StopsBand3D)
-            {
-                grid.Children.Add(organ);
-                return;
-            }
-            // built from numbers, not from text: «0.22*» written on an Italian PC came out «0,22*», read as SIX columns, and the
-            // organ ended in a narrow strip with no jambs (26 Nov 2026)
-            grid.ColumnDefinitions =
-            [
-                new ColumnDefinition(JambShare, GridUnitType.Star),
-                new ColumnDefinition(1 - 2 * JambShare, GridUnitType.Star),
-                new ColumnDefinition(JambShare, GridUnitType.Star),
-            ];
-            Grid.SetColumn(left, 0);
-            Grid.SetColumn(organ, 1);
-            Grid.SetColumn(right, 2);
-            grid.Children.Add(left);
-            grid.Children.Add(organ);
-            grid.Children.Add(right);
+            double jamb = view.StopsBand3D ? JambShare : 0;
+            left.IsVisible = right.IsVisible = view.StopsBand3D;
+            grid.ColumnDefinitions[0].Width = grid.ColumnDefinitions[2].Width = new GridLength(jamb, GridUnitType.Star);
+            grid.ColumnDefinitions[1].Width = new GridLength(1 - 2 * jamb, GridUnitType.Star);
         }
         organ.AddToggle(L.T("Registri ai lati"),
             L.T("I registri del tema sui due fianchi dell'organo; spenti, l'organo 3D prende tutto lo schermo e i registri si tirano dai pomelli"),

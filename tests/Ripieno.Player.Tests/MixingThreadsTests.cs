@@ -114,11 +114,9 @@ public class MixingThreadsTests(ITestOutputHelper output)
         Assert.True(engine.ActiveVoices >= pipes);
 
         // The mixing threads are native: only the thread asking for the blocks can allocate
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) engine.Render(buffer);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        output.WriteLine($"audio thread {after - before} bytes over 200 blocks ({engine.MixThreadsUsed} threads)");
-        Assert.Equal(0, after - before);
+        long allocated = Allocations.EveryRound(() => { for (int i = 0; i < 200; i++) engine.Render(buffer); });
+        output.WriteLine($"audio thread {allocated} bytes over 200 blocks ({engine.MixThreadsUsed} threads)");
+        Assert.Equal(0, allocated);
     }
 
     [Fact]

@@ -130,16 +130,41 @@ public sealed class FolderSource : ImportSource
         Func<ImportEntry, Stream?>? toFile, CancellationToken cancel)
     {
         var errors = new List<string>();
+        // Files of a disk are read a few at a time, ahead of the one handed over (25 Dec 2026: with one reader the
+        // processors that code the samples waited for the disk); still handed over one by one, in order, on this thread.
+        // A synthesized pipe is made, not read: one at a time.
+        int readers = Synthesized ? 1 : Readers;
+        var ahead = new Queue<(ImportEntry Entry, Task<(byte[]? Bytes, string? Error)> Read)>();
+        void HandOver()
+        {
+            var (e, read) = ahead.Dequeue();
+            var (bytes, error) = read.GetAwaiter().GetResult();
+            if (error != null) errors.Add(error);
+            got(e, bytes);
+        }
         foreach (var e in wanted)
         {
             cancel.ThrowIfCancellationRequested();
-            byte[]? bytes = null;
-            string path = System.IO.Path.Combine(Root, e.Path);
-            try { bytes = File.Exists(path) ? File.ReadAllBytes(path) : Ripieno.Core.Synthesis.SynthesizedSamples.Make(path) ?? File.ReadAllBytes(path); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add(e.Path + ": " + ex.Message); }
-            got(e, bytes);
+            if (ahead.Count >= readers) HandOver();
+            // (a thread of its own for each read: the pool's threads are the ones coding the samples)
+            ahead.Enqueue((e, readers == 1 ? Task.FromResult(Read(e)) : Task.Factory.StartNew(() => Read(e), cancel, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
+        }
+        while (ahead.Count > 0)
+        {
+            cancel.ThrowIfCancellationRequested();
+            HandOver();
         }
         return errors;
+    }
+
+    /// <summary>How many files of a folder are read at once.</summary>
+    private const int Readers = 4;
+
+    private (byte[]? Bytes, string? Error) Read(ImportEntry e)
+    {
+        string path = System.IO.Path.Combine(Root, e.Path);
+        try { return (File.Exists(path) ? File.ReadAllBytes(path) : Ripieno.Core.Synthesis.SynthesizedSamples.Make(path) ?? File.ReadAllBytes(path), null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, e.Path + ": " + ex.Message); }
     }
 }
 

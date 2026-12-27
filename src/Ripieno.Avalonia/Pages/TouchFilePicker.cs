@@ -382,7 +382,7 @@ internal static class TouchFilePicker
     private static async Task SaveHere(State st, string? folder)
     {
         if (folder == null) return;
-        string name = string.Concat(st.Name.Trim().Split(Path.GetInvalidFileNameChars()));
+        string name = string.Concat(st.Name.Trim().Split(Ripieno.Core.Io.FileNames.Invalid));
         if (name.Length == 0) return;
         if (st.Request.Kinds.FirstOrDefault() is { } kind && kind.TrimStart('*') is var ext && !name.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
             name += ext;
@@ -424,7 +424,7 @@ internal static class TouchFilePicker
     private static async Task NewFolder(State st, string folder)
     {
         if (await TouchText.Ask(st.Owner, L.T("Nuova cartella"), L.F("Il nome della cartella nuova dentro «{0}»:", Path.GetFileName(folder.TrimEnd('\\'))), "") is not { } typed) return;
-        string name = string.Concat(typed.Trim().Split(Path.GetInvalidFileNameChars()));
+        string name = string.Concat(typed.Trim().Split(Ripieno.Core.Io.FileNames.Invalid));
         if (name.Length == 0) return;
         string made = Path.Combine(folder, name);
         try

@@ -25,11 +25,7 @@ public sealed partial class SoundEngine
     /// The one engine (21 Nov 2026, the C# mixing removed): ripieno_audio.dll renders every block, outside .NET, so no
     /// garbage collection can stop it. Without the DLL Ripieno cannot sound: the engine is not made at all.
     /// </summary>
-    private static void RequireNative()
-    {
-        if (!NativeAudio.Available)
-            throw new InvalidOperationException("Manca il motore audio (ripieno_audio.dll accanto al programma, della versione giusta): Ripieno non può suonare. Reinstalla il programma.");
-    }
+    public static void RequireNative() => NativeAudio.EnsureReady();
 
     /// <summary>The native engine; null once disposed (silence).</summary>
     // The consoles whose pipes come straight into the engine's keys (console.rs): let go before the engine is freed

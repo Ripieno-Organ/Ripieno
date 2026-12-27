@@ -12,7 +12,7 @@ public sealed partial class MainWindow
 
     private async Task ShowSettingsAsync()
     {
-        var session = await SessionAsync();
+        if (await SessionOrTellAsync() is not { } session) return;
         // Back to the home page, which reads the organ folders again (they may have changed)
         _settingsPage = new SettingsPage(session, () => ShowHome(), Refresh, makeAllCaches: () => _ = MakeAllCachesAsync());
         var page = _settingsPage.View;
@@ -36,7 +36,7 @@ public sealed partial class MainWindow
                 bool now = await TouchChoice.Confirm(this, GeneralSettings.GuideAskTitle, GeneralSettings.GuideAskText, GeneralSettings.GuideAskNow, GeneralSettings.GuideAskLater);
                 AudioLoadLog.AppendNote("primo avvio", now ? "configurazione scelta" : "configurazione rimandata");
                 if (!now) { await OfferDemosAsync(); return; }
-                var session = await SessionAsync();
+                if (await SessionOrTellAsync() is not { } session) return;
                 void Done()
                 {
                     AudioLoadLog.AppendNote("primo avvio", "configurazione finita o saltata");

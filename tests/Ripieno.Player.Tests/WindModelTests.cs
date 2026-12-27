@@ -218,11 +218,7 @@ public class WindModelTests
         var buffer = new float[Block * 2];
         for (int i = 0; i < 50; i++) engine.Render(buffer);   // warm up
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) engine.Render(buffer);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-
-        Assert.Equal(before, after);
+        Assert.Equal(0, Allocations.EveryRound(() => { for (int i = 0; i < 200; i++) engine.Render(buffer); }));
     }
 
     [Fact]

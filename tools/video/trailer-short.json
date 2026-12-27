@@ -1,0 +1,189 @@
+{
+ "name": "18 - Trailer",
+ "title": {
+  "en": "Ripieno - build your own organ, play it, dress its console"
+ },
+ "piece": "Bach, Passacaglia and fugue in C minor BWV 582",
+ "arrange": {
+  "source": "Canti/Bach, Passacaglia e fuga in do minore BWV 582.cantoRipieno",
+  "tracks": {
+   "1": {
+    "name": "right"
+   },
+   "3": {
+    "name": "left"
+   },
+   "5": {
+    "name": "pedal"
+   }
+  },
+  "second": -1,
+  "ticks": [
+   317952,
+   336769
+  ],
+  "bars": 17
+ },
+ "steps": [
+  {
+   "do": "rest",
+   "lasts": 2.5,
+   "says": "Start from the organs you have"
+  },
+  {
+   "do": "click",
+   "what": "Crea composizione…",
+   "after": 0.2,
+   "lasts": 1.5,
+   "says": "Create a composition"
+  },
+  {
+   "do": "tap",
+   "what": "380 153",
+   "after": 0.1
+  },
+  {
+   "do": "type",
+   "what": "My organ"
+  },
+  {
+   "do": "click",
+   "what": "3",
+   "after": 0.1
+  },
+  {
+   "do": "click",
+   "what": "Bureå Church",
+   "after": 0.1,
+   "says": "Take some stops from one organ…"
+  },
+  {
+   "do": "click",
+   "what": "🦶 Pedal>Principal 16'",
+   "after": 0.1
+  },
+  {
+   "do": "click",
+   "what": "Great (",
+   "after": 0
+  },
+  {
+   "do": "click",
+   "what": "🎹 Huvudverk>Principal 8'",
+   "after": 0
+  },
+  {
+   "do": "click",
+   "what": "Avanti ›",
+   "after": 0.1,
+   "says": "Pitch and levels are aligned for you"
+  },
+  {
+   "do": "click",
+   "what": "Avanti › Aspetto",
+   "after": 2,
+   "lasts": 1.5,
+   "says": "Choose a simple look to begin with"
+  },
+  {
+   "do": "click",
+   "what": "Piemonte (cartigli e pomelli)",
+   "after": 0.3,
+   "lasts": 2.5
+  },
+  {
+   "do": "click",
+   "what": "Crea composizione",
+   "after": 0.2,
+   "lasts": 1,
+   "says": "And your organ is in the library"
+  },
+  {
+   "do": "click",
+   "what": "My organ",
+   "after": 0.8,
+   "lasts": 1
+  },
+  {
+   "do": "click",
+   "what": "Carica organo",
+   "after": 0
+  },
+  {
+   "do": "click",
+   "what": "Carica con queste impostazioni",
+   "after": 0.8
+  },
+  {
+   "do": "stop",
+   "what": "1:Principal 8",
+   "after": 0.8,
+   "says": "x"
+  },
+  {
+   "do": "play",
+   "after": 0.3,
+   "lasts": 1
+  },
+  {
+   "do": "click",
+   "what": "Impostazioni organo",
+   "after": 0,
+   "lasts": 0.7
+  },
+  {
+   "do": "click",
+   "what": "Aspetto",
+   "after": 0,
+   "lasts": 0.8
+  },
+  {
+   "do": "click",
+   "what": "Organo 3D",
+   "after": 0.1,
+   "lasts": 2
+  },
+  {
+   "do": "click",
+   "what": "Salva",
+   "after": 0,
+   "lasts": 4
+  },
+  {
+   "do": "click",
+   "what": "Organo intero",
+   "after": 0,
+   "lasts": 2
+  },
+  {
+   "do": "click",
+   "what": "Registri ai lati",
+   "after": 0,
+   "lasts": 3
+  },
+  {
+   "do": "click",
+   "what": "Registri ai lati",
+   "after": 0,
+   "lasts": 3
+  },
+  {
+   "do": "end",
+   "lasts": 2
+  }
+ ],
+ "opening": [
+  "Ripieno",
+  "the free and open-source virtual pipe organ"
+ ],
+ "card": [
+  "Ripieno",
+  "Free and open source, for Windows · ripieno-organ.github.io/Ripieno",
+  "",
+  "Music: J. S. Bach, Passacaglia and fugue in C minor BWV 582 (MIDI: The Mutopia Project, public domain)",
+  "At the beginning: J. S. Bach, Wachet auf BWV 645 (MIDI: Bart Golsteijn, The Mutopia Project, CC BY-SA 2.5)",
+  "Played by Ripieno on compositions of the Swedish organs of Bureå, Kalvträsk and Piteå",
+  "Samples: Lars Palo, Graham Goode and Panos Ghekas, CC BY-SA 2.5 Sweden",
+  "This video: CC BY-SA 2.5 Sweden"
+ ]
+}

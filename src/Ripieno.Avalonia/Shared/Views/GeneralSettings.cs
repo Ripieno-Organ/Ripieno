@@ -65,7 +65,7 @@ public static class GeneralSettings
     public static IReadOnlyList<Choice> Polyphonies => [C("1024 (computer lenti)", 1024), C("2048 (base)", 2048), C("4096 (consigliata)", 4096), C("8192 (massima, organi grandi)", 8192)];
 
     public static IReadOnlyList<Choice> MixThreads =>
-        [C("Automatico: tutti i core (consigliato)", 0), C("1 core (come le versioni precedenti)", 1), C("2 core", 2), C("4 core", 4), C("8 core", 8)];
+        [C("Automatico: quanti ne servono (consigliato)", 0), C("1 core (come le versioni precedenti)", 1), C("2 core", 2), C("4 core", 4), C("8 core", 8)];
 
     public static IReadOnlyList<Choice> Qualities =>
     [
@@ -649,9 +649,4 @@ public static class GeneralSettings
         s.Save();
         return true;
     }
-
-    /// <summary>The question after a change of language, in the language chosen: title, text, restart now, later.</summary>
-    public static (string Title, string Text, string Now, string Later) LanguageQuestion(string language) => language == L.English
-        ? ("Language: English", "Ripieno will speak English from the next start.", "Restart now", "Later")
-        : ("Lingua: italiano", "Ripieno parlerà italiano dal prossimo avvio.", "Riavvia adesso", "Più tardi");
 }

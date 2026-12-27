@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Ripieno.Player.Engine.Midi;
 using Ripieno.Player.Engine.Score;
 
@@ -37,8 +38,7 @@ internal sealed partial class NotationLayout
     // Engraving sizes in staff spaces (Bravura's engraving defaults where it has them)
     private const double StaffLine = 0.13, StemWidth = 0.12, LedgerWidth = 0.16, BarLineWidth = 0.16, ThickBarLine = 0.5;
     private const double StemLength = 3.5, BeamThickness = 0.5, BeamSpacing = 0.75, LedgerOverhang = 0.4;
-    // Tight (4 Nov 2026, the user: "avvicina i righi per vedere tutto"): every staff must fit the stand, even a hymn of five staves
-    private const double TopMargin = 3.2, BottomMargin = 4.0, GrandStaffGap = 4.2, PartGap = 4.8, StaffHeight = 4, StaffAir = 1.0, MaxStaffGap = 11;
+    private const double GrandStaffGap = 4.2, PartGap = 4.8, StaffHeight = 4, StaffAir = 1.0, MaxStaffGap = 11;
     private const double MinSpace = 3, MaxSpace = 16;
     // The words start below where the down stems of the notes under the staff usually end
     private const double LyricLine = 1.8, LyricGap = 4.2, LyricSize = 1.45;
@@ -76,7 +76,8 @@ internal sealed partial class NotationLayout
 
     /// <param name="rowWidth">Width of a page of a sheet that stands still: its rows are filled to the right edge (<see cref="Justify"/>); 0 = one long line.</param>
     /// <param name="topRoom">Room kept free above the music for what the view draws over it (the clock of the stand), in the units of <paramref name="height"/>.</param>
-    public NotationLayout(ScoreModel score, MidiSong song, MusicFont font, double width, double height, double pixelsPerDip, Brush ink, Brush paper, double topRoom = 0, double rowWidth = 0)
+    /// <param name="margins">Room above and below the staves: <see cref="Engrave"/> finds what the score needs.</param>
+    private NotationLayout(ScoreModel score, MidiSong song, MusicFont font, double width, double height, double pixelsPerDip, Brush ink, Brush paper, double topRoom, double rowWidth, SheetMargins margins)
     {
         _score = score;
         _song = song;
@@ -89,14 +90,14 @@ internal sealed partial class NotationLayout
         foreach (var l in score.Lyrics) _lyricLines[l.Part] = Math.Max(_lyricLines[l.Part], l.Verse + 1);
         _lyricGap = new double[score.Parts.Count];
         for (int p = 0; p < score.Parts.Count; p++) _lyricGap[p] = LyricGapFor(p);
-        double spaces = TopMargin + BottomMargin;
+        double spaces = margins.Top + margins.Bottom;
         for (int p = 0; p < score.Parts.Count; p++)
             spaces += score.Parts[p].Staves.Count * StaffHeight + Enumerable.Range(1, Math.Max(0, score.Parts[p].Staves.Count - 1)).Sum(s => StaffGap(score.Parts[p].Staves[s - 1], score.Parts[p].Staves[s])) + GapBefore(p) + LyricSpace(p);
         SpacesTall = spaces;
         double room = Math.Max(0, height - topRoom);
         _sp = Math.Clamp(room / spaces, MinSpace, MaxSpace);
         _em = 4 * _sp;
-        double y = height - room + Math.Max(0, (room - spaces * _sp) / 2) + TopMargin * _sp;
+        double y = height - room + Math.Max(0, (room - spaces * _sp) / 2) + margins.Top * _sp;
         for (int p = 0; p < score.Parts.Count; p++)
         {
             y += GapBefore(p) * _sp;
@@ -108,6 +109,7 @@ internal sealed partial class NotationLayout
                 if (s == 0) y += LyricSpace(p) * _sp;
             }
         }
+        _musicBottom = y;
         FindChant();
 
         // Width of a quarter from the short notes: the tenth shortest note gets room for its head and a gap
@@ -147,7 +149,36 @@ internal sealed partial class NotationLayout
         (_mapSeconds, _mapX) = TimeMap();
     }
 
-    /// <summary>Room for the words under part <paramref name="p"/>'s first staff, in staff spaces.</summary>
+    // What a score needs above and below, once known: another size of the window or of its rows starts from there
+    private static readonly ConditionalWeakTable<ScoreModel, StrongBox<SheetMargins>> s_margins = new();
+
+    private readonly double _musicBottom;                                   // below the last staff and its words
+    private double _inkTop = double.MaxValue, _inkBottom = double.MinValue; // the outermost ink of the bars, as they are drawn
+
+    /// <summary>
+    /// The score engraved for a view (the parameters are the constructor's): with the usual margins, and once more with
+    /// wider ones when something was drawn past the top or the bottom, where the view cuts it.
+    /// </summary>
+    public static NotationLayout Engrave(ScoreModel score, MidiSong song, MusicFont font, double width, double height, double pixelsPerDip, Brush ink, Brush paper, double topRoom = 0, double rowWidth = 0)
+    {
+        var known = s_margins.GetValue(score, _ => new StrongBox<SheetMargins>(SheetMargins.Usual));
+        for (int again = 0; ; again++)
+        {
+            var layout = new NotationLayout(score, song, font, width, height, pixelsPerDip, ink, paper, topRoom, rowWidth, known.Value);
+            if (layout._rows.Count == 0 || again == 2) return layout;
+            var needed = known.Value.For(layout._inkTop, layout._inkBottom, layout._rows[0].Top, layout._musicBottom, height, layout._sp);
+            if (needed == known.Value) return layout;
+            known.Value = needed;
+        }
+    }
+
+    /// <summary>Ink drawn between two heights: kept to know whether the margins are enough.</summary>
+    private void Inked(double y0, double y1)
+    {
+        _inkTop = Math.Min(_inkTop, Math.Min(y0, y1));
+        _inkBottom = Math.Max(_inkBottom, Math.Max(y0, y1));
+    }
+
     /// <summary>Part <paramref name="later"/> is a further staff of the same written part as <paramref name="part"/> («Organo (rigo 2)» of «Organo»).</summary>
     private bool IsLaterStaff(int later, int part)
     {
@@ -542,7 +573,7 @@ internal sealed partial class NotationLayout
                 if (_score.Parts[p].Name == GabcScore.ChantPartName) continue;   // the square notes say it
                 // The second staff of a part read as its own track («Accordi (rigo 2)») is not named again
                 if (p > 0 && IsLaterStaff(p, p - 1)) continue;
-                var name = Paint.Text(_score.Parts[p].Name, RipienoFonts.Ui, Math.Max(9, 1.15 * _sp), _ink, _dip, weight: 600);
+                var name = Paint.Text(Ripieno.ScoreWriter.Model.Score.ShownName(_score.Parts[p].Name), RipienoFonts.Ui, Math.Max(9, 1.15 * _sp), _ink, _dip, weight: 600);
                 name.MaxTextWidth = Math.Max(10, HeaderWidth - 2.6 * _sp);
                 name.MaxLineCount = 1;
                 name.Trimming = TextTrimming.CharacterEllipsis;

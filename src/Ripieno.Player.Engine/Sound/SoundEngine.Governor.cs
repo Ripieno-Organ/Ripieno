@@ -82,6 +82,9 @@ public sealed partial class SoundEngine
     /// <summary>Tests: the load the governor is told for every block, instead of the measured one.</summary>
     internal double? TestLoad { get; set; }
 
+    /// <summary>Played with no card waiting (a film): a late block costs nothing, so the governor never lowers the quality.</summary>
+    public void NothingWaits() => TestLoad = 0.1;
+
     /// <summary>After a block: when it was late it is recorded with its context.</summary>
     private void AfterBlock(double load, int frames, int gcBefore)
     {

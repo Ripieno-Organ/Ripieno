@@ -76,7 +76,7 @@ internal static class LiturgyShots
 
     private static Button[] RehearsalButtons() => [Look.Button(L.T("Liturgia")), Look.Button(L.T("‹ Torna alla console"), primary: true)];
 
-    private static Button[] Buttons() => [Look.Button(L.T("Prove")), Look.Button(L.T("‹ Torna alla console"), primary: true)];
+    internal static Button[] Buttons() => [Look.Button(L.T("Prove")), Look.Button(L.T("‹ Torna alla console"), primary: true)];
 
     /// <summary>A real canto of the test data (stanzas, words), copied to the temporary folder; null when the sources are not beside the program.</summary>
     private static string? Canto()

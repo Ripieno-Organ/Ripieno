@@ -20,11 +20,19 @@ public static class ReleaseExtension
     /// <see cref="ReleaseSection.ExtensionDecay"/> for a release: 0 when it ends on its own, has a
     /// compressed tail (those are the long ones) or is too short to judge.
     /// </summary>
-    public static float Measure(ReleaseSection release)
+    public static float Measure(ReleaseSection release) => Measure(release.Sample, release.Start);
+
+    /// <summary>Where the release of a sample starts when a pipe plays it as one: its cue point (GrandOrgue), its first frame without one.</summary>
+    public static int StartOf(Samples.SampleData sample) => Math.Max(0, sample.CuePoint);
+
+    /// <summary>
+    /// The same for a sample and the frame its release starts at: an import measures it so, while it has the sample
+    /// decoded, and the first load does not decode every sample again for it (25 Dec 2026).
+    /// </summary>
+    public static float Measure(Samples.SampleData sample, int start)
     {
-        var sample = release.Sample;
         if (sample.Tail != null) return 0f;
-        var envelope = SampleSetAnalyzer.Envelope(sample, Math.Max(0, release.Start));
+        var envelope = SampleSetAnalyzer.Envelope(sample, Math.Max(0, start));
         if (envelope.Count < 5 || envelope[^1] <= SampleSetAnalyzer.AudibleEndDb) return 0f;
         double seconds = Math.Clamp(SampleSetAnalyzer.DecaySeconds(envelope) ?? DefaultDecaySeconds, MinDecaySeconds, MaxDecaySeconds);
         return (float)(60.0 / seconds * Math.Log(10) / 20 / sample.SampleRate);

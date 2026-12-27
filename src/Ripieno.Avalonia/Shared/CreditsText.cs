@@ -37,7 +37,7 @@ internal static class CreditsText
     public static string NoticeContinue => L.Pick("Ho capito, continua", "I understand, continue");
 
     /// <summary>Under the name of the program: what it is and its version.</summary>
-    public static string ProgramLine => L.Pick(AppInfo.Subtitle, AppInfo.SubtitleEnglish)
+    public static string ProgramLine => AppInfo.Subtitle
         + (AppInfo.VersionHidden ? "" : " · " + L.Pick("versione ", "version ") + AppInfo.Version);
 
     public static string Licence => L.Pick(

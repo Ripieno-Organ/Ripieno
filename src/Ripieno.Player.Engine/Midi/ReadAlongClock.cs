@@ -159,10 +159,13 @@ public sealed class ReadAlongClock
         bool lead = false;
         if (State != ReadAlongState.Following)
         {
-            // Starting or resuming: the note that leads anywhere within the limit...
+            // Resuming on a note of the chord the score stands at, whatever voice it is: the organist carries on from there
+            // (24 Dec 2026: the bass pressed a hair before the melody was looked for as a melody note up to 40 s further on)
+            if (State == ReadAlongState.Stopped && from < _onsetTimes.Length && Array.IndexOf(_onsetPitches[from], pitch) >= 0)
+                (found, lead) = (from, Leads(from, pitch));
+            // Starting, or carrying on from somewhere else: the note that leads anywhere within the limit...
             for (int j = from; j < _onsetTimes.Length && _onsetTimes[j] <= limit && found < 0; j++)
-                if (Leads(j, pitch)) found = j;
-            lead = found >= 0;
+                if (Leads(j, pitch)) (found, lead) = (j, true);
             // ...or any note of the chord the score stands at: a piece is attacked with the pedal or an inner voice too, and
             // after a stop under a held chord only the voice that moves can carry on (19 Dec 2026)
             if (found < 0 && from < _onsetTimes.Length)
@@ -254,6 +257,7 @@ public sealed class ReadAlongClock
             // Starting, or carrying on after a stop: the score goes to the chord played (further on when a stanza was skipped)
             State = ReadAlongState.Following;
             Position = _target = score;
+            lead = true;   // the tempo is measured from here, not from the last note before the pause
         }
         if (lead) (_leadScore, _leadReal) = (score, _now);
         _anchorScore = score;

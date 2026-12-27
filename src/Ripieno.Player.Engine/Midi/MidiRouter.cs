@@ -14,6 +14,27 @@ public struct MidiRoute
     public int Channel;
 }
 
+/// <summary>
+/// The helps of «Una tastiera sola» as the native router takes them (midi.rs Helps); <see cref="OneKeyboard.On"/> makes them.
+/// A manual is its place among the organ's; below 0 = none. <c>default</c> is not «no help»: use <see cref="None"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct MidiHelps
+{
+    /// <summary>The manual the hands play; below 0 = no help at all.</summary>
+    public int From;
+    /// <summary>The first key of the right hand, as the keyboard sends it (before the transposer).</summary>
+    public int Point;
+    /// <summary>The manual of the feet, which gets the bass of the left hand.</summary>
+    public int BassTo;
+    /// <summary>The manual that also gets the highest key of the right hand.</summary>
+    public int MelodyTo;
+    /// <summary>The manual the right hand plays in place of <see cref="From"/>.</summary>
+    public int Upper;
+
+    public static readonly MidiHelps None = new() { From = -1, Point = OneKeyboard.DefaultPoint, BassTo = -1, MelodyTo = -1, Upper = -1 };
+}
+
 /// <summary>A message that came in (midi.rs MidiEvent).</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct RoutedMidi
@@ -80,6 +101,9 @@ public sealed unsafe class MidiRouter : IDisposable
             NativeAudio.ripieno_midi_router_route(_router, organ?.Console.Handle ?? 0, m, manuals.Length, transpose);
         GC.KeepAlive(organ);
     }
+
+    /// <summary>The helps of «Una tastiera sola» (<see cref="MidiHelps.None"/> = none); what the old ones held is let go.</summary>
+    public void Help(MidiHelps helps) => NativeAudio.ripieno_midi_router_help(_router, &helps);
 
     /// <summary>A message from a device opened by this side, on its thread.</summary>
     public void Feed(int slot, int raw) => NativeAudio.ripieno_midi_router_do(_router, FeedIt, slot, raw);

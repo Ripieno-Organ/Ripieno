@@ -104,7 +104,7 @@ internal sealed partial class CantoEditorPage
     // ------------------------------------------------------------------ «Suono:»
 
     private readonly List<Button> _sounds = [];
-    private Button _pedal = null!, _attack = null!, _writeIntro = null!, _hands = null!, _response = null!;
+    private Button _pedal = null!, _attack = null!, _writeIntro = null!, _hands = null!, _response = null!, _refrainStops = null!, _lastStops = null!;
     private readonly TextBlock _refrainBreath = Value(L.T("Tocca per togliere la pausa"));
     private readonly TextBlock _stanzaBreath = Value(L.T("Il respiro del coro prima di ogni strofa (anche dopo il ritornello): l'ultima nota si tiene, poi il silenzio scelto qui. Tocca per tornare al respiro normale (½ tempo)"));
     private readonly TextBlock _transpose = Value(L.T("La tonalità in cui l'organo suona questo canto: la partitura resta scritta com'è. Si salva nel canto e vale solo per lui. Tocca per tornare alla tonalità scritta"), 140);
@@ -122,6 +122,15 @@ internal sealed partial class CantoEditorPage
             _sounds.Add(b);
             bar.Children.Add(b);
         }
+        // The stops a part has of its own, right after the canto's sound (26 Dec 2026)
+        _refrainStops = Plain(_ed.PartLabel(CantoPart.Ritornello), 40, () => _ = _ed.ChoosePart(CantoPart.Ritornello),
+            L.T("Altri registri per il ritornello: Ripieno li accende da solo quando suona il canto, e alla strofa rimette quelli di prima"));
+        _refrainStops.Margin = new Thickness(10, 0, 0, 0);
+        bar.Children.Add(_refrainStops);
+        _lastStops = Plain(_ed.PartLabel(CantoPart.UltimaStrofa), 40, () => _ = _ed.ChoosePart(CantoPart.UltimaStrofa),
+            L.T("Altri registri per l'ultima strofa (e il ritornello che la segue): Ripieno li accende da solo quando suona il canto"));
+        _lastStops.Margin = new Thickness(6, 0, 12, 0);
+        bar.Children.Add(_lastStops);
         string silence = L.T("Il silenzio fra le due parti, in tempi: segue la velocità");
         bar.Children.Add(Stepper(L.T("Strofa → ritornello"), _refrainBreath, silence, () => _ed.StepRefrainBreath(-0.5), () => _ed.StepRefrainBreath(0.5), () => _ed.SetRefrainBreath(0),
             L.T("Mezzo tempo in meno"), L.T("Mezzo tempo in più")));
@@ -162,6 +171,10 @@ internal sealed partial class CantoEditorPage
         _attack.IsVisible = _ed.ShowsAttack;
         _response.Content = _ed.ResponseLabel;
         _response.IsVisible = _ed.ShowsResponse;
+        _refrainStops.Content = _ed.PartLabel(CantoPart.Ritornello);
+        _refrainStops.IsVisible = _ed.ShowsPart(CantoPart.Ritornello);
+        _lastStops.Content = _ed.PartLabel(CantoPart.UltimaStrofa);
+        _lastStops.IsVisible = _ed.ShowsPart(CantoPart.UltimaStrofa);
         _writeIntro.IsVisible = _ed.ShowsWriteIntro;
     }
 }

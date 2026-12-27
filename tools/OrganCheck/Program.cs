@@ -80,6 +80,7 @@ try
     if (o.Command is "microfoni") { if (o.Recipe) MicCheck.RunRecipe(rig, report, folder); else if (o.FarMicrophone) MicCheck.RunFar(rig, report); else MicCheck.Run(rig, report); }
     if (o.Command is "cassa") SwellCheck.Run(rig, o, report, folder);
     if (o.Command is "surround") SurroundCheck.Run(rig, o, report);
+    if (o.Command is "pronte") ReadyMadeCheck.Run(rig, report, folder);
     if (rig.Loaded.Demand is { } demand)
     {
         // Samples read on demand: a frame played as silence because the whole sample came late is a gap in the sound

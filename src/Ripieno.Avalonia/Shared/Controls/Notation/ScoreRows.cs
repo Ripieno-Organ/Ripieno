@@ -37,7 +37,18 @@ public sealed class ScoreRows
         }
         if (rows.Count == 0) rows.Add(new Row(0, room, 0));
         Rows = rows;
+        _leftBehind = new double[Pages];
+        for (int page = 0, next = 0; page < _leftBehind.Length; page++)
+        {
+            Row first = rows[page * PerPage];
+            while (next < barX.Count && barX[next] <= first.From) next++;
+            double width = first.To - first.From, bar1 = (next < barX.Count ? barX[next] : first.To) - first.From;
+            _leftBehind[page] = first.From + Math.Clamp(bar1, width / 4, width / 2);
+        }
     }
+
+    /// <summary>For each page, the place from which the page before it is left for good (<see cref="BookAt"/>).</summary>
+    private readonly double[] _leftBehind;
 
     /// <summary>The last row of a piece is filled to the edge only when its music already takes this much of it.</summary>
     private const double LastRowFill = 0.7;
@@ -104,5 +115,36 @@ public sealed class ScoreRows
         int row = RowAt(x), first = row / PerPage * PerPage, half = PerPage / 2;
         bool lower = row - first >= half && first + PerPage < Rows.Count;
         return (first, lower ? Math.Min(half, Rows.Count - first - PerPage) : 0);
+    }
+
+    /// <summary>
+    /// The two pages of a book (numbered from 0): the one being played and the one beside it, -1 when there is none. A page
+    /// always stands on its own side, the even numbers on the left (the first page is 0) and the odd ones on the right.
+    /// </summary>
+    public readonly record struct Spread(int Played, int Other)
+    {
+        /// <summary>Nothing shown yet, or the music was moved by hand: the next page is shown at once.</summary>
+        public static readonly Spread None = new(-1, -1);
+
+        public int Left => Played % 2 == 0 ? Played : Other;
+        public int Right => Played % 2 == 0 ? Other : Played;
+
+        /// <summary>The page beside is the one to play next (else it was played already, or there is none).</summary>
+        public bool OtherIsNext => Other > Played;
+    }
+
+    /// <summary>
+    /// The pages of a book while the music is at <paramref name="x"/>, after <paramref name="shown"/> (24 Dec 2026, user: as
+    /// the right page is being finished the left one already shows the next, no leaf seen turning). The page played never
+    /// changes; the one beside it holds the next page. Only when the organist has just crossed over does the page finished
+    /// stay, for the first bar of the new page (a quarter to a half of its first row): its last notes may still be looked
+    /// at, and a step back over the edge changes nothing. The last page has nothing after it: the one before stays.
+    /// </summary>
+    public Spread BookAt(double x, Spread shown)
+    {
+        int page = RowAt(x) / PerPage;
+        if (page + 1 >= Pages) return new Spread(page, page - 1);
+        bool justCrossed = shown.Played == page - 1 || shown.Played == page && shown.Other == page - 1;
+        return new Spread(page, page > 0 && justCrossed && x < _leftBehind[page] ? page - 1 : page + 1);
     }
 }

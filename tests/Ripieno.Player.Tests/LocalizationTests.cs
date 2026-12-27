@@ -38,6 +38,59 @@ public class LocalizationTests
     }
 
     [Fact]
+    public void EveryShippedLanguageKeepsThePlaceholdersAndSaysWhatItIs()
+    {
+        // A text missing from a language is no error: it shows in English (L.TextsOf), so a new text needs only its English.
+        // Read from the sources, not from the folder beside the tests: the names below are the shipped ones
+        var shipped = Languages.Codes(NoFolder).Select(c => Languages.Load(c, NoFolder)!).ToList();
+        Assert.Equal(["en", "hu", "it"], shipped.Select(l => l.Code).Intersect(["it", "en", "hu"]).Order());
+        foreach (var language in shipped)
+        {
+            Assert.NotEqual(language.Code, language.Name);
+            Assert.All(new[] { language.Flag, language.Subtitle, language.Choose, language.SwitchTitle, language.SwitchText, language.Restart, language.Later }, t => Assert.NotEqual("", t));
+            Assert.StartsWith(language.Code, language.Culture.Name);
+            Assert.DoesNotContain(language.Texts.Keys, k => k.StartsWith('@'));   // a mistyped «@» key
+            var wrong = language.Texts.Where(p => !Placeholders(p.Key).SetEquals(Placeholders(p.Value))).Select(p => p.Key + "  ->  " + p.Value).ToList();
+            Assert.True(wrong.Count == 0, $"Segnaposto diversi tra italiano e {language.Name}:\n" + string.Join("\n", wrong.Take(15)));
+        }
+        var hungarian = L.TextsOf(shipped.Single(l => l.Code == "hu"));
+        Assert.Equal("Beállítások", hungarian["Impostazioni"]);
+        Assert.Equal("Bezárás", hungarian["Close"]);   // the texts of L.Pick go by their English
+        Assert.All(L.EnglishDictionary().Keys, k => Assert.True(hungarian.ContainsKey(k), k));   // English fills the gaps
+        Assert.Empty(L.TextsOf(shipped.Single(l => l.Code == L.Italian)));
+    }
+
+    [Fact]
+    public void AFileInTheFolderIsALanguageAndABrokenOneIsSaid()
+    {
+        string folder = Directory.CreateTempSubdirectory("ripieno-lingue").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "fr.json"), """{ "@name": "Français", "@culture": "fr-FR", "@middleC": "3", "Impostazioni": "Réglages", "Chiudi": "" }""");
+            File.WriteAllText(Path.Combine(folder, "hu.json"), "{ \"Impostazioni\": ");
+            File.WriteAllText(Path.Combine(folder, "note mie.json"), "{}");
+            var codes = Languages.Codes(folder);
+            Assert.Contains("fr", codes);
+            Assert.Single(codes, "hu");
+            Assert.DoesNotContain("note mie", codes);
+
+            var french = Languages.Load("fr", folder)!;
+            Assert.Equal(("Français", "fr-FR", 3), (french.Name, french.Culture.Name, french.MiddleC));
+            Assert.Equal("Restart now", french.Restart);          // left out: from English
+            Assert.Equal("Réglages", L.TextsOf(french)["Impostazioni"]);
+            Assert.Equal(L.EnglishDictionary()["Chiudi"], L.TextsOf(french)["Chiudi"]);   // empty = not translated yet
+
+            Assert.Equal("Magyar", Languages.Load("hu", folder)!.Name);   // broken: the one inside the program
+            Assert.Contains(Languages.Faults, f => f.StartsWith("hu.json: "));
+            Assert.Null(Languages.Load("../en", folder));
+            Assert.Null(Languages.Load("xx", folder));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    private static string NoFolder => Path.Combine(Path.GetTempPath(), "ripieno-nessuna-cartella");
+
+    [Fact]
     public void NoInterpolatedStringInsideATranslation()
     {
         // L.T($"...{x}...") can never match a key: the values must go through L.F("... {0} ...", x)
@@ -89,7 +142,7 @@ public class LocalizationTests
 /// <summary>Finds the Italian texts the program shows: L.T / L.F literals in the code, plain captions in the XAML.</summary>
 internal static class LocalizationKeys
 {
-    private static readonly string[] Projects = ["src/Ripieno.Player", "src/Ripieno.Avalonia/Shared", "src/Ripieno.Player.Engine", "src/Ripieno.Core", "src/Ripieno.Conversion"];
+    private static readonly string[] Projects = ["src/Ripieno.Avalonia", "src/Ripieno.ScoreWriter", "src/Ripieno.Player.Engine", "src/Ripieno.Core", "src/Ripieno.Conversion"];
 
     public static IEnumerable<string> All(string root) =>
         SourceFiles(root, "*.cs").SelectMany(f => FromCode(File.ReadAllText(f)))

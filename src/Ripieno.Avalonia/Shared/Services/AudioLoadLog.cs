@@ -189,7 +189,7 @@ public sealed partial class AudioLoadLog
         if (engine.QualityLevel > 0) text += Invariant($" · qualità ridotta {engine.QualityLevel}/{LoadGovernor.MaxLevel}");
         // The driver's count is the truth when it gives one; a late block usually is the same dropout
         long late = Math.Max(Math.Max(engine.LateBlocks, engine.NativeLateBlocks), output.CardUnderruns);
-        if (late > 0) text += Invariant($" · {late} ritardi");
+        if (late > 0 && AudioOutput.Filmed == null) text += Invariant($" · {late} ritardi");
         return text;
     }
 

@@ -88,27 +88,29 @@ public static class SampleSetAnalyzer
     /// <summary>A measure kept from an earlier load, with the clicking loops of the samples loaded now.</summary>
     public static SampleSetAnalysis Refreshed(SampleSetAnalysis kept, OrganSound organ) => kept with { ClickyLoops = ClickyLoopsOf(organ) };
 
-    public static SampleSetAnalysis Analyze(OrganSound organ)
+    /// <param name="cores">How many pipes are measured at once (25 Dec 2026: one at a time, an organ read on demand waited
+    /// here for 128 samples decoded one after the other); null = every core.</param>
+    public static SampleSetAnalysis Analyze(OrganSound organ, int? cores = null)
     {
         var picked = Picked(organ);
 
-        var correlations = new List<double>();
-        var decays = new List<double>();
-        int releases = 0, truncated = 0;
-        foreach (var pipe in picked)
+        var measured = new (double Correlation, bool Release, double? Decay, bool Truncated)[picked.Count];
+        Parallel.For(0, picked.Count, new ParallelOptions { MaxDegreeOfParallelism = cores ?? Environment.ProcessorCount }, i =>
         {
+            var pipe = picked[i];
             // Samples read on demand are decoded for the measure and let go after (SampleData.Hold)
-            using (pipe.Attacks[0].Sample.Hold()) correlations.Add(Correlation(pipe.Attacks[0].Sample));
-            if (pipe.Releases.Length == 0) continue;
+            using (pipe.Attacks[0].Sample.Hold()) measured[i].Correlation = Correlation(pipe.Attacks[0].Sample);
+            if (pipe.Releases.Length == 0) return;
             var release = pipe.Releases[0];
             using var hold = release.Sample.Hold();
             var envelope = Envelope(release.Sample, Math.Max(0, release.Start));
-            if (envelope.Count < 5) continue;
-            releases++;
-            if (DecaySeconds(envelope) is double seconds) decays.Add(seconds);
+            if (envelope.Count < 5) return;
             // A compressed tail goes on beyond the raw frames: its end is not the release's end
-            if (release.Sample.Tail == null && envelope[^1] > AudibleEndDb) truncated++;
-        }
+            measured[i] = (measured[i].Correlation, true, DecaySeconds(envelope), release.Sample.Tail == null && envelope[^1] > AudibleEndDb);
+        });
+        var correlations = measured.Select(m => m.Correlation).ToList();
+        var decays = measured.Where(m => m.Decay != null).Select(m => m.Decay!.Value).ToList();
+        int releases = measured.Count(m => m.Release), truncated = measured.Count(m => m.Truncated);
         return new SampleSetAnalysis(correlations.Count, correlations.Count == 0 ? 0 : Median(correlations),
             decays.Count, decays.Count == 0 ? 0 : Median(decays), releases == 0 ? 0 : truncated / (double)releases,
             ClickyLoopsOf(organ));
@@ -143,14 +145,29 @@ public static class SampleSetAnalyzer
     {
         int window = Math.Max(1, (int)(WindowSeconds * sample.SampleRate));
         var power = new List<double>();
+        // Whole in its array (an import, a load not on demand): read straight from it, the same sums in the same order
+        short[]? plain = sample.Resident == null && sample.Demand == null ? sample.Data : null;
+        int channels = sample.Channels;
         for (int w = start; w + window <= sample.RawFrames; w += window)
         {
             double sum = 0;
-            for (int f = w; f < w + window; f++)
+            if (plain != null)
             {
-                double s = sample.FrameSum(f);
-                sum += s * s;
+                var frames = plain.AsSpan(w * channels, window * channels);
+                for (int i = 0; i < frames.Length; i += channels)
+                {
+                    int total = 0;
+                    for (int c = 0; c < channels; c++) total += frames[i + c];
+                    double s = total;
+                    sum += s * s;
+                }
             }
+            else
+                for (int f = w; f < w + window; f++)
+                {
+                    double s = sample.FrameSum(f);
+                    sum += s * s;
+                }
             power.Add(sum / window);
         }
         double reference = power.Take(5).DefaultIfEmpty(0).Max();

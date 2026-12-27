@@ -1,3 +1,5 @@
+using Ripieno.Core.Io;
+
 namespace Ripieno.Player.Engine.Loading.Import;
 
 /// <summary>
@@ -18,8 +20,8 @@ public sealed partial class OrganImporter
     /// </summary>
     internal static bool NamesItsPackage(string key)
     {
-        var parts = key.Split('\\', 3);
-        return parts.Length == 3 && parts[0].Equals(Packages, StringComparison.OrdinalIgnoreCase)
+        var parts = OrganPath.Parts(key);
+        return parts.Length >= 3 && parts[0].Equals(Packages, StringComparison.OrdinalIgnoreCase)
             && parts[1].Length == 6 && parts[1].All(char.IsAsciiDigit);
     }
 
@@ -79,12 +81,13 @@ public sealed partial class OrganImporter
             if (k != null && _wanted.Contains(k) || _moves.Count == 0) return k;
             string p = Normal(path);
             foreach (var (strip, add) in _moves)
-                if (p.StartsWith(strip, StringComparison.OrdinalIgnoreCase) && _wanted.Contains(add + p[strip.Length..]))
-                    return add + p[strip.Length..];
+                if (p.StartsWith(strip, StringComparison.OrdinalIgnoreCase) && OrganPath.Local(add + p[strip.Length..]) is var moved && _wanted.Contains(moved))
+                    return moved;
             return k;
         }
     }
 
+    /// <summary>The path of a file of a source spelled with «\», to compare it with the tails of the keys (spelled so too).</summary>
     private static string Normal(string path) => path.Replace('/', '\\').TrimStart('\\');
 
     /// <summary>The wanted keys by their last folders and file name; a tail two keys share answers nothing.</summary>
@@ -96,7 +99,7 @@ public sealed partial class OrganImporter
         {
             foreach (string key in keys)
             {
-                var parts = key.Split('\\');
+                var parts = OrganPath.Parts(key);
                 // at least a folder and the file: «036-C.wav» alone is in every rank
                 for (int n = Math.Min(parts.Length, 2); n <= parts.Length; n++)
                 {
@@ -129,7 +132,7 @@ public sealed partial class OrganImporter
     {
         // Only sets with a name of their own (OrganInstallationPackages\002709, \Data - Giubiasco): an archive is opened for
         // them only when it has a folder of that name, so that the samples of an unrelated organ never come in
-        var sets = _lastMissing.Where(k => k.StartsWith(Packages + "\\", StringComparison.OrdinalIgnoreCase))
+        var sets = _lastMissing.Where(k => OrganPath.Parts(k) is { Length: > 1 } p && p[0].Equals(Packages, StringComparison.OrdinalIgnoreCase))
             .Select(SetOf).Where(s => s.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (sets.Count == 0) return result;
         var tried = files.Select(Path.GetFullPath).Concat(Siblings(files)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -203,7 +206,7 @@ public sealed partial class OrganImporter
     /// <summary>The sample set a key belongs to: the folder under OrganInstallationPackages, else the first folder.</summary>
     private static string SetOf(string key)
     {
-        var parts = key.Split('\\');
+        var parts = OrganPath.Parts(key);
         if (parts.Length > 2 && parts[0].Equals(Packages, StringComparison.OrdinalIgnoreCase)) return parts[1];
         return parts.Length > 1 ? parts[0] : "";
     }

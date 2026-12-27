@@ -13,12 +13,11 @@ public static class AppInfo
     public const string Name = "Ripieno";
     public const string FolderName = Name;
 
-    /// <summary>What Ripieno is, under its name (12 Nov 2026, user's wording).</summary>
-    public const string Subtitle = "organo a canne virtuale e canti per la liturgia";
-    public const string SubtitleEnglish = "virtual pipe organ and music for the liturgy";
+    /// <summary>What Ripieno is, under its name (12 Nov 2026, user's wording): «@subtitle» of the language's file.</summary>
+    public static string Subtitle => L.Current.Subtitle;
 
     /// <summary>Name and subtitle, for the program's description.</summary>
-    public const string FullName = Name + " — " + Subtitle;
+    public static string FullName => Name + " — " + Subtitle;
 
     /// <summary>Set for the pictures of the demonstration videos (22 Dec 2026, the user): with no version shown a video never grows old.</summary>
     public static bool VersionHidden { get; set; }

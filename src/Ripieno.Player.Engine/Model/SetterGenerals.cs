@@ -59,6 +59,18 @@ public sealed class SetterGenerals
 
     public bool IsEmpty(int number) => Get(number)?.IsEmpty ?? true;
 
+    /// <summary>Whether a general can draw <paramref name="stop"/> in a ready-made registration (<see cref="Combination.CanDraw"/>).</summary>
+    internal bool CanDraw(Drawstop stop) => _generals.Length > 0 && _generals[0].CanDraw(stop);
+
+    /// <summary>A ready-made registration into a general of the current bank, only when it holds nothing (the caller saves).</summary>
+    internal bool FillIfEmpty(int number, IReadOnlyCollection<Drawstop> drawn)
+    {
+        if (Get(number) is not { IsEmpty: true } c) return false;
+        c.SetSpeaking(drawn);
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>The general of the current bank was the last combination pushed: its button is lit.</summary>
     public bool IsLit(int number) => Get(number) is { } c && _organ.IsLastPushed(c);
 

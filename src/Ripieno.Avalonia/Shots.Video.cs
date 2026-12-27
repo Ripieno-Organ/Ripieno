@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using Ripieno.Avalonia.Pages;
 using Ripieno.Player;
 using Ripieno.Player.Engine.Loading;
+using Ripieno.Player.Engine.Loading.Composition;
 using Ripieno.Player.Engine.Loading.Import;
 using Ripieno.Player.Engine.Midi;
 using Ripieno.Player.Services;
@@ -14,7 +15,7 @@ namespace Ripieno.Avalonia;
 /// The pages of the demonstration videos from «02 - Importare un organo» on (22 Dec 2026), drawn on a library of their own so that
 /// no organ and no folder of the user is seen: RIPIENO_SCATTI_VIDEO=&lt;folder&gt; holds «Scaricati» (what is imported) and
 /// «Organi Ripieno», «Downloads» and «Ripieno organs» in English. Only these pages are drawn, with none of the checks of
-/// <see cref="Run"/>. RIPIENO_SCATTI_SOLO=importa, carica, generali or organo: which video. For the import, while the organs' folder is empty: the pages up to the import; with the package in it: the pages after.
+/// <see cref="Run"/>. RIPIENO_SCATTI_SOLO=importa, carica, generali, organo, composizione or canti (Shots.Video.Canti.cs): which video. For the import, while the organs' folder is empty: the pages up to the import; with the package in it: the pages after.
 /// </summary>
 internal static partial class Shots
 {
@@ -57,6 +58,16 @@ internal static partial class Shots
             string organ = packages.FirstOrDefault(p => p.Contains("Extended", StringComparison.OrdinalIgnoreCase)) ?? packages[0];
             await OrganSettingsPages(organ, settings, Draw);
         }
+        else if (video == "composizione")
+        {
+            await CompositionVideoPages(root, organs, packages, settings, chosen =>
+            {
+                var window = new MainWindow(settings);
+                if (chosen != null) window.Choose(chosen);
+                return ContentOf(window);
+            }, Draw);
+        }
+        else if (video == "canti") await CantiVideoPages(root, downloads, settings, width, height, Draw);
         else if (packages.Count == 0)
         {
             await Draw("libreria vuota", Home());
@@ -255,6 +266,70 @@ internal static partial class Shots
         await Tab("ripristino", OrganSettingsTab.Reset);
         MidiInput.Pictured = null;
         Monitors.Pictured = null;
+    }
+
+    /// <summary>
+    /// A composition of three organs made step by step, then in the library and as a console. It is the one RipienoCheck made
+    /// from tools/video/composizione-piano.json and played the video's music on (video.ps1 puts it in the library's root),
+    /// already measured: here its stops are given back a few at a time, and its caches are those of the pictures' library.
+    /// </summary>
+    private static async Task CompositionVideoPages(string root, string organs, List<string> packages, PlayerSettings settings,
+        Func<string?, Control> home, Func<string, Control, int, Task> draw)
+    {
+        string made = Directory.EnumerateFiles(root, "*" + OrganComposition.Extension).Single();
+        OrganComposition Composition(params int[] divisions)
+        {
+            var c = OrganComposition.Read(made);
+            c.Name = L.Pick(c.Name, "Three Swedish organs");
+            foreach (var s in c.Sources)
+            {
+                s.Cache = Path.Combine(organs, Path.GetFileName(s.Cache));
+                s.OrganName = Path.GetFileNameWithoutExtension(s.Cache);   // as the library calls it
+            }
+            foreach (var d in c.Divisions) d.Name = L.T(d.Name);
+            foreach (var k in c.Couplers) k.Name = k.Name.Replace("Unione", L.T("Unione")).Replace("Ped", L.T("Ped"));
+            if (divisions.Length > 0)
+            {
+                c.Stops.RemoveAll(s => !divisions.Contains(s.Division));
+                c.Sources.RemoveAll(s => c.Stops.All(x => x.Source != s.Id));
+            }
+            return c;
+        }
+        // The composition of the run before is not in the library yet
+        string file = Path.Combine(OrganComposition.FolderIn(OrganSession.WorkFolder), Composition().Name + OrganComposition.Extension);
+        if (File.Exists(file)) File.Delete(file);
+        await draw("libreria", home(null), 12000);   // the cards' pictures are drawn in the background
+
+        using var session = new OrganSession(touchUserFiles: false, settings);
+        var caches = packages.Select(p => (p, Path.GetFileNameWithoutExtension(p)!)).ToList();
+        await draw("vuota", new PageHost(new CompositionPage(session, caches, _ => { }).View), 0);
+        Task Stops(string name, OrganComposition c, string source, int target) =>
+            draw(name, new PageHost(CompositionPage.ForShots(session, caches, c, null, finish: false, shown: c.Sources.FindIndex(s => s.Id == source), target: target).View), 0);
+        await Stops("primo organo", Composition(1), "F01", 1);
+        await Stops("secondo organo", Composition(1, 2), "F02", 2);
+        await Stops("terzo organo", Composition(1, 2, 3), "F03", 3);
+        await Stops("pedaliera", Composition(), "F01", 0);
+
+        var (measuring, report) = CompositionPage.Measuring(() => { });
+        report(0.62);
+        await draw("misura", new PageHost(measuring), 0);
+
+        var whole = Composition();
+        var built = await Task.Run(() => CompositionBuilder.Build(whole, CompositionBuilder.OpenSources(whole, OrganSession.WorkFolder)));
+        await draw("rifinitura", new PageHost(CompositionPage.ForShots(session, caches, whole, built, finish: true).View), 0);
+        var themes = Ripieno.Player.Themes.ConsoleTheme.All();
+        await GroundsReady.For(null, ConsoleLook.Grounds(themes).Concat(themes));
+        await draw("aspetto", new PageHost(CompositionPage.ForShots(session, caches, whole, built, finish: true, look: true).View), 9000);
+
+        // Made as the page makes it: in the library with its picture, then loaded, with some stops drawn
+        whole.Write(file);
+        string organ = await Task.Run(() => OrganSession.OrganFileOf(file));
+        settings.OrganViews[organ] = CompositionConsole.AfterStep(null, settings.ViewFor(null));
+        await draw("nella libreria", home(file), 14000);
+        if (!Wanted("console")) return;
+        await session.LoadAsync(organ, new Halfway(), default);
+        await GroundsReady.For(null, [ConsolePage.GroundOf(session)]);
+        await draw("console", new PageHost(ConsolePage.Create(session).View), 4000);
     }
 
     /// <summary>The load settings in the states the voice explains, the organ really being loaded, and its console.</summary>

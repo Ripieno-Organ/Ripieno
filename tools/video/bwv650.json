@@ -1,0 +1,91 @@
+{
+  "name": "16 - Bach BWV 650",
+  "title": {
+    "it": "Ripieno - Bach, Kommst du nun, Jesu, vom Himmel herunter BWV 650",
+    "en": "Ripieno - Bach, Kommst du nun, Jesu, vom Himmel herunter BWV 650"
+  },
+  "film": {
+    "screen": true,
+    "organ": "Piteå",
+    "piece": {
+      "it": "Bach, Kommst du nun, Jesu, vom Himmel herunter BWV 650",
+      "en": "Bach, Kommst du nun, Jesu, vom Himmel herunter BWV 650"
+    },
+    "songs": {},
+    "arrange": {
+      "source": "Canti/Bach, Kommst du nun, Jesu BWV 650.cantoRipieno",
+      "tracks": {
+        "1": {
+          "name": "pedal",
+          "shift": -12
+        },
+        "2": {
+          "name": "right"
+        },
+        "4": {
+          "name": "left"
+        }
+      },
+      "second": 4
+    },
+    "ground": "Novecento italiano (porcellana e ottone, noce)",
+    "keys": "Avorio e ebano, noce scuro",
+    "pedals": "Acero su fondo scuro",
+    "knobs": "Novecento italiano (porcellana e ottone, noce)",
+    "initial": true,
+    "memory": [
+      "0:CLAIRON 4",
+      "0:OKTAVA 4",
+      "1:DBL.FLÖJT 8",
+      "1:OKTAVA 4",
+      "2:GEDACKT 8",
+      "2:KOPPELFLÖJT 4"
+    ]
+  },
+  "library": {
+    "organs": {
+      "it": "Organi Ripieno",
+      "en": "Ripieno organs"
+    },
+    "songs": {
+      "it": "Canti",
+      "en": "Songs"
+    },
+    "packages": [
+      "PiteaMHS20250727\\Piteå School of Music v.20250727.ripienoCache"
+    ]
+  },
+  "card": {
+    "it": [
+      "Buona musica",
+      "Ripieno, organo a canne virtuale libero e gratuito",
+      "",
+      "Musica: J. S. Bach, Kommst du nun, Jesu, vom Himmel herunter, BWV 650",
+      "MIDI: The Mutopia Project, pubblico dominio",
+      "Suonata da Ripieno con l'organo della Scuola di musica di Piteå, Svezia",
+      "Campioni: Lars Palo, Graham Goode e Panos Ghekas, CC BY-SA 2.5 Svezia",
+      "Questo video: CC BY-SA 2.5 Svezia"
+    ],
+    "en": [
+      "Enjoy the music",
+      "Ripieno, the free and open-source virtual pipe organ",
+      "",
+      "Music: J. S. Bach, Kommst du nun, Jesu, vom Himmel herunter, BWV 650",
+      "MIDI: The Mutopia Project, public domain",
+      "Played by Ripieno on the organ of Piteå School of Music, Sweden",
+      "Samples: Lars Palo, Graham Goode and Panos Ghekas, CC BY-SA 2.5 Sweden",
+      "This video: CC BY-SA 2.5 Sweden"
+    ]
+  },
+  "closing": {
+    "it": [],
+    "en": []
+  },
+  "steps": [
+    {"do": "rest", "what": "", "lasts": 2.5, "it": [], "en": []},
+    {"do": "click", "what": "1", "after": 0.3, "lasts": 2.5, "it": [], "en": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": []},
+    {"do": "play", "what": "", "after": 0.8, "it": [], "en": []},
+    {"do": "end", "what": "", "lasts": 5, "it": [], "en": []}
+  ]
+}

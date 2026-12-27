@@ -9,7 +9,7 @@ Titolo: Ripieno: le impostazioni dell'organo
 ```
 Le impostazioni di un singolo organo in Ripieno, organo a canne virtuale libero e gratuito: suono, temperamento e diapason, riverbero, intonazione di ogni registro e di ogni canna, aspetto della console (originale, a tema, temi speciali, in prospettiva, organo 3D) con tutti gli stili dei registri, tastiere, secondo schermo, ripristino.
 
-English version: (indirizzo da mettere)
+English version: https://youtu.be/hHx4ClwgEbI
 Video precedente, impostazioni generali: https://youtu.be/0Bq3wR8C9u0
 
 Organo dell'esempio e della musica: chiesa di Bureå, Svezia (Hammarbergs Orgelbyggeri, 1967).
@@ -28,7 +28,7 @@ Title: Ripieno: the organ settings
 ```
 The settings of a single organ in Ripieno, a free and open-source virtual pipe organ: sound, temperament and pitch, reverb, voicing of every stop and every pipe, the look of the console (original, themed, special themes, in perspective, 3D organ) with all the styles of stops, manuals, second screen, reset.
 
-Versione italiana: (indirizzo da mettere)
+Versione italiana: https://youtu.be/8-54sqfdAw8
 Previous video, the general settings: https://youtu.be/n_tqf9LgGWw
 
 Organ of the example and of the music: Bureå church, Sweden (Hammarbergs Orgelbyggeri, 1967).

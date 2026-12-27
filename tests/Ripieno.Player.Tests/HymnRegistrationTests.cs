@@ -84,4 +84,19 @@ public class HymnRegistrationNoiseTests
         Assert.Equal([0, 2], HymnRegistration.ForPedal(pedal, HymnSound.PrincipaleOttava));
         Assert.Equal([1, 2, 3], HymnRegistration.ForPedal(pedal, HymnSound.Ripieno));
     }
+
+    /// <summary>Bureå's Huvudverk and Pedal as written in the set (26 Dec 2026): «Flauti» drew the Principal, the ripieno had no 4' nor 2'.</summary>
+    [Fact]
+    public void A_named_sound_is_found_on_a_swedish_organ()
+    {
+        string[] great = ["Borduna 16'", "Principal 8'", "Quintadena 8'", "Gamba 8'", "Gedakt 8'", "Oktava 4'", "Rörflöjt 4'", "Gambette 4'", "Oktava 2'", "Flöjt 2'", "Sesquialtera II", "Mixtur V", "Trumpet 8'"];
+        Assert.Equal(["Gedakt 8'"], Pick(great, HymnSound.Dolce));
+        Assert.Equal(["Gedakt 8'", "Rörflöjt 4'"], Pick(great, HymnSound.Flauti));
+        Assert.Equal(["Principal 8'"], Pick(great, HymnSound.Principale));
+        Assert.Equal(["Principal 8'", "Oktava 4'"], Pick(great, HymnSound.PrincipaleOttava));
+        Assert.Equal(["Principal 8'", "Oktava 4'", "Oktava 2'", "Mixtur V"], Pick(great, HymnSound.Ripieno));
+        string[] pedal = ["Untersatz 32'", "Principal 16'", "Subbas 16'", "Violon 16'", "Principal 8'", "Gedakt 8'", "Oktava 4'", "Basun 16'"];
+        Assert.Equal([2], HymnRegistration.ForPedal(pedal, HymnSound.Flauti));
+        Assert.Equal([1, 4, 6], HymnRegistration.ForPedal(pedal, HymnSound.Ripieno));
+    }
 }

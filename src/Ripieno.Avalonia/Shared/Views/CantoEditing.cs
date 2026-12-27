@@ -859,7 +859,7 @@ public sealed partial class CantoEditing
             ? read.Trim() : current;
         string? typed = await _boxes.AskText(L.T("Nome del canto"), L.T("Come si chiama questo canto? È il nome che vedi in «Canti» e in Liturgia."), initial);
         if (typed == null) return;
-        string name = string.Join(" ", typed.Split(System.IO.Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim().TrimEnd('.');
+        string name = string.Join(" ", typed.Split(Ripieno.Core.Io.FileNames.Invalid, StringSplitOptions.RemoveEmptyEntries)).Trim().TrimEnd('.');
         if (name.Length == 0 || name == current) return;
 
         if (!CantoPackage.IsPackage(Path))

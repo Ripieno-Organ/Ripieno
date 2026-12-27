@@ -6,7 +6,7 @@ public static class OdfPath
     public static string? Resolve(string? baseDirectory, string? odfRelativePath)
     {
         if (string.IsNullOrWhiteSpace(odfRelativePath)) return null;
-        string normalized = odfRelativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+        string normalized = Ripieno.Core.Io.OrganPath.Local(odfRelativePath);
         if (!Path.IsPathRooted(normalized) && string.IsNullOrEmpty(baseDirectory)) return null;
         // Linux: the spelling of a Windows-made .organ may not match the case on disk
         string full = Ripieno.Core.Io.RealPathResolver.FindIgnoringCase(

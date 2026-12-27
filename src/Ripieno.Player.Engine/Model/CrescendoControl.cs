@@ -106,6 +106,24 @@ public sealed class CrescendoControl
 
     public bool IsEmpty(int step) => step < 1 || step > Steps || Memory(step).IsEmpty;
 
+    /// <summary>
+    /// A ready-made crescendo into the current bank, only when none of its steps holds anything (the caller saves):
+    /// <paramref name="rungs"/>, each the stops drawn so far, spread over the 32 steps with the last rung on the last step.
+    /// It is laid over the organist's registration and goes away when the crescendo closes (add mode): a crescendo made
+    /// by Ripieno must never take away what the organist drew.
+    /// </summary>
+    internal bool FillIfEmpty(IReadOnlyList<IReadOnlyCollection<Drawstop>> rungs)
+    {
+        if (rungs.Count == 0) return false;
+        for (int step = 1; step <= Steps; step++)
+            if (!Memory(step).IsEmpty) return false;
+        for (int step = 1; step <= Steps; step++)
+            Memory(step).SetSpeaking(rungs[(step * rungs.Count + Steps - 1) / Steps - 1]);
+        _memory.CrescendoOverride[Bank] = false;
+        Changed?.Invoke();
+        return true;
+    }
+
     private void MoveTo(int target, bool force)
     {
         target = Math.Clamp(target, 0, Steps);

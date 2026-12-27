@@ -271,15 +271,16 @@ public class SoundEngineGovernorTests(Xunit.Abstractions.ITestOutputHelper outpu
         int next = 500;
         // Warm-up
         for (int i = 0; i < 20; i++) { engine.PipeOff(next - 500); engine.PipeOn(next++ % 1000); engine.Render(buffer); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
+        long allocated = Allocations.EveryRound(() =>
         {
-            engine.PipeOff((next - 500) % 1000);
-            engine.PipeOn(next++ % 1000);
-            engine.Render(buffer);
-        }
-        long after = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++)
+            {
+                engine.PipeOff((next - 500) % 1000);
+                engine.PipeOn(next++ % 1000);
+                engine.Render(buffer);
+            }
+        });
         Assert.True(engine.StolenVoices > 0);
-        Assert.Equal(0, after - before);
+        Assert.Equal(0, allocated);
     }
 }

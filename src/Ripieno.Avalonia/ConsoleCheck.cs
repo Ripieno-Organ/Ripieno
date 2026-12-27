@@ -70,7 +70,7 @@ internal static class ConsoleCheck
                 if (setKeys != null) CheckAgainstSet(scene, tag, organ, setKeys, Fail);
 
                 // drawn: at its own size (at most 2400 wide) and on a 1920x1080 screen, where it must sit centred
-                string safe = string.Concat($"{p:D2} {scene.Name}".Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+                string safe = string.Concat($"{p:D2} {scene.Name}".Select(c => Ripieno.Core.Io.FileNames.Invalid.Contains(c) ? '_' : c));
                 double k = Math.Min(1, 2400.0 / Math.Max(1, scene.Width));
                 await Shots.Shot(new GoPanelView(session, p, organPath), Math.Max(64, (int)(scene.Width * k)), Math.Max(64, (int)(scene.Height * k)),
                     Path.Combine(outDir, safe + ".png"));

@@ -161,6 +161,8 @@ internal sealed class OrganRig
     {
         var engine = new SoundEngine(Rate) { MixThreads = mixThreads, RandomDetuneCents = 0 };
         engine.Quality = quality;
+        engine.Polyphase = _options.Filter > 4;
+        engine.FineFilter = _options.Filter > 16;
         if (_options.VolumeDb is { } volume) engine.MasterGain = (float)Math.Pow(10, volume / 20);
         if (_options.Level) engine.OrganGain = (float)Math.Pow(10, LevelTrimDb / 20);
         engine.SetTemperament(Temperaments.ByName(_options.Temperament).Cents);

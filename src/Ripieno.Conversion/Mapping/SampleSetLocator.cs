@@ -84,12 +84,15 @@ public static class SampleSetLocator
             if (string.IsNullOrWhiteSpace(file)) continue;
             int packageId = sample.GetInt("InstallationPackageID", sample.GetInt("b"));
             string rel = packageId > 0
-                ? Path.Combine(PackagesFolder, packageId.ToString("D6"), file.Replace('/', '\\').TrimStart('\\'))
-                : Path.Combine(PackagesFolder, file.Replace('/', '\\').TrimStart('\\'));
+                ? Path.Combine(PackagesFolder, packageId.ToString("D6"), LocalFile(file))
+                : Path.Combine(PackagesFolder, LocalFile(file));
             if (seen.Add(rel)) files.Add(rel);
         }
         return files;
     }
+
+    /// <summary>A file name of the definition («pipe\036-C.wav», «/pipe/036-C.wav») as a path of this system below its package.</summary>
+    private static string LocalFile(string file) => Ripieno.Core.Io.OrganPath.Local(file).TrimStart(Path.DirectorySeparatorChar);
 
     /// <summary>Ids of the samples a pipe plays (attack or release); empty when the organ has no such objects.</summary>
     private static HashSet<int> PlayedSampleIds(HwObjectGraph graph) =>
@@ -145,7 +148,8 @@ public static class SampleSetLocator
 
             result.TotalSamples++;
             if (file.EndsWith(".hbw", StringComparison.OrdinalIgnoreCase)) result.HbwSamples++;
-            string full = Path.Combine(packageDir, file.Replace('/', '\\').TrimStart('\\'));
+            // Linux: Hauptwerk definitions are written on Windows, where the case of a name does not count
+            string full = Ripieno.Core.Io.RealPathResolver.FindIgnoringCase(Path.Combine(packageDir, LocalFile(file)));
             if (packageExists && Ripieno.Core.Io.OrganFiles.Exists(full))
             {
                 result.FoundSamples++;

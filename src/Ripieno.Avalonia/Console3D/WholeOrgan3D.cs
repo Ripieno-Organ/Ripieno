@@ -43,19 +43,26 @@ public static class WholeOrgan3D
             int knobs = side < 0 ? leftKnobs : rightKnobs;
             organ.Children.Add(Jamb(console, side, outer, topY, -d.SlipHeight - TableThickness / 2, knobs, wood, knobWood, porcelain, names));
         }
-        // canopy, back, knee panel, music desk
-        organ.Children.Add(new Mesh3D().Block(-sideX - 34, sideX + 34, top, top + 30, back, 40).Model(wood));
+        // back, knee panel, music desk, canopy
         organ.Children.Add(new Mesh3D().Block(-sideX, sideX, floor, top, back, back + 20).Model(wood));
         // the key table the manuals and the jambs stand on, from side board to side board and back to the cabinet's back
         // (23 Dec 2026, user, on an organ of one manual: «la tastiera giace nel vuoto»)
         organ.Children.Add(new Mesh3D().Block(-sideX, sideX, -d.SlipHeight - TableThickness, -d.SlipHeight, back + 20, 26).Model(wood));
+        AddManualsSurround(organ, console, outer, sideX, topY, top, back, wood);
+        // The knee board goes from side board to side board, the music desk from one wall beside the manuals to the other:
+        // ending in the air, their ends turned away from the light were a dark slit in the wood behind (25 Dec 2026, user:
+        // «c'è un buco»).
         // the knee board, set back over the pedal sharps' tails and high enough to see the sharps from the bench
-        organ.Children.Add(new Mesh3D().Block(-outer, outer, floor + 330, -d.SlipHeight - 2, -330, -306).Model(wood));
-        double deskZ = -(console.Manuals - 1) * d.Setback - d.NaturalLength - 30;
-        var desk = new Mesh3D().Block(-inner * 0.55, inner * 0.55, 0, 300, -14, 0).Model(wood);
+        organ.Children.Add(new Mesh3D().Block(-sideX, sideX, floor + 330, -d.SlipHeight - 2, -330, -306).Model(wood));
+        AddPedalSurround(organ, console, sideX, floor, wood);
+        // (never further forward than the jambs' inner edge: with one manual the ledge would come out through them)
+        const double ledge = 60;
+        double deskZ = Math.Min(-(console.Manuals - 1) * d.Setback - d.NaturalLength - 30, JambInnerZ - 2 - ledge);
+        AddCanopy(organ, outer, sideX, top, back, deskZ, wood);
+        var desk = new Mesh3D().Block(-outer, outer, 0, 300, -14, 0).Model(wood);
         desk.Transform = Place(new Vector3D(1, 0, 0), -14, new Vector3D(0, topY + 90, deskZ + 40));
         organ.Children.Add(desk);
-        organ.Children.Add(new Mesh3D().Block(-inner * 0.55, inner * 0.55, topY + 82, topY + 96, deskZ - 10, deskZ + 60).Model(wood));
+        organ.Children.Add(new Mesh3D().Block(-outer, outer, topY + 82, topY + 96, deskZ - 10, deskZ + ledge).Model(wood));
         // the bench, in front of the keys, over the pedals: seen from afar only (close up it would hide the pedals)
         double seat = floor + 600;
         var bench = new Model3DGroup();
@@ -108,6 +115,62 @@ public static class WholeOrgan3D
     }
 
     /// <summary>
+    /// The board that closes the cabinet above (27 Dec 2026, a reader of The Organ Forum: it reached out over the keys like
+    /// a closed lid, «visually dangerous»): over the manuals it stops at the music desk, so they are open from above as on a
+    /// real console; each side it comes forward over the jamb only, its edge following the jamb's face.
+    /// </summary>
+    private static void AddCanopy(Model3DGroup organ, double outer, double sideX, double top, double back, double deskZ, Material wood)
+    {
+        const double thickness = 30, overhang = 15;
+        double side = sideX + 34, inner = JambInnerZ + overhang;
+        double corner = inner + (side - outer) * Math.Tan(JambTurn * Math.PI / 180);
+        // seen from above, x across and z towards the front, clockwise with z up
+        Point[] outline =
+        [
+            new(-side, back), new(-side, corner), new(-outer, inner), new(-outer, deskZ),
+            new(outer, deskZ), new(outer, inner), new(side, corner), new(side, back),
+        ];
+        var board = new Mesh3D().ExtrudeAcross(0, thickness, outline).Model(wood);
+        board.Transform = Place(new Vector3D(1, 0, 0), 90, new Vector3D(0, top + thickness, 0));
+        organ.Children.Add(board);
+    }
+
+    /// <summary>
+    /// The wood the manuals are set in (26 Dec 2026, user: «dietro sembra ci sia il vuoto, io farei il dietro della tastiera
+    /// lungo fino al legno così sembra tutto pieno»): solid behind the top manual, from the key table up to the music desk
+    /// and back to the cabinet's back, and a wall each side from the cheeks out to the side boards, behind the jambs. Here
+    /// and not in <see cref="ConsoleModel3D"/>: the themes that draw the keyboards alone must not get it.
+    /// </summary>
+    private static void AddManualsSurround(Model3DGroup organ, ConsoleModel3D console, double outer, double sideX, double topY, double top, double back, Material wood)
+    {
+        var d = console.Dimensions;
+        double behindTop = -(console.Manuals - 1) * d.Setback - d.NaturalLength - 12;
+        organ.Children.Add(new Mesh3D().Block(-outer, outer, -d.SlipHeight, topY + 82, back + 20, behindTop).Model(wood));
+        foreach (int side in new[] { -1, 1 })
+            organ.Children.Add(new Mesh3D().Block(side < 0 ? -sideX : outer, side < 0 ? -outer : sideX, -d.SlipHeight, top, back + 20, JambInnerZ - 2).Model(wood));
+    }
+
+    /// <summary>
+    /// The wood that joins the pedalboard to the console (26 Dec 2026, user: «la pedaliera sembra staccata dall'organo»):
+    /// a board from the knee board down to the floor, standing on the toe rail just behind the sharps, and a step each side
+    /// that fills the floor between the pedalboard and the side boards, as far forward as the pedalboard comes.
+    /// </summary>
+    private static void AddPedalSurround(Model3DGroup organ, ConsoleModel3D console, double sideX, double floor, Material wood)
+    {
+        var pedals = console.Pedalboard?.Model.Bounds;
+        // (3 mm behind the sharps' backs, which tip a little when pressed)
+        double toes = pedals is { } p ? p.Z + PedalboardModel3D.Rail - 3 : -380;
+        organ.Children.Add(new Mesh3D().Block(-sideX, sideX, floor, floor + 345, toes - 24, toes).Model(wood));
+        // closes the step between the two boards, seen from below
+        organ.Children.Add(new Mesh3D().Block(-sideX, sideX, floor + 330, floor + 350, toes - 10, -310).Model(wood));
+        if (pedals is not { } b) return;
+        const double step = 58;   // just under the pedalboard's own sides
+        double front = b.Z + b.SizeZ - 6, right = b.X + b.SizeX;
+        organ.Children.Add(new Mesh3D().Block(-sideX - 34, b.X, floor, floor + step, toes - 10, front).Model(wood));
+        organ.Children.Add(new Mesh3D().Block(right, sideX + 34, floor, floor + step, toes - 10, front).Model(wood));
+    }
+
+    /// <summary>
     /// A framed panel on the front of the case: stiles and rails standing proud, the field between them a little back,
     /// with a narrow sunk bevel round it where the light catches.
     /// </summary>
@@ -124,7 +187,13 @@ public static class WholeOrgan3D
         organ.Children.Add(panel);
     }
 
-    /// <summary>A jamb board turned 28° towards the middle, the drawknobs in two columns on its face; its <paramref name="foot"/> goes into the key table.</summary>
+    /// <summary>How far the jambs are turned towards the organist (degrees) and where their middle stands.</summary>
+    private const double JambTurn = 28, JambZ = -60;
+
+    /// <summary>Where that puts the front edge of the jambs at the keys' side.</summary>
+    private static readonly double JambInnerZ = JambZ - JambWidth / 2 * Math.Sin(JambTurn * Math.PI / 180);
+
+    /// <summary>A jamb board turned <see cref="JambTurn"/>° towards the middle, the drawknobs in two columns on its face; its <paramref name="foot"/> goes into the key table.</summary>
     private static Model3DGroup Jamb(ConsoleModel3D console, int side, double outer, double topY, double foot, int knobs, Material wood, Material knobWood, Material porcelain, IReadOnlyList<(string Name, bool Reed)>? names)
     {
         var jamb = new Model3DGroup();
@@ -154,7 +223,7 @@ public static class WholeOrgan3D
             jamb.Children.Add(knob);
         }
         // turned so its face looks at the organist, standing just outside the cheeks
-        jamb.Transform = Place(new Vector3D(0, 1, 0), side < 0 ? 28 : -28, new Vector3D(side * (outer + JambWidth / 2 + 20), 0, -60));
+        jamb.Transform = Place(new Vector3D(0, 1, 0), side < 0 ? JambTurn : -JambTurn, new Vector3D(side * (outer + JambWidth / 2 + 20), 0, JambZ));
         // where each face is in the organ (the camera goes there to read a name)
         foreach (var (index, at) in faces) console.SetKnobFace(index, jamb.Transform.Transform(at));
         return jamb;

@@ -24,7 +24,7 @@ internal sealed class OrganistStand
     {
         _session = session;
         _keeps = sample == null;
-        Repertoire = sample ?? Repertoire.New("Domenica");
+        Repertoire = sample ?? Repertoire.New(L.T("Domenica"));
     }
 
     public OrganSession Session => _session;
@@ -46,7 +46,7 @@ internal sealed class OrganistStand
         var names = RepertoireStore.Names();
         if (names.Count == 0)
         {
-            RepertoireStore.Save(Repertoire.New("Domenica"));
+            RepertoireStore.Save(Repertoire.New(L.T("Domenica")));
             names = RepertoireStore.Names();
         }
         string chosen = select != null && names.Contains(select) ? select : names[0];

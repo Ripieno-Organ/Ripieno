@@ -5,9 +5,10 @@
 //! others actually took: a worker the system wakes late costs nothing.
 
 use std::cell::UnsafeCell;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, Thread};
+use std::time::Instant;
 
 use crate::voice::Voice;
 
@@ -18,8 +19,17 @@ const MIN_VOICES_FOR_PARALLEL: usize = if PHONE { 4 } else { 48 };
 const MIN_VOICES_PER_THREAD: usize = if PHONE { 2 } else { 24 };
 const MAX_CHUNK: usize = 64;
 const MIN_CHUNK: usize = if PHONE { 1 } else { 8 };
-const PHONE: bool = cfg!(target_os = "android");
+pub(crate) const PHONE: bool = cfg!(target_os = "android");
 const MAX_WORKERS: usize = 8;
+
+/// Threads left asleep that a block may still wake: with few at work, one the system slows down makes the block late
+/// (26 Dec 2026, home PC: one block in ten thousand on two threads). Whoever ends a chunk `after` seconds into the mix with
+/// chunks still to take wakes the others, up to `threads` in all.
+#[derive(Clone, Copy)]
+pub struct Reserve {
+    pub threads: usize,
+    pub after: f64,
+}
 
 /// One voice to mix this block, with the targets its gains glide to (the engine's own: C# no longer sees it).
 #[repr(C)]
@@ -56,6 +66,13 @@ struct Shared {
     out_len: AtomicUsize,
     stop: AtomicBool,
     workers: Box<[WorkerSlot]>,
+    /// The workers' handles, for whoever calls the reserve.
+    asleep: OnceLock<Box<[Thread]>>,
+    epoch: Instant,
+    /// Nanoseconds after `epoch` when this block calls its reserve (`u64::MAX` = never, or called already), and how many
+    /// workers it may have then.
+    call_at: AtomicU64,
+    call_up_to: AtomicUsize,
 }
 
 // SAFETY: a scratch is touched only by its worker after claiming a chunk, and by the caller when no chunk is out
@@ -99,7 +116,23 @@ impl Shared {
             let from = next * size;
             let to = self.count.load(Ordering::Relaxed).min(from + size);
             unsafe { mix_range(self.jobs.load(Ordering::Relaxed), from, to, dst, self.frames.load(Ordering::Relaxed)) };
+            // Before the chunk is counted: until then the block, and its call, are still this one's
+            if next + 1 < chunks {
+                self.call_if_behind();
+            }
             self.chunks_done.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn call_if_behind(&self) {
+        let at = self.call_at.load(Ordering::Relaxed);
+        if at == u64::MAX || (self.epoch.elapsed().as_nanos() as u64) < at || self.call_at.swap(u64::MAX, Ordering::Relaxed) == u64::MAX {
+            return;
+        }
+        if let Some(asleep) = self.asleep.get() {
+            for t in asleep.iter().take(self.call_up_to.load(Ordering::Relaxed)) {
+                t.unpark(); // one already at work only looks once more for a chunk
+            }
         }
     }
 }
@@ -145,6 +178,10 @@ impl Mixer {
                 out_len: AtomicUsize::new(0),
                 stop: AtomicBool::new(false),
                 workers: slots,
+                asleep: OnceLock::new(),
+                epoch: Instant::now(),
+                call_at: AtomicU64::new(u64::MAX),
+                call_up_to: AtomicUsize::new(0),
             }),
             threads: Vec::new(),
             block: 0,
@@ -172,15 +209,28 @@ impl Mixer {
                 Err(_) => break, // no more threads on this system: the ones started share the work
             }
         }
+        let _ = self.shared.asleep.set(self.threads.iter().map(|t| t.thread().clone()).collect());
+    }
+
+    /// The most threads (the caller included) a block of `voices` may take; `threads` > 0 = the number asked for. How many
+    /// of them it does take is the engine's choice (crew.rs).
+    pub fn most_for(&self, voices: usize, threads: i32) -> usize {
+        let max = self.shared.workers.len();
+        if max == 0 || voices < MIN_VOICES_FOR_PARALLEL {
+            return 1;
+        }
+        let wanted = if threads <= 0 { max + 1 } else { (threads as usize).min(max + 1) };
+        wanted.min(voices / MIN_VOICES_PER_THREAD).max(1)
+    }
+
+    /// Whether the last block mixed with a reserve called it.
+    #[cfg(test)]
+    pub(crate) fn called(&self) -> bool {
+        self.shared.call_at.load(Ordering::Relaxed) == u64::MAX
     }
 
     fn workers_for(&mut self, voices: usize, threads: i32) -> usize {
-        let max = self.shared.workers.len();
-        if max == 0 || voices < MIN_VOICES_FOR_PARALLEL {
-            return 0;
-        }
-        let wanted = if threads <= 0 { max + 1 } else { (threads as usize).min(max + 1) };
-        let workers = wanted.min(voices / MIN_VOICES_PER_THREAD).saturating_sub(1);
+        let workers = self.most_for(voices, threads) - 1;
         if workers > 0 && self.threads.is_empty() {
             self.start_workers();
         }
@@ -192,7 +242,7 @@ impl Mixer {
     /// # Safety
     /// Every job must point to a distinct, valid voice (see `ripieno_voice_mix`) and its lane must leave room for
     /// `2 * frames` floats inside `out`.
-    pub unsafe fn mix(&mut self, jobs: &mut [Job], out: &mut [f32], frames: usize, threads: i32) -> usize {
+    pub unsafe fn mix(&mut self, jobs: &mut [Job], out: &mut [f32], frames: usize, threads: i32, reserve: Option<Reserve>) -> usize {
         let n = jobs.len();
         if n == 0 {
             self.threads_used = 1;
@@ -211,7 +261,9 @@ impl Mixer {
                     scratch.resize(out.len(), 0.0);
                 }
             }
-            let chunk_size = (n / ((workers + 1) * 3)).clamp(MIN_CHUNK, MAX_CHUNK);
+            // Smaller chunks with a reserve: the one a slowed thread holds is what nobody can take over
+            let shares = if reserve.is_some() { 8 } else { 3 };
+            let chunk_size = (n / ((workers + 1) * shares)).clamp(MIN_CHUNK, MAX_CHUNK);
             let chunks = n.div_ceil(chunk_size);
             self.block = self.block % 0x7FFF + 1; // 1..32767: 0 is the scratch buffers' "never cleared"
             let block = self.block;
@@ -221,6 +273,9 @@ impl Mixer {
             shared.chunk_size.store(chunk_size, Ordering::Relaxed);
             shared.frames.store(frames, Ordering::Relaxed);
             shared.out_len.store(out.len(), Ordering::Relaxed);
+            let call_at = reserve.map_or(u64::MAX, |r| shared.epoch.elapsed().as_nanos() as u64 + (r.after * 1e9) as u64);
+            shared.call_at.store(call_at, Ordering::Relaxed);
+            shared.call_up_to.store(reserve.map_or(0, |r| r.threads.saturating_sub(1)), Ordering::Relaxed);
             shared.chunks_done.store(0, Ordering::SeqCst);
             shared.offer.store(((block as u64) << 48) | ((chunks as u64) << 32), Ordering::SeqCst); // publishes all the above
             for t in self.threads.iter().take(workers) {

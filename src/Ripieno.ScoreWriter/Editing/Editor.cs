@@ -194,7 +194,7 @@ public sealed partial class Editor
 
     public string Describe()
     {
-        string mode = InputMode ? "INSERIMENTO NOTE" : "Modifica";
+        string mode = InputMode ? L.T("INSERIMENTO NOTE") : L.T("Modifica");
         string pos = "";
         // Outside note input the bar is the selection's, never the cursor left behind by an earlier input (5 Dec 2026:
         // the status bar showed the bar where the writing had stopped); a range shows the bars from one end to the other.
@@ -202,24 +202,24 @@ public sealed partial class Editor
         EventRef? at = Selected ?? (InputMode ? Cursor : null);
         if (at is EventRef r && r.Measure < Score.Measures.Count && r.Staff < Score.Staves.Count)
         {
-            var name = Score.Staves[r.Staff].Name;
-            if (string.IsNullOrEmpty(name)) name = $"Rigo {r.Staff + 1}";
+            string name = Score.ShownName(Score.Staves[r.Staff].Name);
+            if (string.IsNullOrEmpty(name)) name = L.F("Rigo {0}", r.Staff + 1);
             int a = r.Measure, b = RangeEnd is EventRef end ? end.Measure : r.Measure;
             if (b < a) (a, b) = (b, a);
-            string bars = a == b ? $"Battuta {Score.MeasureNumber(a)}" : $"Battute {Score.MeasureNumber(a)}-{Score.MeasureNumber(b)}";
-            pos = $"{bars} · {name} · Voce {r.Voice + 1}";
+            string Bars(int from, int to) => from == to ? L.F("Battuta {0}", Score.MeasureNumber(from)) : L.F("Battute {0}-{1}", Score.MeasureNumber(from), Score.MeasureNumber(to));
+            pos = $"{Bars(a, b)} · {name} · {L.F("Voce {0}", r.Voice + 1)}";
             if (Block is { } bk)
-                pos = (bk.FromMeasure == bk.ToMeasure ? $"Battuta {Score.MeasureNumber(bk.FromMeasure)}" : $"Battute {Score.MeasureNumber(bk.FromMeasure)}-{Score.MeasureNumber(bk.ToMeasure)}")
-                    + $" · {bk.Staves} righi insieme";
+                pos = Bars(bk.FromMeasure, bk.ToMeasure) + " · " + L.F("{0} righi insieme", bk.Staves);
         }
-        else pos = "Nessuna nota scelta";
+        else pos = L.T("Nessuna nota scelta");
         string sel = "";
         if (SelectedEvent is MusicEvent e)
         {
-            string what = e.IsRest ? "Pausa" : string.Join(" ", e.Notes.Select(n => n.Pitch.ItalianName()));
-            sel = $" · {what} ({Dur.ItalianName(e.Type)}{(e.Dots > 0 ? " puntata" : "")})";
+            string what = e.IsRest ? L.T("Pausa") : string.Join(" ", e.Notes.Select(n => n.Pitch.Name()));
+            sel = $" · {what} ({Length(e.Type, e.Dots)})";
         }
-        string dur = $"Durata: {Dur.ItalianName(CurDur)}{(CurDots > 0 ? " puntata" : "")}";
+        string dur = L.F("Durata: {0}", Length(CurDur, CurDots));
+        static string Length(DurationType type, int dots) => dots > 0 ? L.F("{0} puntata", Dur.Name(type)) : Dur.Name(type);
         return $"{mode}  |  {pos}{sel}  |  {dur}";
     }
 }

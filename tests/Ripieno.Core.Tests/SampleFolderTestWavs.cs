@@ -7,6 +7,8 @@ internal static class SampleFolderTestWavs
     public static string Write(string path, double sineHz = 0, double seconds = 0.05, int rate = 44100,
         int? unityNote = null, uint pitchFraction = 0)
     {
+        // the tests name their files the Windows way («Bordone\036.wav»): on Linux that would be one file name
+        path = Ripieno.Core.Io.OrganPath.Local(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         int frames = (int)(seconds * rate);
         int smplSize = unityNote != null ? 36 : 0;

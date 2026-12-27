@@ -135,17 +135,54 @@ internal static partial class Shots
         Check("crescendo B è un altro crescendo (il suo passo 2 è vuoto e non cambia i registri)", Read(o => o.Crescendo.BankLetter) == "B" && Read(o => o.Crescendo.IsEmpty(2)) && On() == "Principale 8, Ottava 4", On());
         Press1("A");
 
-        // The row as the organ page shows it, and «Altro…», drawn where RIPIENO_SCATTI_BARRA says (or the temporary folder)
+        // ---- «Registrazioni pronte»: memory 1 of group A and the crescendo A hold what was stored above, 2-5 are empty
+        Check("registrazioni pronte: il pulsante c'è in «Altro…»", buttons.Any(b => (b.Content as string) == "Registrazioni pronte"));
+        Clear();
+        string said = bar.FillReadyMade();
+        Check("registrazioni pronte: riempie solo le memorie vuote 2-5 e lascia il crescendo già fatto", said.Contains("2, 3, 4, 5") && !said.Contains("Crescendo"), said);
+        Press(memory1);
+        Check("registrazioni pronte: la memoria 1 è rimasta quella dell'organista", On() == "Principale 8, Ottava 4", On());
+        Press1("2");
+        Check("registrazioni pronte: la 2 è la più dolce delle nuove (flauti)", On() == "Subbasso 16, Principale 8, Bordone 8", On());
+        Press1("5");
+        Check("registrazioni pronte: la 5 è il ripieno", On() == "Subbasso 16, Principale 8, Ottava 4, Bordone 8", On());
+        Check("registrazioni pronte: premuto di nuovo non c'è niente da riempire", bar.FillReadyMade().StartsWith("Niente da riempire"));
+        Clear();
+
+        // ---- «Una tastiera»: each button of its box pressed, the choice read back and what the router would be told
+        var helps = new Controls.OneKeyboardButton(session);
+        Button Help(string text) => helps.Lines.GetLogicalDescendants().OfType<Button>().First(b => (b.Content as string) == text);
+        var keyboards = session.OneKeyboardManuals;
+        Check("una tastiera: le mani sul Grand'organo, i piedi sul Pedale, l'altra tastiera l'Espressivo", keyboards == new Ripieno.Player.Engine.Midi.OneKeyboard.Manuals(1, 0, 2), keyboards.ToString());
+        Check("una tastiera: all'inizio nessun aiuto", !session.OneKeyboardOn);
+        Press(Help("Basso ai piedi"));
+        Check("una tastiera: «Basso ai piedi» si accende", session.OneKeyboard.Bass && session.OneKeyboardOn);
+        Press(Help("Melodia in evidenza"));
+        Check("una tastiera: «Melodia in evidenza» scelta, il basso resta", session.OneKeyboard is { Bass: true, Right: Ripieno.Player.Engine.Midi.RightHand.Melody });
+        Press(Help("Tastiera divisa"));
+        Check("una tastiera: «Tastiera divisa» prende il posto della melodia", session.OneKeyboard.Right == Ripieno.Player.Engine.Midi.RightHand.Split);
+        Press(Help("−"));
+        Press(Help("−"));
+        Check("una tastiera: − due volte porta il primo tasto della destra a 58", session.OneKeyboard.Point == 58, session.OneKeyboard.Point.ToString());
+        Press(Help("+"));
+        Check("una tastiera: + lo riporta a 59", session.OneKeyboard.Point == 59, session.OneKeyboard.Point.ToString());
+
+        // The row as the organ page shows it, «Altro…» and «Una tastiera», drawn where RIPIENO_SCATTI_BARRA says (or the temporary folder)
         string shots = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_BARRA") is { Length: > 0 } s ? s : Path.Combine(Path.GetTempPath(), "ripieno-barra");
         Directory.CreateDirectory(shots);
         foreach (int width in new[] { 1280, 1920 })
         {
             var song = new Controls.SongBar(session);
-            var row = MainWindow.BottomRow(song, new Controls.MemoryBar(session));
+            var row = MainWindow.BottomRow(song, new Controls.MemoryBar(session), new Controls.OneKeyboardButton(session));
             await Shot(new Border { Padding = new global::Avalonia.Thickness(10, 6), VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Child = row }, width, 60, Path.Combine(shots, $"barra {width}.png"));
         }
         var more = new Controls.MemoryBar(session);
-        await Shot(new StackPanel { Children = { more.Extra } }, 900, 420, Path.Combine(shots, "altro.png"));
+        await Shot(new StackPanel { Children = { more.Extra } }, 900, 520, Path.Combine(shots, "altro.png"));
+        await Shot(new Border { Padding = new global::Avalonia.Thickness(32, 20), Child = helps.Lines }, 940, 240, Path.Combine(shots, "una tastiera.png"));
+        Press(Help("Mani insieme"));
+        Press(Help("Basso ai piedi"));
+        Check("una tastiera: tutto spento di nuovo", !session.OneKeyboardOn);
+        await Shot(new Border { Padding = new global::Avalonia.Thickness(32, 20), Child = helps.Lines }, 940, 240, Path.Combine(shots, "una tastiera spenta.png"));
         Console.WriteLine(shots);
         Console.WriteLine($"barra memorie: {(_barWrong == 0 ? "tutto ok" : _barWrong + " controlli SBAGLIATI")}");
         return _barWrong;

@@ -306,10 +306,7 @@ public class ConvolutionReverbTests(ITestOutputHelper output)
         var block = new float[2 * 480];
         for (int i = 0; i < 400; i++) room.Engine.Render(block);    // crossfade done, tail convolved a few times
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 400; i++) room.Engine.Render(block);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, allocated);
+        Assert.Equal(0, Allocations.EveryRound(() => { for (int i = 0; i < 400; i++) room.Engine.Render(block); }));
     }
 
     [Theory]

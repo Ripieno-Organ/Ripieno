@@ -580,6 +580,17 @@ impl Inner {
     pub fn manual_count(&self) -> usize {
         self.manuals.len()
     }
+
+    /// The MIDI notes a manual's keys answer to: the first and how many (None = no such manual).
+    pub fn manual_notes(&self, manual: usize) -> Option<(i32, i32)> {
+        self.manuals.get(manual).map(|m| (m.first_accessible_midi, m.midi_key.len() as i32))
+    }
+
+    /// Is this key of the manual held by the player (not by a coupler)?
+    #[cfg(test)]
+    pub fn held(&self, manual: usize, midi_note: i32) -> bool {
+        self.manuals.get(manual).is_some_and(|m| usize::try_from(midi_note - m.first_accessible_midi).ok().and_then(|i| m.midi_key.get(i)).is_some_and(|&v| v > 0))
+    }
 }
 
 pub struct Console {

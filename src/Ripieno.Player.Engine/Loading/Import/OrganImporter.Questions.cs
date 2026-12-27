@@ -1,3 +1,5 @@
+using Ripieno.Core.Io;
+
 namespace Ripieno.Player.Engine.Loading.Import;
 
 /// <summary>A question of the import to the user; the last answer is the one that changes nothing (also given by Esc).</summary>
@@ -122,7 +124,7 @@ public sealed partial class OrganImporter
         {
             var errors = source.Extract(entries, (_, _) => { }, e =>
             {
-                string target = Path.Combine(dir, Path.GetFileName(e.Path.Replace('/', '\\')));
+                string target = Path.Combine(dir, OrganPath.FileName(e.Path));
                 written.Add(target);
                 return new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
             }, cancel);

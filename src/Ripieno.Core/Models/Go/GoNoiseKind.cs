@@ -25,13 +25,13 @@ public static class GoNoise
     /// </summary>
     public static bool IsNoise(GoStop stop) => stop.NoiseKind != GoNoiseKind.None || SaysNoise(stop.Name);
 
-    /// <summary>True when a stop name says noise (any language the sets use), even of a kind <see cref="FromName"/> cannot tell.</summary>
+    /// <summary>True when a stop name says noise (any language the sets use), even of a kind <see cref="FromName"/> cannot tell: «Pedal action», «Great action» (Bureå Extended) are the trackers of a keyboard.</summary>
     public static bool SaysNoise(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         string n = name.ToUpperInvariant();
         return n.Contains("NOISE") || n.Contains("RUMOR") || n.Contains("TRACKER") || SaysBlower(name)
-            || n.Contains("KEY ACTION") || n.Contains("GERÄUSCH") || n.Contains("BRUIT");
+            || n.Contains("KEY ACTION") || n.TrimEnd().EndsWith(" ACTION", StringComparison.Ordinal) || n.Contains("GERÄUSCH") || n.Contains("BRUIT");
     }
 
     /// <summary>

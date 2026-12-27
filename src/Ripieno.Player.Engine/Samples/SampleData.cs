@@ -179,8 +179,56 @@ public sealed class SampleData
     /// </summary>
     public (int Amplitude, int Derivative, int Peak) Levels => _levels ??= ComputeLevels();
 
+    /// <summary>
+    /// The levels of frames held in an array (interleaved when stereo): what <see cref="Levels"/> gives for a sample whole in
+    /// memory. One and two channels have their own loop (25 Dec 2026: an import spent more time here than coding the sample).
+    /// </summary>
+    public static (int Amplitude, int Derivative, int Peak) LevelsOf(ReadOnlySpan<short> data, int channels)
+    {
+        int amplitude = 0, derivative = 0, peak = 0, prev = 0;
+        if (channels == 1)
+        {
+            for (int i = 0; i < data.Length; i++)
+            {
+                int f = data[i];
+                amplitude = Math.Max(amplitude, Math.Abs(f));
+                if (i != 0) derivative = Math.Max(derivative, Math.Abs(f - prev));
+                prev = f;
+            }
+            return (amplitude, derivative, amplitude);
+        }
+        if (channels == 2)
+        {
+            data = data[..(data.Length & ~1)];
+            for (int i = 0; i < data.Length; i += 2)
+            {
+                int l = data[i], r = data[i + 1], f = l + r;
+                peak = Math.Max(peak, Math.Max(Math.Abs(l), Math.Abs(r)));
+                amplitude = Math.Max(amplitude, Math.Abs(f));
+                if (i != 0) derivative = Math.Max(derivative, Math.Abs(f - prev));
+                prev = f;
+            }
+            return (amplitude, derivative, peak);
+        }
+        for (int i = 0; i + channels <= data.Length; i += channels)
+        {
+            int f = 0;
+            for (int c = 0; c < channels; c++)
+            {
+                f += data[i + c];
+                peak = Math.Max(peak, Math.Abs((int)data[i + c]));
+            }
+            amplitude = Math.Max(amplitude, Math.Abs(f));
+            if (i != 0) derivative = Math.Max(derivative, Math.Abs(f - prev));
+            prev = f;
+        }
+        return (amplitude, derivative, peak);
+    }
+
     private (int, int, int) ComputeLevels()
     {
+        // Whole in its array: the plain measure. Otherwise (read on demand, a tail kept as Opus) frame by frame through the views
+        if (_resident == null && Demand == null && Tail == null) return LevelsOf(Data, Channels);
         int amplitude = 0, derivative = 0, peak = 0, prev = 0;
         for (int i = 0; i < Frames; i++)
         {

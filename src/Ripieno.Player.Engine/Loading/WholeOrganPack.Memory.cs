@@ -54,6 +54,33 @@ public sealed partial class WholeOrganPack
         }
     }
 
+    private Dictionary<string, AnalysisCache.SampleMeasure>? _sampleMeasures;
+
+    /// <summary>
+    /// What was measured of the sample <paramref name="key"/> when it was imported (<see cref="AnalysisCache.MeasuredAtImport"/>),
+    /// from the package that holds the sample; null when that one has nothing of it.
+    /// </summary>
+    internal AnalysisCache.SampleMeasure? SampleMeasure(string key)
+    {
+        if (_bySource != null) return SourceKey(key) is { } at ? at.Source.SampleMeasure(at.Key) : null;
+        if (_entries.ContainsKey(key)) return OwnSampleMeasure(key);
+        foreach (var source in _sources)
+            if (source._entries.ContainsKey(key)) return source.OwnSampleMeasure(key);
+        return null;
+    }
+
+    private AnalysisCache.SampleMeasure? OwnSampleMeasure(string key)
+    {
+        if (_sampleMeasures == null)
+        {
+            byte[]? bytes = null;
+            try { bytes = ReadMeasure(AnalysisCache.SampleMeasuresName); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException) { EngineLog.Report("misure fatte all'importazione non lette " + FilePath, ex); }
+            _sampleMeasures = AnalysisCache.UnpackSampleMeasures(bytes);
+        }
+        return _sampleMeasures.GetValueOrDefault(key);
+    }
+
     /// <summary>A measure the package keeps under <paramref name="name"/>, null when it has none.</summary>
     internal byte[]? ReadMeasure(string name) => ReadMemory(MeasuresPrefix + name);
 

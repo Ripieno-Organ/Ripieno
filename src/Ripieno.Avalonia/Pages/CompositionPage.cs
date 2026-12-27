@@ -38,15 +38,18 @@ internal sealed class CompositionPage
     public Control View => _frame;
 
     /// <summary>For the pictures of the pages (--scatti): the page on a composition already made, at step 1 with a source shown, or at step 2.</summary>
-    internal static CompositionPage ForShots(OrganSession session, IReadOnlyList<(string Cache, string Name)> caches, OrganComposition c, BuiltOrgan? built, bool finish, bool look = false)
+    /// <param name="shown">The organ shown at step 1, an index of the composition's sources.</param>
+    /// <param name="target">The division shown at step 1 (0 = the pedal).</param>
+    internal static CompositionPage ForShots(OrganSession session, IReadOnlyList<(string Cache, string Name)> caches, OrganComposition c, BuiltOrgan? built, bool finish, bool look = false, int shown = 0, int target = 1)
     {
         var page = new CompositionPage(session, caches, _ => { }) { _c = c, _built = built };
         page._manuals = Math.Max(1, c.Divisions.Count - 1);
         page._ids = c.Sources.Count;
         if (c.Sources.Count > 0)
         {
-            page._shownCache = c.Sources[0].Cache;
-            page._shown = page.OpenSource(c.Sources[0].Cache, c.Sources[0].OrganName);
+            page._shownCache = c.Sources[shown].Cache;
+            page._shown = page.OpenSource(c.Sources[shown].Cache, c.Sources[shown].OrganName);
+            page.Show(target);
         }
         if (look) page.ShowLook(); else if (finish) page.ShowFinish(); else page.ShowStops();
         return page;
@@ -117,7 +120,7 @@ internal sealed class CompositionPage
     private readonly StackPanel _sourceStops = new() { Spacing = 4 };
     private readonly StackPanel _console = new() { Spacing = 4 };
     private readonly WrapPanel _targets = new();
-    private readonly TextBlock _hint = Look.Muted13("");
+    private readonly TextBlock _hint = Look.Text("", 13, Look.Muted);   // wrapped: the advice on similar organs is longer than the page
     private TextBox? _name;
 
     private void ShowStops()
@@ -134,7 +137,8 @@ internal sealed class CompositionPage
         _name = Look.ClassicTextBox(320, 38);
         _name.Text = _c.Name;
         _name.PlaceholderText = L.T("Scrivi il nome (obbligatorio)");
-        _name.TextChanged += (_, _) => _c.Name = _name.Text ?? "";
+        var (named, box) = (_c, _name);   // (told late: by then the page may show another composition, ForShots)
+        box.TextChanged += (_, _) => named.Name = box.Text ?? "";
 
         _organs.Children.Clear();
         foreach (var (cache, name) in _caches)
@@ -144,6 +148,7 @@ internal sealed class CompositionPage
             chip.HorizontalContentAlignment = HorizontalAlignment.Left;
             chip.Margin = new Thickness(0);
             chip.Tag = cache;
+            Look.ChipLit(chip, string.Equals(cache, _shownCache, StringComparison.OrdinalIgnoreCase));   // back from step 2: still the one shown
             _organs.Children.Add(chip);
         }
         if (_caches.Count == 0) _organs.Children.Add(Look.Text(L.T("Nessuna cache di organo nella libreria: carica prima qualche organo."), 14, Look.Muted));
@@ -369,12 +374,10 @@ internal sealed class CompositionPage
             return;
         }
         _c.Name = _c.Name.Trim();
-        var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 10, Margin = new Thickness(0, 16, 0, 0) };
-        var text = Look.Text(L.T("Misuro l'altezza e il livello di ogni canna dei registri scelti, una volta sola…"), 17);
         bool stop = false;
         using var cts = new CancellationTokenSource();
-        _frame.Child = Look.Page(L.T("Crea composizione"), new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { text, bar } },
-            Look.Button(L.T("Annulla"), clicked: () => { stop = true; cts.Cancel(); }));
+        var (measuring, report) = Measuring(() => { stop = true; cts.Cancel(); });
+        _frame.Child = measuring;
         string probe = Path.Combine(Path.GetTempPath(), "ripieno-composizione-" + Guid.NewGuid().ToString("N") + OrganComposition.Extension);
         try
         {
@@ -385,7 +388,7 @@ internal sealed class CompositionPage
                 _drawing = null;
                 _c.Write(probe);
                 using var pack = WholeOrganPack.TryOpen(probe) ?? throw new InvalidDataException(L.T("Una delle cache non si apre."));
-                CompositionMeasurer.Measure(_c, _built, sources, pack, new Progress<double>(f => Dispatcher.UIThread.Post(() => bar.Value = f)), cts.Token);
+                CompositionMeasurer.Measure(_c, _built, sources, pack, new Progress<double>(f => Dispatcher.UIThread.Post(() => report(f))), cts.Token);
             }, cts.Token);
         }
         catch (OperationCanceledException) { ShowStops(); return; }
@@ -403,6 +406,15 @@ internal sealed class CompositionPage
         if (_c.SourceMeasures.TryGetValue(most.Id, out var m)) _c.PitchHz = Math.Round(m.PitchHz, 1);
         if (_c.Couplers.Count == 0) DefaultCouplers();
         ShowFinish();
+    }
+
+    /// <summary>The page shown while the stops are measured, and what moves its bar (0-1).</summary>
+    internal static (Control View, Action<double> Report) Measuring(Action cancel)
+    {
+        var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 10, Foreground = Look.Brass, Background = Look.PanelHi, Margin = new Thickness(0, 16, 0, 0) };
+        var text = Look.Text(L.T("Misuro l'altezza e il livello di ogni canna dei registri scelti, una volta sola…"), 17);
+        return (Look.Page(L.T("Crea composizione"), new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { text, bar } },
+            Look.Button(L.T("Annulla"), clicked: cancel)), f => bar.Value = f);
     }
 
     private static string Roman(int n) => n switch { 1 => "I", 2 => "II", 3 => "III", 4 => "IV", _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture) };
@@ -445,11 +457,11 @@ internal sealed class CompositionPage
         {
             if (!_c.SourceMeasures.TryGetValue(s.Id, out var m)) continue;
             double hz = Math.Round(m.PitchHz, 1);
-            pitches.Children.Add(Toggle($"{s.OrganName}: La {hz:0.0} Hz", Math.Abs(_c.PitchHz - hz) < 0.05, () => { _c.PitchHz = hz; ShowFinish(); }));
+            pitches.Children.Add(Toggle($"{s.OrganName}: {L.F("La {0} Hz", hz.ToString("0.0"))}", Math.Abs(_c.PitchHz - hz) < 0.05, () => { _c.PitchHz = hz; ShowFinish(); }));
             seen.Add(hz);
         }
         foreach (double hz in new[] { 440.0, 415.0 }.Where(h => !seen.Contains(h)))
-            pitches.Children.Add(Toggle($"La {hz:0} Hz", Math.Abs(_c.PitchHz - hz) < 0.05, () => { _c.PitchHz = hz; ShowFinish(); }));
+            pitches.Children.Add(Toggle(L.F("La {0} Hz", hz), Math.Abs(_c.PitchHz - hz) < 0.05, () => { _c.PitchHz = hz; ShowFinish(); }));
         left.Children.Add(pitches);
         double far = _c.SourceMeasures.Values.Select(v => Math.Abs(1200 * Math.Log2(_c.PitchHz / v.PitchHz))).DefaultIfEmpty(0).Max();
         if (far > 40) left.Children.Add(Look.Text(L.F("Un organo è a {0:0} cent dal La scelto: lo riaccordo, il suo timbro cambia appena.", far), 13, Look.Brass));

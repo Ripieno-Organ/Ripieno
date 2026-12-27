@@ -39,7 +39,8 @@ public class OrguePackagerTests : IDisposable
 
     private void WriteFile(string relativeToRoot, byte[] content)
     {
-        string p = Path.Combine(_root, relativeToRoot);
+        // named the Windows way («Samples\Principale\036.wav»): on Linux that would be one file name
+        string p = Path.Combine(_root, Ripieno.Core.Io.OrganPath.Local(relativeToRoot));
         Directory.CreateDirectory(Path.GetDirectoryName(p)!);
         File.WriteAllBytes(p, content);
     }

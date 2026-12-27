@@ -186,7 +186,10 @@ public sealed class Rust3DView : Panel, IConsole3DView
     private void DrawPicture(DrawingContext context)
     {
         if (_picture is not { } picture) return;
-        var area = new Rect(Bounds.Size);
+        // A picture of the size before (the view just grew or shrank): never stretched, as high as the view and in the
+        // middle, as the camera frames the organ, until the next one is drawn (25 Dec 2026, user: «viene schiacciato»)
+        double wide = Bounds.Height * picture.PixelSize.Width / picture.PixelSize.Height;
+        var area = Math.Abs(wide - Bounds.Width) <= 2 ? new Rect(Bounds.Size) : new Rect((Bounds.Width - wide) / 2, 0, wide, Bounds.Height);
         if (_shape is { Count: >= 3 } shape)
         {
             var outline = new StreamGeometry();
@@ -199,7 +202,9 @@ public sealed class Rust3DView : Panel, IConsole3DView
             using (context.PushGeometryClip(outline))
                 context.DrawImage(picture, area);
         }
-        else context.DrawImage(picture, area);
+        else
+            using (context.PushClip(new Rect(Bounds.Size)))
+                context.DrawImage(picture, area);
     }
 
     public Control Element => this;

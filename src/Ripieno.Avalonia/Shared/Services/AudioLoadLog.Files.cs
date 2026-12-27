@@ -12,7 +12,13 @@ public sealed partial class AudioLoadLog
 {
     private const long MaxBytes = 1_000_000;
 
-    public static string FilePath => Path.Combine(PlayerSettings.Folder, "audio-log.txt");
+    public static string FilePath => FileForTests ?? Path.Combine(PlayerSettings.Folder, "audio-log.txt");
+
+    /// <summary>
+    /// The unit tests write here instead (25 Dec 2026): the broken theme and the broken canto they make on purpose went into
+    /// the user's own log, and «Controlla Ripieno» then counted them as errors of the day on a developer's PC.
+    /// </summary>
+    internal static string? FileForTests { get; set; }
 
     /// <summary>
     /// An error from a thread that has no window to show it (MIDI callback, MIDI file, recording, the

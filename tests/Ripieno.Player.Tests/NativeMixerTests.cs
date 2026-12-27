@@ -157,8 +157,6 @@ public class NativeMixerTests(ITestOutputHelper output)
         for (int p = 0; p < pipes; p++) engine.PipeOn(p);
         var buffer = new float[Block * 2];
         for (int i = 0; i < 20; i++) engine.Render(buffer);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) engine.Render(buffer);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, Allocations.EveryRound(() => { for (int i = 0; i < 200; i++) engine.Render(buffer); }));
     }
 }

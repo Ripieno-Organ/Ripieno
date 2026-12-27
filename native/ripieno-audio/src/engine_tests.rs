@@ -210,6 +210,53 @@ fn sample_voices_render_as_before() {
 /// `render_sample_plans` on the engine of 1c516be (ABI 12), before the synthetic voice.
 const SAMPLES_BEFORE: u64 = 0xc971_7e84_8c87_299d;
 
+/// Every kind of voice in stretches against the same one frame by frame: the bits of the sound and the state left behind.
+#[test]
+fn stretches_play_the_same_bits_as_frame_by_frame() {
+    init_table();
+    let mut d = Dice(11);
+    let (mut held, mut late) = (0, 0);
+    // SAFETY: a plain C structure read as the bytes it is made of
+    let bytes = |v: &Voice| unsafe { std::slice::from_raw_parts(v as *const Voice as *const u8, size_of::<Voice>()).to_vec() };
+    for ch in [1usize, 2] {
+        for case in 0..600usize {
+            let (a, l) = sample(&mut d, 2500 + 37 * (case % 50), ch, 21.0 + case as f64);
+            let mut v = sample_voice(&a, if case % 2 == 0 { Some(&l) } else { None }, ch as i32, 1);
+            v.polyphase = (case % 3) as i32;
+            v.pos = (d.next() % 900) as f64 + 0.37;
+            v.step = 0.3 + 1.9 * d.unit() as f64;
+            match case % 7 {
+                0 => { v.smooth_loop = 1; v.loop_crossfade = 100; }
+                1 => { v.loop_end = -1; v.is_release = 1; v.decay_delta = -1.0 / 3000.0; }
+                2 => { v.fade = 0.0; v.fade_delta = 1.0 / 700.0; }
+                3 => { v.fade_delta = -1.0 / 900.0; }
+                4 => { v.loop_end = -1; v.is_release = 1; v.ext_start = 1200; v.ext_decay = 0.0004; }
+                5 => { v.pending = 1; v.read_end = 1900; v.loop_end = -1; v.is_release = (case % 2) as i32; }
+                // A note held on its start: read back and forth over 0.15 s of a sample at 4000 Hz, until the rest comes
+                _ => { v.pending = 1; v.read_end = 1900; v.sample_rate = 4000; }
+            }
+            let mut o = v;
+            for b in 0..14 {
+                let n = [512, 100, 256, 7, 480][(b + case) % 5];
+                let (mut x, mut y) = (vec![0.01f32; 2 * n], vec![0.01f32; 2 * n]);
+                let (g, p, s) = (0.4 + 0.1 * d.unit(), 0.98 + 0.04 * d.unit() as f64, if case % 4 == 0 { 0.5 * d.unit() } else { 0.0 });
+                let (r1, r2) = (v.mix(&mut x, g, p, 0.7, 0.8, s), o.mix_as::<false>(&mut y, g, p, 0.7, 0.8, s));
+                assert_eq!(r1, r2, "channels {ch}, case {case}, block {b}: the end");
+                for k in 0..2 * n {
+                    assert_eq!(x[k].to_bits(), y[k].to_bits(), "channels {ch}, case {case}, block {b}, sample {k}: {} {}", x[k], y[k]);
+                }
+                // The whole state, byte by byte (no padding in it): position, fades, peaks, envelope, shade, counters of what came late
+                assert!(bytes(&v) == bytes(&o), "channels {ch}, case {case}, block {b}: the state left behind");
+                if v.pending == 1 && b == 7 { v.pending = 0; o.pending = 0; v.read_end = v.end; o.read_end = v.end; }
+                if !r1 { break; }
+            }
+            held += v.held_frames;
+            late += v.missed_frames + v.cut_releases as i64;
+        }
+    }
+    assert!(held > 0 && late > 0, "the cases of a sample that comes late were not met: held {held}, late {late}");
+}
+
 /// A voice playing a synthetic pipe, put in slot `slot`.
 #[allow(clippy::too_many_arguments)]
 fn synth_voice(engine: &Engine, slot: usize, lane: i32, gain: f32, pan: (f32, f32), shade: (f32, f32), key_up: bool, generation: u32, synth: *mut SynthVoice, table: &PipeTable) {
@@ -388,4 +435,35 @@ fn many_synthetic_pipes_over_the_threads() {
     println!("{VOICES} voci sintetiche: scarto massimo {worst:.2e} su {loudest:.3}");
     assert!(worst < 1e-5 * loudest.max(1e-3), "{worst} against {loudest}");
     drop(engine); // (and the states with it)
+}
+
+/// A block on two threads that is behind wakes the others, and every voice is still mixed once; one in time wakes nobody.
+#[test]
+fn a_block_behind_calls_the_threads_left_asleep() {
+    use crate::mixer::{Job, Mixer, Reserve};
+    init_table();
+    let mut d = Dice(5);
+    let (a, _) = sample(&mut d, 4000, 2, 40.0);
+    let play = |threads: i32, reserve: Option<Reserve>| {
+        let mut mixer = Mixer::new();
+        let mut voices: Vec<Voice> = (0..300).map(|_| sample_voice(&a, None, 2, 1)).collect();
+        let mut out = vec![0f32; 2 * 256];
+        for _ in 0..20 {
+            out.fill(0.0);
+            let mut jobs: Vec<Job> = voices.iter_mut().map(|v| Job { voice: v, target_pitch: 1.0, target_gain: 0.5, target_pan_l: 0.7, target_pan_r: 0.7, target_shade: 0.0, lane: 0, alive: 1 }).collect();
+            // SAFETY: every job has its own voice and the one lane fits
+            assert_eq!(unsafe { mixer.mix(&mut jobs, &mut out, 256, threads, reserve) }, 300);
+        }
+        (out, mixer.called())
+    };
+    let (alone, _) = play(1, None);
+    for (after, called) in [(0.0, true), (1000.0, false)] {
+        let (out, was) = play(2, Some(Reserve { threads: 8, after }));
+        if std::thread::available_parallelism().map_or(1, |n| n.get()) > 1 {
+            assert_eq!(was, called);
+        }
+        for (x, y) in out.iter().zip(&alone) {
+            assert!((x - y).abs() < 1e-3 * (1.0 + y.abs()), "{x} {y}");
+        }
+    }
 }

@@ -224,11 +224,11 @@ public static class ChoirParts
     /// at time 0; the organ's notes when <paramref name="organ"/>, and every part of <paramref name="voices"/> on a track of
     /// its own named <see cref="TrackName"/> (channel 16, so nothing of the organ is mistaken for it). Words, tempo, metre
     /// and key are kept for the stand. Notes held over the last bar end with it; notes held into the first bar (a tie
-    /// over the barline) sound from its start. Made of <see cref="WithVoices"/>, <see cref="Sounding"/> and <see cref="Cut"/>.
+    /// over the barline) sound from its start. <paramref name="fromBeat"/> and <paramref name="toBeat"/> as in <see cref="Cut"/>. Made of <see cref="WithVoices"/>, <see cref="Sounding"/> and <see cref="Cut"/>.
     /// </summary>
     public static MidiSong Rehearsal(MidiSong song, IReadOnlyList<ChoirLine> lines, IReadOnlyDictionary<ChoirVoice, string> parts,
-                                     IReadOnlyCollection<ChoirVoice> voices, bool organ, int fromBar, int toBar) =>
-        Cut(Sounding(WithVoices(song, lines, parts, voices), organ), fromBar, toBar);
+                                     IReadOnlyCollection<ChoirVoice> voices, bool organ, int fromBar, int toBar, int fromBeat = 1, int toBeat = 0) =>
+        Cut(Sounding(WithVoices(song, lines, parts, voices), organ), fromBar, toBar, fromBeat, toBeat);
 
     /// <summary>
     /// <paramref name="song"/> with every part of <paramref name="voices"/> on a track of its own after the song's tracks
@@ -285,14 +285,17 @@ public static class ChoirParts
     /// Bars <paramref name="fromBar"/>..<paramref name="toBar"/> of <paramref name="song"/>, starting at time 0: notes,
     /// words and markers. A note held over the last bar ends with it - the breath before, when it was being held over a
     /// phrase-end rest (<see cref="MidiSong.WrittenEnd"/>): the music goes on or starts again there. A note held into the
-    /// first bar sounds from its start.
+    /// first bar sounds from its start. With <paramref name="fromBeat"/> it starts at that beat of the first bar, which becomes
+    /// an upbeat; with <paramref name="toBeat"/> it ends before that beat of the last one, 0 = the whole bar - the beats of a
+    /// <see cref="CantoSection"/>, whose place in the music <see cref="CantoEdit.Span"/> knows.
     /// </summary>
-    public static MidiSong Cut(MidiSong song, int fromBar, int toBar)
+    public static MidiSong Cut(MidiSong song, int fromBar, int toBar, int fromBeat = 1, int toBeat = 0)
     {
         var bars = new BarMap(song);
         fromBar = Math.Clamp(fromBar, 1, Math.Max(1, bars.Count));
         toBar = Math.Clamp(toBar, fromBar, Math.Max(1, bars.Count));
-        long from = bars.TickAt(fromBar), to = bars.TickAt(toBar + 1);
+        var (from, to) = CantoEdit.Span(new CantoSection { FromBar = fromBar, FromBeat = fromBeat, ToBar = toBar, ToBeat = toBeat }, bars);
+        if (to <= from) (from, to) = (bars.TickAt(fromBar), bars.TickAt(toBar + 1));   // beats of a score changed since: the whole bars
         double zero = song.SecondsAt(from);
         var events = new List<(long Tick, int Order, MidiSongEvent Event)>();
         MidiSongEvent At(long tick, MidiSongEvent e) => e with { Tick = tick - from, Seconds = song.SecondsAt(tick) - zero };
@@ -352,7 +355,7 @@ public static class ChoirParts
             Tempos = Shift(song.Tempos, t => t.Tick, (t, k) => (k, t.MicrosPerQuarter), from, to),
             TimeSignatures = Shift(song.TimeSignatures, t => t.Tick, (t, k) => t with { Tick = k }, from, to),
             KeySignatures = Shift(song.KeySignatures, t => t.Tick, (t, k) => t with { Tick = k }, from, to),
-            BarStarts = Enumerable.Range(fromBar, toBar - fromBar + 1).Select(b => bars.TickAt(b) - from).ToList(),
+            BarStarts = Enumerable.Range(fromBar, toBar - fromBar + 1).Select(b => bars.TickAt(b)).Where(t => t < to).Select(t => Math.Max(0, t - from)).ToList(),
         };
     }
 

@@ -194,7 +194,7 @@ public sealed class PlayerSettings
     /// <summary>The data folders were made once (Canti, Organi, Cache in <see cref="DataFolder"/>): never forced again.</summary>
     public bool DataFoldersMade { get; set; }
 
-    /// <summary>"it" or "en" (12 Nov 2026); null until the first start asked it.</summary>
+    /// <summary>"it", "en", "hu"... (12 Nov 2026, the codes of Languages); null until the first start asked it.</summary>
     public string? Language { get; set; }
 
     /// <summary>
@@ -401,6 +401,9 @@ public sealed class PlayerSettings
 
     /// <summary>Key of a keyboard layout: the number of manuals (pedalboard included) and "p" when there is a pedalboard.</summary>
     public static string GlobalKey(int manualCount, bool hasPedals) => manualCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + (hasPedals ? "p" : "");
+
+    /// <summary>Per organ file: the helps of «Una tastiera sola» the organist chose there (<see cref="OneKeyboard"/>); none kept = all off.</summary>
+    public Dictionary<string, OneKeyboard> OneKeyboards { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Per organ file: device, channel and controller of each enclosure.</summary>
     public Dictionary<string, EnclosureMidiBinding[]> EnclosureMidi { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -616,11 +619,7 @@ public sealed class PlayerSettings
     public int[] ChannelsFor(string organPath, int manualCount, bool hasPedals)
     {
         if (ManualChannels.TryGetValue(organPath, out var saved) && saved.Length == manualCount) return saved;
-        var channels = new int[manualCount];
-        int next = 1;
-        for (int i = hasPedals ? 1 : 0; i < manualCount; i++) channels[i] = next++;
-        if (hasPedals && manualCount > 0) channels[0] = next;
-        return channels;
+        return ConsoleMidi.UsualChannels(manualCount, hasPedals);
     }
 
     /// <summary>The device and channel of each manual; channels saved by older versions listen to any device.</summary>
@@ -649,16 +648,7 @@ public sealed class PlayerSettings
         }
         var console = GlobalManualMidi.FirstOrDefault(kv => kv.Value.Length > 0);
         if (console.Value == null) return null;
-        // The console's keyboards from the lowest up, its pedalboard to the pedalboard; what the organ has more than the
-        // console stays unconnected (16 Nov 2026, user: «4 o più: partendo dal basso sempre e l'ultima in alto rimane non
-        // assegnata»), to be given a keyboard in the organ's own settings
-        bool consolePedal = console.Key.EndsWith('p');
-        var result = new MidiBinding[manualCount];
-        int savedFirst = consolePedal ? 1 : 0, organFirst = hasPedals ? 1 : 0;
-        if (hasPedals) result[0] = consolePedal ? console.Value[0] : MidiBinding.None;
-        for (int m = 0; organFirst + m < manualCount; m++)
-            result[organFirst + m] = savedFirst + m < console.Value.Length ? console.Value[savedFirst + m] : MidiBinding.None;
-        return result;
+        return ConsoleMidi.Onto(console.Value, console.Key.EndsWith('p'), manualCount, hasPedals);
     }
 
     public EnclosureMidiBinding[] EnclosureBindingsFor(string organPath, int enclosureCount)
@@ -670,8 +660,7 @@ public sealed class PlayerSettings
     public int[] ControllersFor(string organPath, int enclosureCount)
     {
         if (EnclosureControllers.TryGetValue(organPath, out var saved) && saved.Length == enclosureCount) return saved;
-        int[] defaults = [11, 7, 1, 4];
-        return Enumerable.Range(0, enclosureCount).Select(i => i < defaults.Length ? defaults[i] : 0).ToArray();
+        return ConsoleMidi.UsualControllers(enclosureCount);
     }
 }
 

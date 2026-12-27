@@ -349,6 +349,30 @@ public class ReadAlongClockTests
     }
 
     [Fact]
+    public void After_a_stop_the_bass_of_the_next_chord_carries_on_from_there_at_the_same_tempo()
+    {
+        // four chords, then a melody that goes down to the bass note of the third one
+        var notes = Piece((72, 0, 1), (48, 0, 1), (74, 1, 2), (50, 1, 2), (76, 2, 3), (52, 2, 3), (77, 3, 4), (53, 3, 4), (52, 10, 11), (50, 11, 12));
+        var clock = new ReadAlongClock(notes, 12, 1);
+        foreach (var (top, bass) in new[] { (72, 48), (74, 50) })
+        {
+            clock.Press(top);
+            clock.Press(bass);
+            Wait(clock, 1, keyDown: true);
+        }
+        Wait(clock, ReadAlongClock.QuietSeconds + 2, keyDown: false);
+        Assert.Equal(ReadAlongState.Stopped, clock.State);
+        clock.Press(52);
+        clock.Press(76);
+        Wait(clock, 1, keyDown: true);
+        Assert.InRange(clock.Position, 2.5, 3.1);
+        clock.Press(77);
+        Wait(clock, 0.2, keyDown: true);
+        Assert.InRange(clock.Position, 3, 3.4);
+        Assert.InRange(clock.Rate, 0.9, 1.1);   // the pause is not the organist's tempo
+    }
+
+    [Fact]
     public void With_all_the_notes_leading_a_piece_whose_top_line_is_not_played_is_followed()
     {
         // a voice (84 86 88 89) over the organ's chords: the organist plays the organ only

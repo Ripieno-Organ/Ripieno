@@ -155,7 +155,7 @@ public sealed partial class MainWindow
     private async Task<bool> AskPackageFolderAsync(string organPath)
     {
         // The session sets the folders where caches are looked for (from the settings)
-        await SessionAsync();
+        if (await SessionOrTellAsync() is null) return false;
         OrganSession.NextPackageFolder = null;   // a choice left by a load that never started does not go to another organ
         if (!PackageFolderChoice.NeedsAsking(_settings, organPath)) return true;
         if (await PackageFolderChoice.AskAsync(this, _settings, Path.GetFileNameWithoutExtension(organPath), null, 0) is not { } folder) return false;

@@ -412,7 +412,9 @@ public sealed class MicrophoneSimulatorTests(Xunit.Abstractions.ITestOutputHelpe
         var simulation = new MicrophoneSimulation("DIR", ["DIST"], [true, false], new ImpulseResponse(impulse, impulse.ToArray(), Rate), "");
         engine.SetMicrophoneSimulation(organ, simulation);
         Render(engine, 0.01);
-        for (int i = 0; i < 200 && engine.MicrophoneSimulationBuilding; i++) Thread.Sleep(10);
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (engine.MicrophoneSimulationBuilding && wait.Elapsed.TotalSeconds < 20) Thread.Sleep(5);
+        Assert.False(engine.MicrophoneSimulationBuilding);
         Render(engine, 0.1);   // the response fades in over 50 ms
 
         double Level(int pipe)
@@ -450,7 +452,9 @@ public sealed class MicrophoneSimulatorTests(Xunit.Abstractions.ITestOutputHelpe
         double Level()
         {
             Render(engine, 0.01);
-            for (int i = 0; i < 200 && engine.MicrophoneSimulationBuilding; i++) Thread.Sleep(10);
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while (engine.MicrophoneSimulationBuilding && wait.Elapsed.TotalSeconds < 20) Thread.Sleep(5);
+            Assert.False(engine.MicrophoneSimulationBuilding);
             var output = Render(engine, 0.3);   // the change fades over 50 ms
             return Math.Sqrt(output.Skip(output.Length / 2).Average(v => (double)v * v));
         }

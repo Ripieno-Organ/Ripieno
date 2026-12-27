@@ -23,9 +23,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use crate::governor::{Governing, fresh_extra, weight};
+use crate::governor::{FINE_COST, Governing, fresh_extra, weight};
 use crate::keys::{KeyEvent, KeyQueue, KeySettings, Meta, NetRandom, Organ};
-use crate::mixer::{Job, Mixer};
+use crate::crew::{CALL_AT, Crew};
+use crate::mixer::{Job, Mixer, PHONE, Reserve};
 use crate::places::Places;
 use crate::post::{Limiter, Tilt};
 use crate::reverb::Reverb;
@@ -474,6 +475,8 @@ pub(crate) struct Audio {
     job_slot: Vec<u32>,
     lanes: Vec<f32>,
     mixer: Mixer,
+    /// How many of the mixer's threads the next block takes, when the plan leaves the choice.
+    pub(crate) crew: Crew,
     tilt: Tilt,
     /// The tilt of the buses after the first.
     tilts: [Tilt; MAX_BUSES - 1],
@@ -596,6 +599,7 @@ impl Engine {
                 places: std::ptr::null_mut(),
                 places_bypass: false,
                 mixer: Mixer::new(),
+                crew: Crew::new(),
                 tilt: Tilt::default(),
                 limiter: Limiter::default(),
                 reverb: Stage::new(),
@@ -697,9 +701,13 @@ impl Engine {
         unsafe {
             let states = &mut *self.states.get();
             let alive = &mut *self.states_alive.get();
-            states[..audio.high].copy_from_slice(&audio.slots[..audio.high]);
+            // Only what sounds, and once more what has just ended: an empty slot has not changed since (26 Dec 2026, home PC:
+            // 3100 slots for 450 voices, all of them copied at every block cost 1 % of a core)
             for s in 0..audio.high {
-                alive[s] = audio.alive[s] as i32;
+                if audio.alive[s] || alive[s] != 0 {
+                    states[s] = audio.slots[s];
+                    alive[s] = audio.alive[s] as i32;
+                }
             }
             std::ptr::write_volatile(self.published.get(), audio.out);
         }
@@ -884,11 +892,21 @@ impl Engine {
 
         // The governor learns from the block as it forecast it: the voices just started count for more
         weighed += fresh_extra(fresh, weighed);
+        // As few threads as the block needs, unless the plan asks for a number (a phone takes all it may: not measured there)
+        let seconds = frames as f64 / audio.rate.max(1) as f64;
+        let filter = if polyphase == 2 { FINE_COST } else { 1.0 };
+        let ceiling = audio.mixer.most_for(audio.jobs.len(), audio.threads);
+        let choice = audio.threads <= 0 && !PHONE;
+        let threads = if choice { audio.crew.choose(weighed, filter, ceiling, seconds) } else { ceiling };
+        let reserve = (threads < ceiling).then_some(Reserve { threads: ceiling, after: CALL_AT * seconds });
+        let mut mixing = 0.0;
 
         if total > 1 {
             let lanes = &mut audio.lanes[..total * 2 * frames];
             lanes.fill(0.0);
-            unsafe { audio.mixer.mix(&mut audio.jobs, lanes, frames, audio.threads) };
+            let from = Instant::now();
+            unsafe { audio.mixer.mix(&mut audio.jobs, lanes, frames, threads as i32, reserve) };
+            mixing = from.elapsed().as_secs_f64() / seconds;
             let (first, rears) = lanes.split_at_mut(lane_count * 2 * frames);
             if lane_count > 1 {
                 let (first, seated) = first.split_at_mut(4 * frames);
@@ -913,7 +931,9 @@ impl Engine {
                 main.copy_from_slice(first);
             }
         } else if !audio.jobs.is_empty() {
-            unsafe { audio.mixer.mix(&mut audio.jobs, main, frames, audio.threads) };
+            let from = Instant::now();
+            unsafe { audio.mixer.mix(&mut audio.jobs, main, frames, threads as i32, reserve) };
+            mixing = from.elapsed().as_secs_f64() / seconds;
         }
         for k in 0..audio.jobs.len() {
             if audio.jobs[k].alive == 0 {
@@ -1000,7 +1020,19 @@ impl Engine {
         }
         audio.out.worst_nanos = audio.out.worst_nanos.max(audio.out.block_nanos);
         let load = audio.out.block_nanos as f64 * 1e-9 * audio.rate.max(1) as f64 / frames.max(1) as f64;
-        audio.governed(load, weighed, frames, mix_peak, polyphase);
+        let mut told = load;
+        if choice {
+            audio.crew.learn(threads, weighed, filter, mixing, load - mixing, seconds);
+            // The governor counts in blocks mixed by all the threads: late with fewer of them, it is threads that are missing
+            told = load - mixing + audio.crew.at_ceiling(threads, ceiling, mixing);
+            if load > 1.0 && threads < ceiling {
+                audio.crew.late(ceiling);
+                if told <= 1.0 {
+                    audio.governing.governor.late_blocks += 1;
+                }
+            }
+        }
+        audio.governed(told, weighed, frames, mix_peak, polyphase);
 
         self.publish(audio);
 

@@ -148,6 +148,7 @@ public sealed class LibraryPrefs
         settings.ManualMidi.Remove(organPath);
         settings.EnclosureMidi.Remove(organPath);
         settings.ControlMidi.Remove(organPath);
+        settings.OneKeyboards.Remove(organPath);
         if (string.Equals(settings.StartupOrgan, organPath, StringComparison.OrdinalIgnoreCase)) settings.StartupOrgan = null;
         TryDelete(CombinationStore.FileFor(organPath));
         TryDelete(OrganPictureFiles.PathFor(organPath));

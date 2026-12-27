@@ -15,7 +15,8 @@ public sealed class StageFiles(WholeOrganPack.Builder builder) : IVirtualFiles
     private readonly HashSet<string> _folders = new(StringComparer.OrdinalIgnoreCase) { "" };
     private readonly object _gate = new();
 
-    private static string Norm(string relative) => relative.Replace('/', '\\').Trim('\\');
+    /// <summary>As the package spells its keys: with the separators of this system (so the folders of a key can be walked).</summary>
+    private static string Norm(string relative) => OrganPath.Local(relative).Trim(Path.DirectorySeparatorChar);
 
     /// <summary>A file the import puts in the working folder (e.g. the package marker), in memory.</summary>
     public void Put(string relative, byte[] bytes)

@@ -828,7 +828,7 @@ public class BuildStopsStep : IConversionStep
             : Path.GetDirectoryName(context.Options.HwOdfPath);
         if (string.IsNullOrEmpty(baseDir)) return string.Empty;
 
-        string combined = Path.GetFullPath(Path.Combine(baseDir, samplePath));
+        string combined = Path.GetFullPath(Path.Combine(baseDir, Ripieno.Core.Io.OrganPath.Local(samplePath)));
         return Ripieno.Core.Io.OrganFiles.Exists(combined) ? combined : string.Empty;
     }
 

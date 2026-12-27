@@ -472,6 +472,13 @@ public static class OrganLoader
                 // its folder was emptied, they are taken from there instead of walking every sample again
                 if (packageFile != null) readBack?.TakeMeasures(analysed, measured, single, set);
                 var restored = AnalysisCache.Restore(analysed, organPath, sound);
+                // The releases and loops an import measured sample by sample: taken from the package, so no sample is decoded for them
+                if (readBack != null)
+                {
+                    var keys = new Dictionary<SampleData, string>(ReferenceEqualityComparer.Instance);
+                    foreach (var (file, sample) in samples) keys[sample] = WholeOrganPack.KeyFor(baseDir, file);
+                    AnalysisCache.RestoreFromSamples(restored, sound, s => keys.TryGetValue(s, out string? key) ? readBack.SampleMeasure(key) : null);
+                }
                 Lap("misure lette");
                 ReleaseExtension.MeasureAll(sound, cancel, cores, restored.Has);
                 Lap("rilasci");
@@ -482,7 +489,7 @@ public static class OrganLoader
                 AnalysisCache.Save(analysed, organPath, sound, restored);
                 organ.AnalysesFromCache = restored.Count;
                 Lap("misure scritte");
-                organ.Analysis = AnalysisCache.SetAnalysis(set, organPath, sound);
+                organ.Analysis = AnalysisCache.SetAnalysis(set, organPath, sound, cores);
                 Lap("insieme");
                 cancel.ThrowIfCancellationRequested();
                 organ.Perspectives = PerspectiveCache.Read(measured, organPath);
@@ -644,7 +651,7 @@ public static class OrganLoader
 
     internal static string Resolve(string baseDir, string odfPath)
     {
-        string normalized = odfPath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        string normalized = Ripieno.Core.Io.OrganPath.Local(odfPath);
         // Linux: the spelling of a Windows-made .organ may not match the case on disk
         return Ripieno.Core.Io.RealPathResolver.FindIgnoringCase(
             Path.GetFullPath(Path.IsPathRooted(normalized) ? normalized : Path.Combine(baseDir, normalized)));

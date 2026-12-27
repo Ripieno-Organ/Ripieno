@@ -14,7 +14,9 @@ public sealed class PedalboardModel3D
     public const double Length = 690, Pitch = 27.8, Bar = 20, Top = 70, Thickness = 22;
     // radiating, the shortest sharp (middle) is 150 mm and the outer ones about 1.8 times as long (user's photo of the parts)
     private const double SharpTop = 165, SharpTopRadiating = 150, SharpFront = 25, SharpBack = 38, Radius = 2600, SharpArc = 950;
-    private const double Rail = 140, Cheek = 48, PivotBehind = 60, PressDegrees = 1.75;
+    /// <summary>Depth of the toe rail, behind the sharps.</summary>
+    internal const double Rail = 140;
+    private const double Cheek = 48, PivotBehind = 60, PressDegrees = 1.75;
 
     private readonly Dictionary<int, (AxisAngleRotation3D Angle, Model3DGroup Group)> _pedals = new();
 

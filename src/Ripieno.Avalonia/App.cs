@@ -85,6 +85,30 @@ public sealed class App : Application
                 PlayerSettings.ReadOnly = LibraryPrefs.ReadOnly = true;
                 Dispatcher.UIThread.Post(async () => Environment.Exit(await ConsoleCheck.Run(desktop.Args[check + 1], desktop.Args[check + 2])));
             }
+            // --autodiagnosi [rapporto.txt]: «Controlla Ripieno» (SelfCheck) with no window, the audio and the MIDI opened as
+            // at a start; the report printed (and written to the file), exit code = the number of lines with a problem
+            else if (Array.IndexOf(desktop.Args ?? [], "--autodiagnosi") is int self and >= 0)
+            {
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                PlayerSettings.ReadOnly = LibraryPrefs.ReadOnly = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    int code = 99;
+                    try
+                    {
+                        using var session = new OrganSession(touchUserFiles: false, settings);
+                        session.StartAudio();
+                        var lines = SelfCheck.Run(session);
+                        string report = SelfCheck.Report(lines);
+                        Console.OutputEncoding = System.Text.Encoding.UTF8;
+                        Console.WriteLine(report);
+                        if (self + 1 < desktop.Args!.Length) System.IO.File.WriteAllText(desktop.Args[self + 1], report, new System.Text.UTF8Encoding(true));
+                        code = lines.Count(l => l.Verdict == CheckVerdict.Fail);
+                    }
+                    catch (Exception ex) { Console.WriteLine("ERRORE: " + ex); }
+                    Environment.Exit(code);
+                });
+            }
             // --prova-barra: every button of the registration bar pressed on a silent organ (Shots.MemoryBarWorks.cs)
             else if (Array.IndexOf(desktop.Args ?? [], "--prova-barra") >= 0)
             {

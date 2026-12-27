@@ -1,0 +1,32 @@
+{
+  "name": "07 - Suonare",
+  "title": {"it": "Ripieno - Suonare un organo", "en": "Ripieno - Playing an organ"},
+  "film": {"organ": "Bureå Church (Extended", "piece": {"it": "Bach, Preludio in do minore BWV 549", "en": "Bach, Prelude in C minor BWV 549"}, "songs": {"Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649": "Bach, Ach bleib bei uns, Herr Jesu Christ BWV 649", "Bach, Allein Gott in der Höh' sei Ehr' BWV 662": "Bach, Allein Gott in der Höh' sei Ehr' BWV 662", "Bach, Kommst du nun, Jesu BWV 650": "Bach, Kommst du nun, Jesu BWV 650", "Bach, Meine Seele erhebt den Herren BWV 648": "Bach, Meine Seele erhebt den Herren BWV 648", "Bach, Nun danket alle Gott BWV 657": "Bach, Nun danket alle Gott BWV 657", "Bach, Wer nur den lieben Gott lässt walten BWV 647": "Bach, Wer nur den lieben Gott lässt walten BWV 647", "Bach, Wo soll ich fliehen hin BWV 646": "Bach, Wo soll ich fliehen hin BWV 646", "Bach, Preludio in do minore BWV 549": "Bach, Prelude in C minor BWV 549", "Bach, Preludio in mi minore BWV 533": "Bach, Prelude in E minor BWV 533", "Bach, Fuga in sol minore BWV 542": "Bach, Fugue in G minor BWV 542", "Bach, Toccata e fuga in re minore BWV 565": "Bach, Toccata and fugue in D minor BWV 565", "Bach, Passacaglia e fuga in do minore BWV 582": "Bach, Passacaglia and fugue in C minor BWV 582", "Bach, Preludio in la maggiore BWV 536": "Bach, Prelude in A major BWV 536"}},
+  "library": {"organs": {"it": "Organi Ripieno", "en": "Ripieno organs"}, "songs": {"it": "Canti", "en": "Songs"}, "packages": ["BureaChurch\\Bureå Church (Extended version updated 2023).ripienoCache", "Kalvtrask_Church\\Kalvträsk church (Extended).ripienoCache", "PiteaMHS20250727\\Piteå School of Music v.20250727.ripienoCache"]},
+  "card": {"it": ["Buona musica", "Ripieno, organo a canne virtuale libero e gratuito", "", "Musica: J. S. Bach, Preludio in do minore, BWV 549", "MIDI: The Mutopia Project, pubblico dominio", "Suonata da Ripieno con l'organo della chiesa di Bureå, Svezia (Hammarberg, 1967)", "Campioni: Lars Palo e Graham Goode, CC BY-SA 2.5 Svezia", "Questo video: CC BY-SA 2.5 Svezia"], "en": ["Enjoy the music", "Ripieno, the free and open-source virtual pipe organ", "", "Music: J. S. Bach, Prelude in C minor, BWV 549", "MIDI: The Mutopia Project, public domain", "Played by Ripieno on the organ of Bureå church, Sweden (Hammarberg, 1967)", "Samples: Lars Palo and Graham Goode, CC BY-SA 2.5 Sweden", "This video: CC BY-SA 2.5 Sweden"]},
+  "closing": {"it": ["Grazie agli autori dell'organo e della musica, e grazie a te che provi Ripieno. Buona musica."], "en": ["Thank you to the authors of the organ and of the music, and thank you for trying Ripieno. Enjoy the music."]},
+  "steps": [
+    {"do": "rest", "what": "", "lasts": 3.5, "it": ["Ora carichiamo un organo e suoniamo."], "en": ["Now let's load an organ and play."]},
+    {"do": "click", "what": "Bureå Church", "after": 0.6, "lasts": 2.5, "it": [], "en": []},
+    {"do": "click", "what": "Carica organo", "after": 0.6, "it": [], "en": []},
+    {"do": "click", "what": "Buona", "after": 1.5, "lasts": 3, "it": [], "en": []},
+    {"do": "click", "what": "Consigliato per questo PC", "after": 0.6, "lasts": 2.5, "it": [], "en": []},
+    {"do": "click", "what": "Carica con queste impostazioni", "after": 0.6, "it": [], "en": []},
+    {"do": "rest", "what": "Annulla", "it": [], "en": []},
+    {"do": "stop", "what": "0:Principal 16", "after": 1.5, "it": [], "en": []},
+    {"do": "stop", "what": "0:Principal 8", "after": 0.5, "it": [], "en": []},
+    {"do": "stop", "what": "0:Oktava 4", "after": 0.5, "it": [], "en": []},
+    {"do": "stop", "what": "0:Basun 16", "after": 0.5, "it": [], "en": []},
+    {"do": "stop", "what": "1:Principal 8", "after": 0.5, "it": [], "en": []},
+    {"do": "stop", "what": "1:Oktava 4", "after": 0.5, "it": [], "en": []},
+    {"do": "stop", "what": "1:Oktava 2", "after": 0.5, "it": [], "en": []},
+    {"do": "stop", "what": "1:Mixtur", "after": 0.5, "it": [], "en": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": []},
+    {"do": "play", "what": "", "after": 1.2, "it": [], "en": []},
+    {"do": "stop", "what": "1:Trumpet 8", "at": 62, "it": [], "en": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": []},
+    {"do": "stop", "what": "0:Kontrabasun", "at": 80, "it": [], "en": []},
+    {"do": "go", "what": "1880 760", "it": [], "en": []},
+    {"do": "end", "what": "", "lasts": 5, "it": [], "en": []}
+  ]
+}

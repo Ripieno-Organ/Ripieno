@@ -410,7 +410,8 @@ public sealed partial class ThemedConsole
         foreach (var group in geometry.Groups)
         {
             var (prefix, stops, title) = _groups[group.Group];
-            bool right = group.Area.X + group.Area.Width / 2 > mid;
+            // (a jamb drawn alone, beside the 3D organ or on a screen of its own, is all of its side: 25 Dec 2026)
+            bool right = _part == ConsolePart.RightJamb || _part != ConsolePart.LeftJamb && group.Area.X + group.Area.Width / 2 > mid;
             if (_theme.DivisionTitles) DrawTitle(dc, title, R(group.Header), dip);
             var areas = group.Pieces.Select(R).ToList();
             if (_theme.Style == PieceStyle.JoinedTablet) Join(areas);
@@ -768,6 +769,10 @@ public sealed partial class ThemedConsole
         _furniture.Pressed = null;
         Redraw();
     }
+
+    /// <summary>The stop, or the keyboard and its note, a press at <paramref name="p"/> would play (the guided film looks for its places with it).</summary>
+    internal (Drawstop? Stop, ManualControl? Manual, int Note) PlayedAt(Point p) =>
+        _keys.KeyAt(p) is { } key ? (null, key.Manual, key.Note) : (_pieces.FirstOrDefault(x => x.Area.Contains(p)).Stop, null, 0);
 
     /// <summary>What a right click at <paramref name="p"/> connects to MIDI: a piston, a shoe, a keyboard or a stop; null for nothing.</summary>
     private Views.MidiLearning? LearningAt(Point p)

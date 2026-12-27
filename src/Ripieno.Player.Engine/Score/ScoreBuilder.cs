@@ -276,7 +276,10 @@ public static class ScoreBuilder
             }
             else
             {
-                var staff = new Staff { Bass = part.Pedal || own.Average(n => n.Pitch) < SingleStaffBassBelow, MaxVoices = MaxVoicesOneStaff };
+                // A line alone goes in bass clef only when it lies mostly under G3 (a man's voice reads the treble one); the
+                // left hand has the right one's treble staff above it, so its own is the bass as soon as it is mostly under middle C
+                bool bass = part.Pedal || own.Average(n => n.Pitch) < SingleStaffBassBelow || options.LowerHands?.Contains(m) == true && below > 0.5;
+                var staff = new Staff { Bass = bass, MaxVoices = MaxVoicesOneStaff };
                 foreach (var n in own) Place(staff, n);
                 part.Staves.Add(staff);
             }

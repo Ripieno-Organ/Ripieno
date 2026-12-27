@@ -84,6 +84,7 @@ public sealed partial class MainWindow : Window
         {
             if (_exitConfirmed || e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown) return;
             e.Cancel = true;
+            if (_filming) return;   // a film goes on to its end: no question on the user's screen, nothing that can stop it half way (24 Dec 2026)
             if (_askingExit) return;
             _askingExit = true;
             try
@@ -383,9 +384,11 @@ public sealed partial class MainWindow : Window
                 using var stream = File.OpenRead(file);
                 return Bitmap.DecodeToWidth(stream, 600);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            // NullReferenceException: what Avalonia's Skia throws for a file that is not a picture (empty, cut short while
+            // it was written): found 25 Dec 2026, the home page did not open at all
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NullReferenceException)
             {
-                AudioLoadLog.AppendError("immagine della card non letta", ex);
+                AudioLoadLog.AppendError("immagine della card non letta: " + file, ex);
             }
         return null;
     }

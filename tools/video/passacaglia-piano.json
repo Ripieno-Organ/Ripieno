@@ -1,0 +1,54 @@
+{
+  "Name": "Tre organi svedesi",
+  "Missing": "Transposed",
+  "Sources": [
+    {"Id": "F01", "Cache": "BureaChurch\\Bureå Church (Extended version updated 2023).ripienoCache"},
+    {"Id": "F02", "Cache": "Kalvtrask_Church\\Kalvträsk church (Extended).ripienoCache"},
+    {"Id": "F03", "Cache": "PiteaMHS20250727\\Piteå School of Music v.20250727.ripienoCache"}
+  ],
+  "Divisions": [
+    {"Name": "Pedale", "Pedal": true, "Keys": 30},
+    {"Name": "Grand'Organo", "Keys": 58},
+    {"Name": "Positivo", "Keys": 58},
+    {"Name": "Recitativo", "Keys": 58, "Tremulant": true, "SwellBox": true}
+  ],
+  "Stops": [
+    {"Source": "F02", "SourceName": "Kontrabasun 32'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Principal 16'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Subbas 16'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Principal 8'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Gedakt 8'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Oktava 4'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Basun 16'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Trumpet 8'", "FromPedal": true, "Division": 0},
+    {"Source": "F01", "SourceName": "Borduna 16'", "Division": 1},
+    {"Source": "F01", "SourceName": "Principal 8'", "Division": 1},
+    {"Source": "F01", "SourceName": "Oktava 4'", "Division": 1},
+    {"Source": "F01", "SourceName": "Rörflöjt 4'", "Division": 1},
+    {"Source": "F01", "SourceName": "Oktava 2'", "Division": 1},
+    {"Source": "F01", "SourceName": "Sesquialtera II", "Division": 1},
+    {"Source": "F01", "SourceName": "Mixtur V", "Division": 1},
+    {"Source": "F01", "SourceName": "Trumpet 8'", "Division": 1},
+    {"Source": "F02", "SourceName": "Principal  8'", "Division": 2},
+    {"Source": "F02", "SourceName": "Gedackt 8'", "Division": 2},
+    {"Source": "F02", "SourceName": "Octava 4'", "Division": 2},
+    {"Source": "F02", "SourceName": "Qvinta 3'", "Division": 2},
+    {"Source": "F02", "SourceName": "Octava 2'", "Division": 2},
+    {"Source": "F02", "SourceName": "Scharf III", "Division": 2},
+    {"Source": "F02", "SourceName": "Trumpet 8'", "Division": 2},
+    {"Source": "F03", "SourceName": "BORDUNA 8'", "Division": 3},
+    {"Source": "F03", "SourceName": "FL.HARM. 8'", "Division": 3},
+    {"Source": "F03", "SourceName": "GAMBA 8'", "Division": 3},
+    {"Source": "F03", "SourceName": "V.CELESTE 8'", "Division": 3},
+    {"Source": "F03", "SourceName": "FL.OCT. 4'", "Division": 3},
+    {"Source": "F03", "SourceName": "PICCOLO 2'", "Division": 3},
+    {"Source": "F03", "SourceName": "MIXTUR V", "Division": 3},
+    {"Source": "F03", "SourceName": "OBOE 8'", "Division": 3},
+    {"Source": "F03", "SourceName": "TR.HARM. 8'", "Division": 3}
+  ],
+  "Couplers": [
+    {"Name": "I-Ped", "On": 0, "From": 1},
+    {"Name": "II-I", "On": 1, "From": 2},
+    {"Name": "III-I", "On": 1, "From": 3}
+  ]
+}

@@ -8,7 +8,6 @@ namespace Ripieno.Player.Engine.Model;
 public sealed partial class OrganController
 {
     private RegistrationHistory _history = null!;
-    private Combination? _lastPushed;
     private bool _locked;
     private bool _tutti;
     private SetterType _setterType;
@@ -109,8 +108,7 @@ public sealed partial class OrganController
             if (Store(c)) SetMode = false;
             return;
         }
-        _history.Track(() => c.Recall());
-        _lastPushed = c;
+        _history.Track(() => { c.Recall(); _history.LastPushed = c; });
         SetterChanged?.Invoke();
     }
 
@@ -122,8 +120,11 @@ public sealed partial class OrganController
             Store(c);
             return;
         }
-        _history.Track(() => c.Recall(layer), coalesce: true);
-        if (layer == DrawstopLayers.None) _lastPushed = null;
+        _history.Track(() =>
+        {
+            c.Recall(layer);
+            if (layer == DrawstopLayers.None) _history.LastPushed = null;
+        }, coalesce: true);
         SetterChanged?.Invoke();
     }
 
@@ -149,7 +150,7 @@ public sealed partial class OrganController
 
     public bool SetterDivisionalExists(int manualIndex, int number) => _combinations.SetterDivisional(manualIndex, number) != null;
 
-    internal bool IsLastPushed(Combination c) => ReferenceEquals(_lastPushed, c);
+    internal bool IsLastPushed(Combination c) => ReferenceEquals(_history.LastPushed, c);
 
     /// <summary>The ODF general was the last combination recalled: its piston is lit (GO lights it).</summary>
     public bool IsGeneralLit(int number) => _combinations.General(number) is { } c && IsLastPushed(c);

@@ -95,6 +95,8 @@ internal static class ComposeCheck
             var found = Enumerable.Range(0, src.Odf.Manuals.Count).Where(m => src.IsPedal(m) == stop.FromPedal)
                 .SelectMany(m => src.Odf.Manuals[m].Stops.Select((x, n) => (m, n, x)))
                 .Where(f => string.Equals(f.x.Name.Trim(), stop.SourceName.Trim(), StringComparison.OrdinalIgnoreCase) && src.Ranks.LinksOf(f.x).Any()).ToList();
+            // The same name on two keyboards: the plan's SourceManual tells which
+            if (found.Count > 1 && found.Where(f => f.m == stop.SourceManual).ToList() is { Count: 1 } told) found = told;
             if (found.Count != 1) { wrong.Add($"«{stop.SourceName}» in {src.Odf.ChurchName}: trovato {found.Count} volte"); continue; }
             (stop.SourceManual, stop.SourceStop) = (found[0].m, found[0].n);
             if (stop.Name.Length == 0) stop.Name = stop.SourceName;

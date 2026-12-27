@@ -24,7 +24,8 @@ public sealed partial class ScoreView
     private int _rowTarget;
     private FormattedText? _pageText;
     private int _pageShown = -1, _pageCount = -1;
-    private bool _pageTwo;
+    private ScoreRows.Spread _book = ScoreRows.Spread.None, _bookNamed = ScoreRows.Spread.None;   // the pages of the book, and those its texts name
+    private FormattedText? _besideText;
 
     /// <summary>How the sheet is shown now: the choice of the settings for a piece read, the sliding paper for what the organ plays.</summary>
     private ScoreSheet ReadSheetShown => _readClock != null ? _session.Settings.ReadSheet : ScoreSheet.Scroll;
@@ -37,7 +38,7 @@ public sealed partial class ScoreView
     {
         var sheet = _session.Settings.ReadSheet;
         // An open book: two pages side by side, each half the width (19 Dec 2026, user: «nello schermo 16:9 credo ce ne stiano 2»)
-        bool book = sheet == ScoreSheet.Book, leaves = book || sheet == ScoreSheet.Pages;
+        bool book = sheet == ScoreSheet.Book;
         double room = Math.Max(40, h - ClockRoom), pageWidth = book ? w / 2 : w;
         // How many rows: the height the staves want is known from an engraving, so the first one of a piece is made at
         // one row and made again when more fit (once per piece and size)
@@ -52,9 +53,9 @@ public sealed partial class ScoreView
                 layout = Layout(song, font, pageWidth, h, room / per, 0, pageWidth);
             }
         }
-        if (_rows == null || !ReferenceEquals(_rowsLayout, layout) || _rows.PerPage != (book ? 2 * per : per))
+        if (_rows == null || !ReferenceEquals(_rowsLayout, layout) || _rows.PerPage != per)
         {
-            _rows = new ScoreRows(layout.BarXs, layout.RowRoom(pageWidth), book ? 2 * per : per);
+            _rows = new ScoreRows(layout.BarXs, layout.RowRoom(pageWidth), per);
             _rowsLayout = layout;
             _firstRow = double.NaN;
         }
@@ -62,15 +63,33 @@ public sealed partial class ScoreView
         double x = layout.XAt(position), rowHeight = room / per;
         bool climb = sheet == ScoreSheet.Rows;
         var (halfFirst, turned) = sheet == ScoreSheet.Halves ? rows.HalfPageAt(x) : (0, -1);
-        _rowTarget = climb ? rows.ClimbRowAt(x) : turned >= 0 ? halfFirst : rows.PageRowAt(x);
-        (_sheetRowHeight, _sheetPageWidth, _sheetRows) = (rowHeight, pageWidth, per);
+        if (double.IsNaN(_firstRow)) _book = ScoreRows.Spread.None;
+        if (book) _book = rows.BookAt(x, _book);
+        _rowTarget = book ? _book.Played * per : climb ? rows.ClimbRowAt(x) : turned >= 0 ? halfFirst : rows.PageRowAt(x);
+        (_sheetRowHeight, _sheetPageWidth) = (rowHeight, pageWidth);
         if (double.IsNaN(_firstRow)) (_shownFirst, _flipDir) = (-1, 0);   // another piece, sheet or size: nothing to turn from
         // Pages are turned at once; rows climb (ClimbRows), but a jump of more than a row is a turn too
         if (!climb || double.IsNaN(_firstRow) || Math.Abs(_firstRow - _rowTarget) > 1.01) _firstRow = _rowTarget;
         bool marker = MarkerShown;
 
         dc.DrawRectangle(_paper, null, new Rect(0, 0, w, h));
-        if (leaves)
+        if (book)
+        {
+            BookPage(_book.Left, 0);
+            BookPage(_book.Right, pageWidth);
+            void BookPage(int page, double left)
+            {
+                if (page < 0) return;   // one page only: the paper beside it is blank
+                DrawLeaf(dc, layout, rows, page * per, per, rowHeight, pageWidth, room, position, x, marker, 1, left);
+                // A page already played is greyed, so nobody reads on into it; the page being played is under a brown line
+                if (page < _book.Played) dc.DrawRectangle(_flipShade[3], null, new Rect(left, ClockRoom, pageWidth, room));
+                if (page == _book.Played && rows.Pages > 1) dc.DrawRectangle(_sectionInk, null, new Rect(left, ClockRoom - 3, pageWidth, 3));
+            }
+            // The spine: the paper gets darker towards it, as two pages that go down into the binding
+            for (int i = 1; i <= 4; i++) dc.DrawRectangle(_flipShade[1], null, new Rect(pageWidth - i * 7, ClockRoom, i * 14, room));
+            dc.DrawRectangle(_headerEdge, null, new Rect(pageWidth - 1, ClockRoom, 2, room));
+        }
+        else if (sheet == ScoreSheet.Pages)
         {
             // The page shown changed (the organist got there, a turn by hand, a piston): the leaf is seen turning
             if (_flipDir != 0 && _flipGoal == 1 && _flipNew != _rowTarget) _flipDir = 0;
@@ -82,32 +101,13 @@ public sealed partial class ScoreView
             }
             void Leaf(int start, double scale, double left) => DrawLeaf(dc, layout, rows, start, per, rowHeight, pageWidth, room, position, x, marker, scale, left);
             if (_flipDir == 0)
-            {
                 Leaf(_rowTarget, 1, 0);
-                if (book) Leaf(_rowTarget + per, 1, pageWidth);
-            }
-            else if (!book)
+            else
             {
                 // One page: the leaf on top is lifted from its right edge towards the left, the next one is under it
                 bool on = _flipDir > 0;
                 Leaf(on ? _flipNew : _flipOld, 1, 0);
                 Leaf(on ? _flipOld : _flipNew, on ? 1 - _flipT : _flipT, 0);
-            }
-            else
-            {
-                // A book: the leaf goes round the spine, first its front getting narrower, then its back getting wider
-                bool on = _flipDir > 0, first = _flipT < 0.5;
-                double narrow = first ? 1 - 2 * _flipT : 2 * _flipT - 1;
-                Leaf(on ? _flipOld : _flipNew, 1, 0);
-                Leaf((on ? _flipNew : _flipOld) + per, 1, pageWidth);
-                if (on == first) Leaf((first ? _flipOld : _flipNew) + per, narrow, pageWidth);   // on the right of the spine
-                else Leaf(first ? _flipOld : _flipNew, narrow, pageWidth - pageWidth * narrow);  // on its left
-            }
-            if (book)
-            {
-                // The spine: the paper gets darker towards it, as two pages that go down into the binding
-                for (int i = 1; i <= 4; i++) dc.DrawRectangle(_flipShade[1], null, new Rect(pageWidth - i * 7, ClockRoom, i * 14, room));
-                dc.DrawRectangle(_headerEdge, null, new Rect(pageWidth - 1, ClockRoom, 2, room));
             }
         }
         else
@@ -129,21 +129,28 @@ public sealed partial class ScoreView
         int number = _rowTarget / per + 1, count = (rows.Rows.Count + per - 1) / per;
         if (count > 1)
         {
-            // An open book shows two: both are named, the last one alone when the pages are odd
-            bool two = book && number < count;
-            if (_pageText == null || number != _pageShown || count != _pageCount || two != _pageTwo)
+            var named = book ? _book : ScoreRows.Spread.None;
+            if (_pageText == null || number != _pageShown || count != _pageCount || named != _bookNamed)
             {
-                (_pageShown, _pageCount, _pageTwo) = (number, count, two);
-                _pageText = Text(two ? L.F("pagine {0}-{1} di {2}", number, number + 1, count) : L.F("pagina {0} di {1}", number, count), 14, _ink);
+                (_pageShown, _pageCount, _bookNamed) = (number, count, named);
+                _pageText = Text(L.F("pagina {0} di {1}", number, count), 14, book ? _sectionInk : _ink);
+                _besideText = !book ? null : Text(named.OtherIsNext ? L.F("poi pagina {0}", named.Other + 1) : L.F("pagina {0} già suonata", named.Other + 1), 14, _ink);
             }
-            dc.DrawText(_pageText, new Point(w / 2 - _pageText.Width / 2, 8));
+            if (_besideText is { } beside)
+            {
+                // A book: each page is named on its own side of the spine
+                var (onLeft, onRight) = _book.Left == _book.Played ? (_pageText, beside) : (beside, _pageText);
+                dc.DrawText(onLeft, new Point(pageWidth - 14 - onLeft.Width, 6));
+                dc.DrawText(onRight, new Point(pageWidth + 14, 6));
+            }
+            else dc.DrawText(_pageText, new Point(w / 2 - _pageText.Width / 2, 8));
         }
         return true;
     }
 
     // The leaf seen turning: from the page that was shown to the new one, 0..1; the goal is 1 (turned), 0 (let go, it falls
     // back) or -1 while a finger holds it
-    private int _shownFirst = -1, _flipOld, _flipNew, _flipDir, _flipGoal, _sheetRows = 1;
+    private int _shownFirst = -1, _flipOld, _flipNew, _flipDir, _flipGoal;
     private double _flipT, _flipTry, _sheetPageWidth;
     private const double FlipSeconds = 0.45;
     private readonly Brush[] _flipShade = Enumerable.Range(0, 9).Select(i => (Brush)Paint.Solid(Color.FromArgb((byte)(i * 11), 0x2A, 0x24, 0x20))).ToArray();
@@ -255,11 +262,15 @@ public sealed partial class ScoreView
         ReadFrom(to);
     }
 
-    /// <summary>The score read put at <paramref name="seconds"/>, as after a turn (the shots show a place half way).</summary>
-    internal void ReadFrom(double seconds)
+    /// <summary>For the shots: the pages of the book drawn last (numbered from 0).</summary>
+    internal ScoreRows.Spread BookShown => _book;
+
+    /// <summary>The score read put at <paramref name="seconds"/>, as after a turn; the shots also bring it there as if it was <paramref name="played"/>.</summary>
+    internal void ReadFrom(double seconds, bool played = false)
     {
         _readClock?.Seek(seconds);
         _lastPosition = double.NaN;
+        if (!played) _book = ScoreRows.Spread.None;   // moved by hand, not played: the next page is beside it at once
         Changed();
     }
 
@@ -279,10 +290,11 @@ public sealed partial class ScoreView
             if (_rows is not { } rows || !ReferenceEquals(_rowsLayout, layout) || _sheetRowHeight <= 0 || at.Y < ClockRoom) return;
             int slot = (int)((at.Y - ClockRoom) / _sheetRowHeight), first = _rowTarget;
             int turned = ReadSheetShown == ScoreSheet.Halves ? rows.HalfPageAt(layout.XAt(_readClock.Position)).Turned : 0;
-            // The right page of an open book: its rows come after the left one's
-            bool right = ReadSheetShown == ScoreSheet.Book && at.X >= _sheetPageWidth;
-            if (slot >= _sheetRows) return;
-            int row = slot < turned ? first + rows.PerPage + slot : first + slot + (right ? _sheetRows : 0);
+            // A book: the rows of the page that stands on the side touched
+            bool book = ReadSheetShown == ScoreSheet.Book, right = book && at.X >= _sheetPageWidth;
+            if (book) first = (right ? _book.Right : _book.Left) * rows.PerPage;
+            if (slot >= rows.PerPage || first < 0) return;
+            int row = slot < turned ? first + rows.PerPage + slot : first + slot;
             if ((uint)row >= (uint)rows.Rows.Count) return;
             x = Math.Clamp(rows.Rows[row].From + at.X - (right ? _sheetPageWidth : 0) - layout.HeaderWidth, rows.Rows[row].From, rows.Rows[row].To - 1);
         }
@@ -297,7 +309,7 @@ public sealed partial class ScoreView
     private double _stripDrag;
 
     /// <summary>A finger or the mouse went down on the score read (not on the corner button); twice = start again from that bar.</summary>
-    private void PressSheet(Point at, bool twice)
+    internal void PressSheet(Point at, bool twice)
     {
         _pressed = _readClock != null && !twice;
         _dragging = false;
@@ -309,7 +321,7 @@ public sealed partial class ScoreView
     /// ...moved while down (19 Dec 2026, user: «tipo quando sfogli una pagina dello smartphone, tocco e strisciamento verso
     /// sinistra gira pagina»): the leaf follows the finger, the strip slides under it. True when the view must be drawn again.
     /// </summary>
-    private bool DragSheet(Point at, double width)
+    internal bool DragSheet(Point at, double width)
     {
         if (!_pressed || _readClock == null) return false;
         double dx = at.X - _pressedAt.X;
@@ -318,7 +330,7 @@ public sealed partial class ScoreView
         if (!_staffMode || _layout is not { } layout) return false;
         var sheet = ReadSheetShown;
         if (sheet == ScoreSheet.Scroll) { _stripDrag = dx; return true; }
-        if (sheet is not (ScoreSheet.Pages or ScoreSheet.Book) || _rows is not { } rows || !ReferenceEquals(_rowsLayout, layout)) return false;
+        if (sheet != ScoreSheet.Pages || _rows is not { } rows || !ReferenceEquals(_rowsLayout, layout)) return false;
         int direction = dx < 0 ? 1 : -1, to = TurnRow(rows, direction);
         if (to == _rowTarget) _flipDir = 0;   // the first or the last page: nothing under it
         else (_flipOld, _flipNew, _flipDir, _flipGoal, _flipT) = (_rowTarget, to, direction, -1, Math.Clamp(Math.Abs(dx) / (width * 0.5), 0, 1));
@@ -326,7 +338,7 @@ public sealed partial class ScoreView
     }
 
     /// <summary>...and came up: a leaf pulled far enough is turned, else it falls back; the strip stays where it was left. A touch alone turns nothing.</summary>
-    private void ReleaseSheet(Point at)
+    internal void ReleaseSheet(Point at)
     {
         if (!_pressed) return;
         _pressed = false;
@@ -344,7 +356,7 @@ public sealed partial class ScoreView
             if (_flipT >= 0.2) TurnPage(_flipDir);
             _flipGoal = _flipT >= 0.2 ? 1 : 0;
         }
-        else if (Math.Abs(dx) >= 40) TurnPage(dx < 0 ? 1 : -1);   // rows that climb, half pages: turned when let go
+        else if (Math.Abs(dx) >= 40) TurnPage(dx < 0 ? 1 : -1);   // rows that climb, half pages, the book: turned when let go
         _lastPosition = double.NaN;
     }
 }

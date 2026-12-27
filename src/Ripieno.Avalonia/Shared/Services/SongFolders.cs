@@ -43,8 +43,8 @@ public static class SongFolders
 
     private static bool IsInside(string folder, string parent)
     {
-        string f = Path.GetFullPath(folder).TrimEnd('\\', '/') + "\\";
-        string p = Path.GetFullPath(parent).TrimEnd('\\', '/') + "\\";
+        string f = Path.GetFullPath(folder).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        string p = Path.GetFullPath(parent).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
         return f.StartsWith(p, StringComparison.OrdinalIgnoreCase);
     }
 }

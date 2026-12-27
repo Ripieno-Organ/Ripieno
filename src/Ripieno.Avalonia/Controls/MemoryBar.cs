@@ -134,6 +134,10 @@ internal sealed class MemoryBar : UserControl
         if (_organ.EnclosureCount > 0)
             _extra.Children.Add(Line(new StackPanel { Orientation = Orientation.Horizontal, Children = { Label(MemoryBarText.Swell), _swell, _swellText } }, MemoryBarText.SwellTip));
 
+        var ready = Row();
+        Add(ready, Key(MemoryBarText.Ready, MemoryBarText.ReadyTip, () => _ = ReadyAsync()));
+        _extra.Children.Add(Line(ready, MemoryBarText.ReadyTip));
+
         var grandOrgue = Row();
         Add(grandOrgue, Key(MemoryBarText.Memories, MemoryBarText.MemoriesTip, () => _ = GrandOrgueAsync()));
         _extra.Children.Add(Line(grandOrgue, MemoryBarText.MemoriesTip));
@@ -249,16 +253,34 @@ internal sealed class MemoryBar : UserControl
         (_extra.Parent as Panel)?.Children.Remove(_extra);
     }
 
-    /// <summary>A line of «Altro…»: the controls on the left, what they do on the right.</summary>
-    private static Control Line(Control controls, string what)
+    /// <summary>A line of «Altro…» (and of «Una tastiera»): the controls on the left, in <paramref name="room"/>, what they do on the right.</summary>
+    internal static Control Line(Control controls, string what, double room = 320)
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("320,*") };
+        var grid = new Grid { ColumnDefinitions = [new ColumnDefinition(room, GridUnitType.Pixel), new ColumnDefinition(1, GridUnitType.Star)] };
         controls.VerticalAlignment = VerticalAlignment.Center;
         var text = new TextBlock { Text = what, FontSize = 14, Foreground = Look.Muted, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(text, 1);
         grid.Children.Add(controls);
         grid.Children.Add(text);
         return grid;
+    }
+
+    // ------------------------------------------------------------------ «Registrazioni pronte»
+
+    /// <summary>Fills what is empty (OrganController.FillReadyMade, the one owner) and says what it did.</summary>
+    private async Task ReadyAsync()
+    {
+        string said = FillReadyMade();
+        await TouchChoice.Tell(TopLevel.GetTopLevel(this) as Window, MemoryBarText.Ready, said);
+    }
+
+    /// <summary>The press without its box (the checks read what it says).</summary>
+    internal string FillReadyMade()
+    {
+        var done = new ReadyMade([], false);
+        string bank = "", crescendo = "";
+        Do(o => { done = o.FillReadyMade(); bank = o.SetterGenerals.BankLetter; crescendo = o.Crescendo.BankLetter; });
+        return MemoryBarText.ReadyDone(done, bank, crescendo);
     }
 
     // ------------------------------------------------------------------ GrandOrgue's .cmb
@@ -324,7 +346,7 @@ internal sealed class MemoryBar : UserControl
     }
 
     /// <summary>A button of the bar (WPF MemoryBar.Btn): rectangular, 34 high, 13 type, brass edge under the pointer.</summary>
-    private static Button Key(string text, string tip, Action click, double width = double.NaN)
+    internal static Button Key(string text, string tip, Action click, double width = double.NaN)
     {
         var button = new Button
         {
@@ -351,7 +373,7 @@ internal sealed class MemoryBar : UserControl
     }
 
     /// <summary>A lit button looks like a drawn stop of the plain list (cream, brass edge); Set is red.</summary>
-    private static void Light(Button button, bool on, bool red = false)
+    internal static void Light(Button button, bool on, bool red = false)
     {
         IBrush back = on ? (red ? Look.Danger : Look.Brush("#F2E6CF")) : Brushes.Transparent;
         IBrush edge = on ? (red ? Look.Danger : Look.Brass) : Look.Line;

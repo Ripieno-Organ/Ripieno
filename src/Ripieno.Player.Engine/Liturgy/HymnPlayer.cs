@@ -58,6 +58,41 @@ public sealed class HymnPlayer
         _invent = canto.Invent;
         _heldBreath = canto.PhraseBreathSeconds ?? MidiSongPlayer.DefaultHeldBreathSeconds;
         Inner.HeldBreathSeconds = _heldBreath;
+        _parts = canto.Parts ?? [];
+    }
+
+    private readonly IReadOnlyList<CantoPartStart> _parts = [];   // where the kind of section changes in the song (a canto)
+    private int _part = -1;
+
+    /// <summary>
+    /// The kind of section of the canto being played (stanza, refrain, interlude…); null outside the stanzas (ready, the
+    /// introduction, the coda, what is made up, the end) and for a hymn without a canto.
+    /// </summary>
+    public CantoSectionKind? PartKind => Phase == HymnPhase.Verse && (uint)_part < (uint)_parts.Count ? _parts[_part].Kind : null;
+
+    /// <summary>The round being played is the last one asked for.</summary>
+    public bool LastRound => _verse + 1 >= _versesWanted;
+
+    /// <summary>
+    /// Goes up whenever a section of another kind or a new round begins (and when the hymn starts): who draws the stops of a
+    /// part (26 Dec 2026) looks again only then, so «Ancora una strofa» or «Ultima strofa» pressed half way through a
+    /// stanza never changes the stops under the choir.
+    /// </summary>
+    public int PartTurn { get; private set; }
+
+    private int PartNow()
+    {
+        int now = -1;
+        double position = Inner.Position + 1e-3;
+        while (now + 1 < _parts.Count && _parts[now + 1].Seconds <= position) now++;
+        return now;
+    }
+
+    /// <summary>A part or a round begins here: <see cref="PartKind"/> is the new one before <see cref="Changed"/> is raised.</summary>
+    private void TurnPart()
+    {
+        _part = PartNow();
+        PartTurn++;
     }
 
     private readonly bool _invent;   // the canto asks for the made-up intonation (7 Nov 2026: otherwise never made up)
@@ -245,7 +280,7 @@ public sealed class HymnPlayer
     public void Play()
     {
         if (Phase == HymnPhase.Finished) Reset();
-        if (Phase == HymnPhase.Ready) { Phase = HymnPhase.Verse; _phraseEnds = null; }
+        if (Phase == HymnPhase.Ready) { Phase = HymnPhase.Verse; _phraseEnds = null; TurnPart(); }
         Inner.Play();
         Changed?.Invoke();
     }
@@ -388,10 +423,18 @@ public sealed class HymnPlayer
             }
         }
         SlowTowardsTheEnd();
+        // A section of another kind begins: said before its first note is sent, so its stops are drawn in time
+        if (_parts.Count > 0 && PartNow() != _part)
+        {
+            TurnPart();
+            Changed?.Invoke();
+        }
         int next = _verse + 1;
         // The next verse's first notes must not slip out before the organist turns the page: the file player stops just short of it
         // (with a canto also after the last verse: the stanzas laid out after it are not to be heard)
         Inner.Limit = (next % _starts.Count) != 0 && next < _starts.Count && (next < _versesWanted || _exact) ? _starts[next] : double.PositiveInfinity;
+        // ...nor the first notes of the next kind of section before its stops are drawn
+        if (_part + 1 < _parts.Count) Inner.Limit = Math.Min(Inner.Limit, _parts[_part + 1].Seconds);
         Inner.Pump(clockSeconds, target);
         bool verseOver = (next % _starts.Count) != 0 && next < _starts.Count ? Inner.Position >= _starts[next] - 1e-3 : Inner.Finished;
         if (!verseOver) return true;
@@ -424,6 +467,7 @@ public sealed class HymnPlayer
             // stanza follows in time, no breath added (4 Nov 2026, the user: "c'è un vuoto e si interrompe")
             _verse = next;
             _phraseEnds = null;
+            TurnPart();
             Changed?.Invoke();
             return true;
         }
@@ -566,6 +610,7 @@ public sealed class HymnPlayer
         Inner.Seek(_starts[verse % _starts.Count], target);
         Inner.Play();
         Phase = HymnPhase.Verse;
+        TurnPart();
     }
 
     private void StartContinuation()

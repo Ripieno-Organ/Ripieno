@@ -53,6 +53,8 @@ internal sealed class CheckOptions
     /// <summary>--scheda-nativa: perf plays as the program does with the native engine - the blocks asked from native code, what decides on a thread apart.</summary>
     public bool NativeCard;
     public QualityMode Quality = QualityMode.Automatic;
+    /// <summary>--filtro: the taps of the interpolation of every voice (32 fine, 16, 4 = Hermite), to weigh one against the other at a fixed level.</summary>
+    public int Filter = 32;
 
     // pipes
     public string? RankFilter;
@@ -80,6 +82,8 @@ internal sealed class CheckOptions
                   ottava contro il filtro, click mentre si muove, WAV da ascoltare (--stops per scegliere i registri)
           surround  l'organo su una scheda surround che non c'è: accordo reso a 4, 6 e 8 canali, quali microfoni
                     vanno dietro, livello di ogni cassa, stereo registrato contro lo stereo normale
+          pronte  preme «Registrazioni pronte»: i registri di ognuna delle cinque memorie, un accordo con
+                  ognuna (livello, click, WAV), il crescendo passo per passo e che chiuso ridia i registri
           estrai  copia in --out un organo di prova: pochi registri con tutti i microfoni (--gb, 1.5),
                   con le stesse cartelle, da portare dove non ci sono i campioni
           grandorgue  dal pacchetto .ripienoCache scrive in --out un organo per GrandOrgue con i registri di
@@ -122,6 +126,8 @@ internal sealed class CheckOptions
           --seconds S             durata di ogni prova (15)
           --accordo MS            ogni quanto cambia l'accordo (250): 600 = note tenute, che chiedono anche l'attacco
           --quality auto|max|perf (auto; max = mai ridurre, solo per misurare)
+          --filtro 32|16|4        interpolazione di ogni voce: 32 coefficienti (fine), 16, 4 (Hermite); con
+                                  --quality max e --threads 1 dice quanto costa il filtro a parità di voci (32)
           --rifiuti-ui MB/s      un thread alloca come i ridisegni del player (2 = 35 KB a fotogramma a 60 fps): GC realistici
           --scheda-nativa         perf suona come il programma: i blocchi li chiede codice nativo al
                                   ritmo della scheda e i tasti arrivano da un altro thread (i ritardi li conta il motore)
@@ -195,6 +201,7 @@ internal sealed class CheckOptions
                 case "--quality":
                     o.Quality = Next() switch { "max" => QualityMode.Exact, "perf" => QualityMode.Performance, _ => QualityMode.Automatic };
                     break;
+                case "--filtro": o.Filter = int.Parse(Next(), inv); break;
                 case "--rank": o.RankFilter = Next(); break;
                 case "--max-pipes": o.MaxPipes = int.Parse(Next(), inv); break;
                 case "--tolerance": o.PitchToleranceCents = double.Parse(Next(), inv); break;
@@ -213,7 +220,7 @@ internal sealed class CheckOptions
         if (positional.Count < 2) throw new ArgumentException("Servono il comando e il file dell'organo.");
         o.Command = positional[0].ToLowerInvariant();
         o.OrganPath = Path.GetFullPath(positional[1]);
-        if (o.Command is not ("load" or "pipes" or "play" or "perf" or "all" or "microfoni" or "estrai" or "cassa" or "surround" or "grandorgue")) throw new ArgumentException("Comando sconosciuto: " + positional[0]);
+        if (o.Command is not ("load" or "pipes" or "play" or "perf" or "all" or "microfoni" or "estrai" or "cassa" or "surround" or "pronte" or "grandorgue")) throw new ArgumentException("Comando sconosciuto: " + positional[0]);
         if (!File.Exists(o.OrganPath)) throw new ArgumentException("File dell'organo non trovato: " + o.OrganPath);
         if (o.Command == "grandorgue" && (o.OutDir == null || !o.OrganPath.EndsWith(Ripieno.Player.Engine.Loading.WholeOrganPack.Extension, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("grandorgue: serve il pacchetto .ripienoCache dell'organo e --out <cartella>.");
         if (o.Command == "estrai" && o.OutDir == null) throw new ArgumentException("estrai: serve --out <cartella> dove copiare l'organo di prova.");

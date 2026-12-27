@@ -747,7 +747,7 @@ public sealed partial class OrganSession : IDisposable
     /// </summary>
     private void RouteMidi()
     {
-        Midi.Route(Organ, _manualMidi, Settings.TransposeSemitones);
+        Midi.Route(Organ, _manualMidi, Settings.TransposeSemitones, OneKeyboardHelps());
         Midi.Hold(_learner != null || _intercept != null);
     }
 
@@ -796,8 +796,15 @@ public sealed partial class OrganSession : IDisposable
     {
         // The piece playing by itself forgets the keys it held too (19 Dec 2026, review #12): its count of them stayed up
         // and the same notes were mute until their written release, holes in the chords of the canto going on
-        Do(o => { new SongTarget(this).ReleaseAll(); o.ReleaseAllKeys(); });
-        Engine?.AllNotesOff();
+        Do(o =>
+        {
+            new SongTarget(this).ReleaseAll();
+            o.ReleaseAllKeys();
+            Engine?.AllNotesOff();
+            // What sounds with no key held, the recorded blower, goes on (24 Dec 2026, seen in the film of the commands: it
+            // stayed silent until the organ was loaded again)
+            foreach (int pipe in o.SoundingPipes()) Engine?.PipeOn(pipe);
+        });
     }
 
     private void OnMidi(MidiMessage m)

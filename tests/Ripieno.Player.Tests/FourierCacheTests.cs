@@ -54,13 +54,13 @@ public sealed class FourierCacheTests : IDisposable
         for (int n = 0; n < 3; n++)
         {
             string file = $"P\\{60 + n:000}.wav";
-            File.WriteAllBytes(Path.Combine(folder, file), Tone(Hz(60 + n, cents[n]), n));
+            File.WriteAllBytes(Path.Combine(folder, Ripieno.Core.Io.OrganPath.Local(file)), Tone(Hz(60 + n, cents[n]), n));
             rank.Pipes.Add(new GoPipe { PipeNumber = n + 1, SamplePath = file });
         }
         organ.Ranks.Add(rank);
         // A noise: keeps its sample
         var noise = new GoRank { Name = "Rumore motore", FirstMidiNoteNumber = 60, NumberOfLogicalPipes = 1 };
-        File.WriteAllBytes(Path.Combine(folder, "P\\motore.wav"), Noise(9));
+        File.WriteAllBytes(Path.Combine(folder, "P", "motore.wav"), Noise(9));
         noise.Pipes.Add(new GoPipe { PipeNumber = 1, SamplePath = "P\\motore.wav" });
         organ.Ranks.Add(noise);
         for (int r = 0; r < 2; r++)
@@ -120,7 +120,7 @@ public sealed class FourierCacheTests : IDisposable
         string organ = MakeOrgan();
         var before = OdfReader.ParseSections(organ)["Rank001"];
         // The third pipe of the principal becomes noise: no pitch to copy
-        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(organ)!, before.GetString("Pipe003").Replace('/', '\\')), Noise(5));
+        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(organ)!, Ripieno.Core.Io.OrganPath.Local(before.GetString("Pipe003")!)), Noise(5));
         string cache = Path.Combine(_dir, "cache");
         var samples = await new OrganImporter(cache, null).ImportAsync([organ], null, null, CancellationToken.None);
         Assert.True(samples.Outcome == ImportOutcome.Done, samples.Message);

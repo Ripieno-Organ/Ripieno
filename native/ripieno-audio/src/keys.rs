@@ -735,6 +735,7 @@ impl Audio {
         }
         self.organ = organ;
         self.epoch = self.epoch.wrapping_add(1);
+        self.crew = crate::crew::Crew::new(); // what a voice costs is learnt again with every organ
         self.out.epoch = self.epoch;
         self.chest_count = 0;
     }

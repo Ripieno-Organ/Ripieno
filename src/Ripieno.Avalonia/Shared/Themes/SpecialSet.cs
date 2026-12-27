@@ -190,7 +190,7 @@ public sealed class SpecialSet
         part.Remove("Name");
         sha.AppendData(System.Text.Encoding.UTF8.GetBytes(part.ToJsonString()));
         foreach (var value in part.Select(p => p.Value).OfType<JsonValue>())
-            if (value.TryGetValue(out string? file) && file.Length > 0 && file.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+            if (value.TryGetValue(out string? file) && file.Length > 0 && file.IndexOfAny(Ripieno.Core.Io.FileNames.Invalid) < 0
                 && Path.Combine(folder, file) is var path && File.Exists(path))
                 sha.AppendData(File.ReadAllBytes(path));
         return Convert.ToHexString(sha.GetHashAndReset());

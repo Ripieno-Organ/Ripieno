@@ -9,6 +9,7 @@
 mod back;
 mod card;
 mod console;
+mod crew;
 mod decoders;
 mod demand;
 mod engine;
@@ -24,6 +25,7 @@ mod places;
 mod post;
 mod reverb;
 mod signal;
+mod stretch;
 mod synth;
 mod voice;
 mod wind;
@@ -37,7 +39,7 @@ pub const PHASES: usize = 1 << 12;
 pub const FINE_TAPS: usize = 32;
 
 /// Raised whenever `Voice` or an exported function changes shape; the C# side refuses another number.
-pub const ABI_VERSION: i32 = 25;
+pub const ABI_VERSION: i32 = 26;
 
 static TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
 static FINE_TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
@@ -1062,6 +1064,18 @@ pub unsafe extern "C" fn ripieno_midi_router_route(router: *const midi::Router, 
     };
     let bindings = if bindings.is_null() || count <= 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(bindings, count as usize) } };
     unsafe { (*router).route(console, bindings, transpose) };
+}
+
+/// The helps of «Una tastiera sola» (midi.rs `Helps`; null = none).
+///
+/// # Safety
+/// `router` must come from `ripieno_midi_router_new`; `helps` is null or points to one `Helps`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_midi_router_help(router: *const midi::Router, helps: *const midi::Helps) {
+    if router.is_null() {
+        return;
+    }
+    unsafe { (*router).help(if helps.is_null() { midi::Helps::NONE } else { *helps }) };
 }
 
 /// `what`: 0 = a message from a device (`a` = slot, `b` = raw), as the driver's thread would bring it; 1 = play a

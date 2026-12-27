@@ -33,7 +33,7 @@ public class HwPathResolver
     /// <summary>Path of a file inside an installation package, as it must appear in the ODF.</summary>
     public string Resolve(int installationPackageId, string fileName)
     {
-        string file = NormalizeSeparators(fileName).TrimStart('\\');
+        string file = OrganPath.Local(fileName).TrimStart(Path.DirectorySeparatorChar);
         string packageDir = installationPackageId > 0
             ? Path.Combine("OrganInstallationPackages", installationPackageId.ToString("D6"))
             : "OrganInstallationPackages";
@@ -55,11 +55,12 @@ public class HwPathResolver
     public string? ResolveAbsolute(int installationPackageId, string fileName)
     {
         if (_sampleSetRoot == null) return null;
-        string file = NormalizeSeparators(fileName).TrimStart('\\');
+        string file = OrganPath.Local(fileName).TrimStart(Path.DirectorySeparatorChar);
         return Path.Combine(_sampleSetRoot, "OrganInstallationPackages",
             installationPackageId.ToString("D6"), file);
     }
 
+    /// <summary>As the ODF writes paths: with «\».</summary>
     private static string NormalizeSeparators(string path) => path.Replace('/', '\\');
 
     private static string? FindSampleSetRoot(ConversionOptions options)

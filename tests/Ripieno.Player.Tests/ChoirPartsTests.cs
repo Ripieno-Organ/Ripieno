@@ -252,4 +252,28 @@ public sealed class ChoirPartsTests
         Assert.Equal(HymnPhase.Verse, hymn.Phase);
         Assert.True(hymn.Inner.Position < 0.1);
     }
+
+    [Fact]
+    public void A_part_that_begins_and_ends_within_a_bar_is_cut_on_its_beats()
+    {
+        // «Adeste fideles», 24 Dec 2026, user: the refrain from the last beat of a bar gave the stanza's last syllables first
+        var music = Satb();
+        var song = MusicXmlSong.Read(music);
+        var lines = ChoirParts.Lines(song, music);
+        MidiSong Soprano(int from, int to, int fromBeat, int toBeat) =>
+            ChoirParts.Rehearsal(song, lines, ChoirParts.Guess(lines), [ChoirVoice.Soprano], organ: false, from, to, fromBeat, toBeat);
+        static IEnumerable<int> Notes(MidiSong s) => s.Events.Where(e => e.Kind == MidiSongEventKind.NoteOn && e.Data2 > 0).Select(e => e.Data1);
+
+        var refrain = Soprano(1, 2, 4, 0);
+        Assert.Equal([77, 79, 77, 76, 74], Notes(refrain));
+        Assert.Equal(0, refrain.Events.First(e => e.Kind == MidiSongEventKind.NoteOn).Tick);
+        Assert.Equal([0L, song.Division], refrain.BarStarts);   // an upbeat of one beat, then the whole bar
+        Assert.Equal([77], ChoirParts.Lead(refrain, chord: true)!.Events.Where(e => e.Kind == MidiSongEventKind.NoteOn).Select(e => e.Data1));
+
+        var stanza = Soprano(1, 1, 1, 4);
+        Assert.Equal([72, 74, 76], Notes(stanza));
+        Assert.Equal(3L * song.Division, stanza.Events.Max(e => e.Tick));
+        Assert.Equal([72, 74, 76, 77], Notes(Soprano(1, 1, 1, 0)));
+        Assert.Equal([79, 77, 76, 74], Notes(Soprano(2, 2, 4, 2)));   // beats the score no longer has: the whole bar
+    }
 }

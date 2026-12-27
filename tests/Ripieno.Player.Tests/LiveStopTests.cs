@@ -160,14 +160,14 @@ public sealed class LiveStopTests : IDisposable
         var block = new float[2 * 256];
         engine.Render(block);
         // One round first: the second state of each pool, the first collection of anything lazy
-        for (int round = 0; round < 2; round++)
+        void Round()
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
             for (int p = 0; p < 3; p++) engine.PipeOn(p);
             for (int i = 0; i < 40; i++) engine.Render(block);
             for (int p = 0; p < 3; p++) engine.PipeOff(p);
             for (int i = 0; i < 200; i++) engine.Render(block);
-            if (round == 1) Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         }
+        Round();
+        Assert.Equal(0, Allocations.EveryRound(Round));
     }
 }

@@ -17,7 +17,7 @@ public class SampleLocatorTests : IDisposable
 
     private string Touch(string relative)
     {
-        string path = Path.Combine(_folder, relative);
+        string path = Path.Combine(_folder, Ripieno.Core.Io.OrganPath.Local(relative));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, []);
         return path;

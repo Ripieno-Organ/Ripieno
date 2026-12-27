@@ -17,15 +17,16 @@ GAP, SCENE_PAUSE, FADE = 0.45, 1.0, 0.5
 GROUND, BRASS, INK = (23, 19, 14), (201, 162, 90), (240, 232, 216)
 VOICES = Path(os.environ.get("LOCALAPPDATA", "")) / "RipienoVideo"   # filled by prepara.ps1
 SPEED = 0.95
+CLIP_LUFS = -18    # the organ in a scene that is a film of Ripieno playing: there it is what the video is about
 ORGAN_LUFS = -22   # the organ alone, whatever organ plays: heard at the start and at the end, lowered under the voice
 # The names a voice reads badly, written as their sounds (the user chose Sara and Heart, 22 Dec 2026)
 SOUNDS = {
     "it": {"open source": "ˈopen sˈɔrs", "GrandOrgue": "ɡrˈan ˈɔrɡ", "OdfEdit": "ˌo dˌi ˈɛffe ˈɛdit", "OpenAIR": "ˈopen ˈɛr", "Eric Turpault": "erˈik tʊrpˈo",
            "York Minster": "jˈɔrk mˈinster", "St Albans": "sˈent ˈɔlbans", "Wikimedia Commons": "wikimˈɛdja kˈɔmmons", "Hauptwerk": "ˈauptverk",
            "GNU General Public License": "ɡnˈu dʒˈɛneral pˈablik lˈaisens", "PDF": "pˌi dˌi ˈɛffe",
-           "Bureå": "bˈureo", "Lars Palo": "lˈars pˈalo", "cache": "kˈɛʃ", "file": "fˈail", "Fourier": "furjˈe", "console": "konsˈɔlle"},
+           "Bureå": "bˈureo", "Kalvträsk": "kˈalvtresk", "Piteå": "pˈiteo", "Lars Palo": "lˈars pˈalo", "cache": "kˈɛʃ", "file": "fˈail", "Fourier": "furjˈe", "console": "konsˈɔlle"},
     "en": {"Ripieno": "ɹɪpjˈɛnoʊ", "GrandOrgue": "ɡɹˈænd ˈɔːɹɡ", "OdfEdit": "ˌoʊ dˌiː ˈɛf ˈɛdɪt", "OpenAIR": "ˈoʊpən ˈɛɹ", "Eric Turpault": "ˈɛɹɪk tʊɹpˈoʊ",
-           "St Albans": "sˈeɪnt ˈɔːlbənz", "Hauptwerk": "hˈaʊptvɛɹk", "GNU": "ɡnˈuː", "Bureå": "bˈʊɹeɪoʊ"}}
+           "St Albans": "sˈeɪnt ˈɔːlbənz", "Hauptwerk": "hˈaʊptvɛɹk", "GNU": "ɡnˈuː", "Bureå": "bˈʊɹeɪoʊ", "Kalvträsk": "kˈælvtɹɛsk", "Piteå": "pˈiːteɪoʊ"}}
 
 
 def run(*args):
@@ -59,9 +60,9 @@ def speak(items):
         shutil.copyfile(saved, wav)
 
 
-def loudness(path, length):
-    """The loudness (LUFS) of the first `length` seconds."""
-    said = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-t", str(length), "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+def loudness(path, length, skip=0.0):
+    """The loudness (LUFS) of `length` seconds from `skip` on."""
+    said = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", str(skip), "-t", str(length), "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
                           check=True, capture_output=True, text=True, encoding="utf-8").stderr
     return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", said)[-1])
 
@@ -79,6 +80,37 @@ def length(video):
 def stamp(t):
     ms = round(t * 1000)
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+
+
+def subtitles(cues, target):
+    """cues: (start, end, text)."""
+    target.write_text("".join(f"{n}\n{stamp(b)} --> {stamp(e)}\n{text}\n\n" for n, (b, e, text) in enumerate(cues, 1)), encoding="utf-8")
+
+
+def sound(music, gain, voices, total, target, starts=0.0, quiet=5):
+    """The voice (voices: start, wav) at speech level over the organ, which is lowered under it; `starts`: when the organ's file
+    begins, `quiet`: how long it takes to fade at the end."""
+    inputs = [x for _, wav in voices for x in ("-i", wav)]
+    if not voices:   # the organ alone, from the first note to the last
+        run("ffmpeg", "-y", "-v", "error", "-i", music, "-af", f"aresample=48000,adelay={round(starts * 1000)}:all=1,apad=whole_dur={total},atrim=0:{total},volume={gain:.1f}dB,"
+            f"afade=t=out:st={total - quiet}:d={quiet},alimiter=limit=0.89:level=0,aformat=channel_layouts=stereo", "-t", total, target)
+        return
+    late = f"adelay={round(starts * 1000)}:all=1," if starts else ""
+    graph = "".join(f"[{n + 1}:a]aresample=48000,adelay={round(at * 1000)}:all=1[v{n}];" for n, (at, _) in enumerate(voices)) + "".join(f"[v{n}]" for n in range(len(voices))) + (
+        f"amix=inputs={len(voices)}:normalize=0,highpass=f=70,loudnorm=I=-16:TP=-2:LRA=7,aresample=48000,apad=whole_dur={total},"
+        f"aformat=channel_layouts=stereo,asplit[voice][key];"
+        f"[0:a]{late}atrim=0:{total},volume={gain:.1f}dB,afade=t=in:d=0.3,afade=t=out:st={total - quiet}:d={quiet}[organ];"
+        f"[organ][key]sidechaincompress=threshold=0.01:ratio=8:attack=150:release=1200[low];"
+        f"[voice][low]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.89:level=0[out]")
+    run("ffmpeg", "-y", "-v", "error", "-i", music, *inputs, "-filter_complex", graph, "-map", "[out]", "-t", total, target)
+
+
+def finish(pictures, audio, spec, lang, out):
+    """The finished files of one language: the MP4, and the sound alone, to add as another language to one video on YouTube."""
+    run("ffmpeg", "-y", "-v", "error", "-i", pictures, "-i", audio, "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
+        "-metadata", "title=" + spec["title"][lang], "-metadata:s:a:0", "language=" + LANGS[lang][0], "-movflags", "+faststart",
+        out / f"{spec['name']} ({lang}).mp4")
+    run("ffmpeg", "-y", "-v", "error", "-i", out / f"{spec['name']} ({lang}).mp4", "-vn", "-c:a", "copy", out / f"{spec['name']} ({lang}).m4a")
 
 
 def card(lines):
@@ -153,6 +185,37 @@ def segment(scene, n, last, lang, shots, target):
     part.replace(kept)
 
 
+class Clip:
+    """The film of Ripieno playing that a video made of pages shows in its scene «clip»: made by make_film.py from `clip` of the
+    script, whose `from` and `to` say the steps it is cut at. Both languages last the same: the longer one begins a little later."""
+    def __init__(self, folder, spec):
+        said = {l: {what: float(at) for at, what in (line.split("\t") for line in (folder / f"{l}.txt").read_text(encoding="utf-8").splitlines())} for l in LANGS}
+        ends = {l: said[l][f"passo {spec['to']}"] for l in LANGS}
+        self.folder, self.lasts = folder, min(ends[l] - said[l][f"passo {spec['from']}"] for l in LANGS)
+        self.at = {l: ends[l] - self.lasts for l in LANGS}
+        self.changes = ":".join(map(str, spec["changes"]))   # [w, h, x, y] of the part of the page that is put in place of another
+        self.heard = {l: self.at[l] - said[l]["console"] for l in LANGS}   # the sound is recorded from the console on
+
+    def segment(self, n, lang, target):
+        # That part is filmed black for some tenths of a second, until the window has drawn it: the picture before stays
+        film = ["-ss", str(self.at[lang]), "-t", str(n / FPS), "-i", str(self.folder / f"{lang}.muto.mp4")]
+        said = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *film, "-vf", f"crop={self.changes},blackdetect=d=0.01:pix_th=0.12:pic_th=0.95", "-an", "-f", "null", "-"],
+                              check=True, capture_output=True, text=True, encoding="utf-8").stderr
+        kept = "".join(f"*not(between(t,{float(a) - 0.01:.2f},{float(b) - 0.01:.2f}))" for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", said))
+        run("ffmpeg", "-y", "-v", "error", *film, "-frames:v", n,
+            "-vf", f"select='1{kept}',tpad=stop_mode=clone:stop_duration=1,fps={FPS},scale={W}:{H},setsar=1,fade=t=in:d={FADE},fade=t=out:st={n / FPS - FADE}:d={FADE},format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", target)
+
+    def organ(self, music, starts, total, lang, target):
+        """The organ of the whole video: the piece under the voice until `starts`, then what the film plays, to its last echo."""
+        wav, low = self.folder / f"{lang}.wav", ORGAN_LUFS - loudness(music, starts)
+        high = CLIP_LUFS - loudness(wav, self.lasts, self.heard[lang])
+        run("ffmpeg", "-y", "-v", "error", "-i", music, "-ss", self.heard[lang], "-i", wav, "-filter_complex",
+            f"[0:a]aresample=48000,atrim=0:{starts},volume={low:.1f}dB,afade=t=out:st={starts - 2}:d=2[a];"
+            f"[1:a]aresample=48000,volume={high:.1f}dB,afade=t=in:d=0.3,adelay={round(starts * 1000)}:all=1[b];"
+            f"[a][b]amix=inputs=2:normalize=0:duration=longest,apad=whole_dur={total},atrim=0:{total}[out]", "-map", "[out]", target)
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("spec", type=Path)
@@ -160,6 +223,7 @@ def main():
     a.add_argument("--music", type=Path, required=True)
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--sound-only", action="store_true", help="keep the pictures of the videos already in --out, make only the sound again")
+    a.add_argument("--clip", type=Path, help="the folder of the films made by make_film.py, for a script with «clip»")
     o = a.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     spec = json.loads(o.spec.read_text(encoding="utf-8"))
@@ -173,61 +237,55 @@ def main():
                 items.append((lang, text, work / f"{lang}-{i}-{j}.wav"))
     speak(items)
 
+    clip = Clip(o.clip, spec["clip"]) if "clip" in spec else None
     # The plan: when each scene starts and how long it lasts, the same for both languages
     plan, t = [], 0.0
     for i, scene in enumerate(spec["scenes"]):
         spoken = max(sum(seconds(work / f"{l}-{i}-{j}.wav") + GAP for j in range(len(scene[l]))) for l in LANGS)
         lead = spec["music"]["intro"] if i == 0 else SCENE_PAUSE
-        plan.append((t, max(lead + spoken + SCENE_PAUSE, scene.get("lasts", 0))))
+        plan.append((t, clip.lasts if "clip" in scene else max(lead + spoken + SCENE_PAUSE, scene.get("lasts", 0))))
         t += plan[-1][1]
     total = t + spec["music"]["outro"]
 
     # Every scene of both languages is drawn by a process of its own, half of the processors left to the PC
     cuts = [round(start * FPS) for start, _ in plan] + [round(total * FPS)]
     with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
-        jobs = [pool.submit(segment, scene, cuts[i + 1] - cuts[i], i == len(plan) - 1, lang, o.shots, work / f"{lang}-{i}.mp4")
+        jobs = [pool.submit(clip.segment, cuts[i + 1] - cuts[i], lang, work / f"{lang}-{i}.mp4") if "clip" in scene else
+                pool.submit(segment, scene, cuts[i + 1] - cuts[i], i == len(plan) - 1, lang, o.shots, work / f"{lang}-{i}.mp4")
                 for lang in LANGS for i, scene in enumerate(spec["scenes"]) if not o.sound_only]
         for job in jobs:
             job.result()
 
-    gain = ORGAN_LUFS - loudness(o.music, total)
+    filmed = next((at for (at, _), scene in zip(plan, spec["scenes"]) if "clip" in scene), None)
+    gain = 0 if clip else ORGAN_LUFS - loudness(o.music, total)
     print(f"organo {gain:+.1f} dB")
 
     def one(lang):
-        cues, inputs, delays = [], [], []
+        cues, voices = [], []
         for i, scene in enumerate(spec["scenes"]):
             at = plan[i][0] + (spec["music"]["intro"] if i == 0 else SCENE_PAUSE)
             for j, text in enumerate(scene[lang]):
                 wav = work / f"{lang}-{i}-{j}.wav"
-                n = len(cues)
-                inputs += ["-i", wav]
-                delays.append(f"[{n + 1}:a]aresample=48000,adelay={round(at * 1000)}:all=1[v{n}]")
+                voices.append((at, wav))
                 cues.append((at, at + seconds(wav), text))
                 at += seconds(wav) + GAP
-        srt = "".join(f"{n}\n{stamp(b)} --> {stamp(e)}\n{text}\n\n" for n, (b, e, text) in enumerate(cues, 1))
-        (o.out / f"{spec['name']} ({lang}).srt").write_text(srt, encoding="utf-8")
-        # The voice at speech level, the organ ducked under it, the whole at the loudness YouTube plays (-14 LUFS)
-        graph = ";".join(delays) + ";" + "".join(f"[v{n}]" for n in range(len(cues))) + (
-            f"amix=inputs={len(cues)}:normalize=0,highpass=f=70,loudnorm=I=-16:TP=-2:LRA=7,aresample=48000,apad=whole_dur={total},"
-            f"aformat=channel_layouts=stereo,asplit[voice][key];"
-            f"[0:a]atrim=0:{total},volume={gain:.1f}dB,afade=t=in:d=0.3,afade=t=out:st={total - 5}:d=5[organ];"
-            f"[organ][key]sidechaincompress=threshold=0.01:ratio=8:attack=150:release=1200[low];"
-            f"[voice][low]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.89:level=0[out]")
-        run("ffmpeg", "-y", "-v", "error", "-i", o.music, *inputs, "-filter_complex", graph, "-map", "[out]", "-t", total, work / f"{lang}.wav")
+        subtitles(cues, o.out / f"{spec['name']} ({lang}).srt")
+        organ = o.music
+        if clip:
+            organ = work / f"{lang}-organo.wav"
+            clip.organ(o.music, filmed, total, lang, organ)
+        sound(organ, gain, voices, total, work / f"{lang}.wav")
         (work / f"{lang}.txt").write_text("".join(f"file '{lang}-{i}.mp4'\n" for i in range(len(plan))))
         pictures = ["-i", o.out / f"{spec['name']} ({lang}).mp4", "-map", "0:v"] if o.sound_only else ["-f", "concat", "-i", work / f"{lang}.txt"]
         run("ffmpeg", "-y", "-v", "error", *pictures, "-c", "copy", work / f"{lang}.mp4")
         if abs(length(work / f"{lang}.mp4") - total) > 0.1:
             raise RuntimeError("le immagini non durano quanto l'audio: rifare il video intero")
-        run("ffmpeg", "-y", "-v", "error", "-i", work / f"{lang}.mp4", "-i", work / f"{lang}.wav", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
-            "-metadata", "title=" + spec["title"][lang], "-metadata:s:a:0", "language=" + LANGS[lang][0], "-movflags", "+faststart",
-            o.out / f"{spec['name']} ({lang}).mp4")
-        # The sound alone, to add as another language to one video on YouTube
-        run("ffmpeg", "-y", "-v", "error", "-i", o.out / f"{spec['name']} ({lang}).mp4", "-vn", "-c:a", "copy", o.out / f"{spec['name']} ({lang}).m4a")
+        finish(work / f"{lang}.mp4", work / f"{lang}.wav", spec, lang, o.out)
 
     with ThreadPoolExecutor() as pool:   # the two languages at the same time
         list(pool.map(one, LANGS))
 
+    shutil.rmtree(work, ignore_errors=True)   # only after everything is made: a failed run leaves its pieces to look at
     print(f"{total:.1f} s; scene: " + ", ".join(f"{b:.1f}" for b, _ in plan))
 
 

@@ -45,12 +45,25 @@ public abstract class Drawstop
     /// <summary>A drawstop that goes in when the organist pulls this one: the other positions of the same lever (GoSwitch.Excludes).</summary>
     internal void AddExcluded(Drawstop other) => _excluded.Add(other);
 
+    /// <summary>True when pulling this one pushes <paramref name="other"/> in, or the other way round: two positions of one lever.</summary>
+    internal bool SameLeverAs(Drawstop other) => _excluded.Contains(other) || other._excluded.Contains(this);
+
     /// <summary>
     /// How many stops, couplers or tremulants pulling this one pulls: without the switches that only draw a picture, and
     /// without those that work the other way round (Not), which it silences.
     /// </summary>
-    private int Pulls => _controlled.Count(d => d.Function is not (DrawstopFunction.Not or DrawstopFunction.Nand or DrawstopFunction.Nor)
-                                                && (d is not SwitchControl || d.Pulls > 0));
+    private int Pulls => _controlled.Count(Pulled);
+
+    private static bool Pulled(Drawstop d) => d.Function is not (DrawstopFunction.Not or DrawstopFunction.Nand or DrawstopFunction.Nor)
+                                              && (d is not SwitchControl || d.Pulls > 0);
+
+    /// <summary>
+    /// Whether this switch is the knob of <paramref name="stop"/> alone, so pushing it in takes away that stop and no other.
+    /// The noises of the knob itself (25 Dec 2026, Giubiasco: each knob also drives its «Stop attack/release noise») are
+    /// not other stops: they go with the knob. Asked for a noise, every stop counts as before.
+    /// </summary>
+    private bool IsOwnKnobOf(Drawstop stop) =>
+        (stop is StopControl { IsNoise: true } ? Pulls : _controlled.Count(d => Pulled(d) && d is not StopControl { IsNoise: true })) == 1;
 
     // GODrawstop's internal states, ORed into IsEngaged: the organist's own (_user) and the
     // layers a crescendo in add mode or the Tutti put on top of it (DrawstopLayers bits)
@@ -110,25 +123,35 @@ public abstract class Drawstop
     /// Draws or pushes in this drawstop as the organist would: directly, or through the switches that drive it. A switch
     /// shared with other drawstops is only ever turned on, never off, so pushing this one in leaves the others alone.
     /// </summary>
-    public void Engage(bool on, int depth = 0)
+    public void Engage(bool on)
     {
-        if (!IsReadOnly) { Set(on); return; }
-        if (depth > 4 || IsEngaged == on) return;
+        // (one at a time: what a switch moved changes is seen before the next is asked)
+        foreach (var (control, state) in Hand(on, live: true)) control.Set(state);
+    }
+
+    /// <summary>
+    /// What the organist's hand moves to draw or push in this drawstop: itself, or (read-only) the switches that drive it.
+    /// The one owner of that: <see cref="Engage"/> moves them now, a ready-made registration stores them
+    /// (<see cref="Combination.SetSpeaking"/>, 25 Dec 2026: on Azzio and Giubiasco, where every knob is a switch, it stored nothing).
+    /// </summary>
+    /// <param name="live">Now, on the organ as it is: a read-only drawstop already in the state asked is left alone.</param>
+    internal IEnumerable<(Drawstop Control, bool On)> Hand(bool on, bool live = false, int depth = 0)
+    {
+        if (!IsReadOnly) { yield return (this, on); yield break; }
+        if (depth > 4 || (live && IsEngaged == on)) yield break;
         bool all = Function == DrawstopFunction.And;
         bool any = Function == DrawstopFunction.Or;
-        if (!all && !any) return;
-        if (on)
-        {
-            if (all) foreach (var d in _controlling) d.Engage(true, depth + 1);
-            else if (_controlling.Count > 0) _controlling[0].Engage(true, depth + 1);
-        }
+        if (!all && !any) yield break;
+        IEnumerable<Drawstop> moved;
+        if (on) moved = all ? _controlling : _controlling.Take(1);
         else
         {
-            var own = _controlling.Where(d => d.Pulls == 1).ToList();
+            var own = _controlling.Where(d => d.IsOwnKnobOf(this)).ToList();
             // An And stop goes in when one of its own switches does; an Or stop only when all of them do
-            if (all) { if (own.Count > 0) own[0].Engage(false, depth + 1); }
-            else foreach (var d in own) d.Engage(false, depth + 1);
+            moved = all ? own.Take(1) : own;
         }
+        foreach (var d in moved)
+            foreach (var move in d.Hand(on, live, depth + 1)) yield return move;
     }
 
     /// <summary>Recomputes a logic drawstop from its switches (GODrawstop::Update).</summary>

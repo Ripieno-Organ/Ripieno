@@ -90,7 +90,7 @@ public static class SampleFolderOrganBuilder
     public static string Save(GoOrgan organ, string rootFolder, string fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName)) fileName = organ.ChurchName;
-        foreach (char c in Path.GetInvalidFileNameChars()) fileName = fileName.Replace(c, '_');
+        foreach (char c in Ripieno.Core.Io.FileNames.Invalid) fileName = fileName.Replace(c, '_');
         if (!fileName.EndsWith(".organ", StringComparison.OrdinalIgnoreCase)) fileName += ".organ";
         string path = Path.Combine(rootFolder, fileName);
         new OdfWriter().Write(organ, path);

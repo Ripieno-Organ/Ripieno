@@ -1,0 +1,44 @@
+RIPIENO - THE LANGUAGES / LE LINGUE
+===================================
+
+ENGLISH
+
+One file per language, named after its code: hu.json, fr.json, pt-BR.json. Ripieno shows every language it finds in this
+folder, at the first start and in Settings; nothing has to be built.
+
+To add one: copy en.json, give it the code of your language and translate the text on the RIGHT of each line. The Italian
+text on the left must stay exactly as it is. To correct one, edit its file. Then restart Ripieno and choose the language.
+
+- Save the file as UTF-8.
+- {0}, {1:0.0} are values the program puts in: keep them all, in the order your language needs.
+- A text you leave out is shown in English, so a translation can grow little by little.
+- The texts of the credits page, and a few others, go by their English text on the left: see the last lines of hu.json.
+- A file with a mistake in its form is not used: Settings says which one and at which line.
+
+The first lines, with an @, are about the language itself:
+  @name           its name, in the language itself
+  @culture        how numbers and dates are written: hu-HU, fr-FR
+  @flag           vertical #002395 #FFFFFF #ED2939     stripes side by side, from the left
+                  horizontal #000000 #DD0000 #FFCE00   stripes one over the other, from the top
+                  cross #006AA7 #FECC00                northern cross: ground, cross and, if there is one, inner cross
+                  union-jack                           the British flag
+                  A colour written twice makes a stripe twice as wide. With no flag the code is shown.
+  @subtitle       what Ripieno is, under its name
+  @choose         "Choose your language"
+  @switch.title, @switch.text, @switch.now, @switch.later   the question after the language is changed in Settings
+  @middleC        the number of the middle C: 4, or 3 as in Italy
+
+Keep a copy of your file: a new version of Ripieno brings its own folder. To have it in Ripieno for everybody, send it on
+https://github.com/Ripieno-Organ/Ripieno (in the sources: src/Ripieno.Core/Localization).
+
+
+ITALIANO
+
+Un file per lingua, con il nome del suo codice: hu.json, fr.json, pt-BR.json. Ripieno mostra tutte le lingue che trova in
+questa cartella, al primo avvio e nelle Impostazioni: non c'è niente da compilare.
+
+Per aggiungerne una: copia en.json, dagli il codice della lingua e traduci il testo a DESTRA di ogni riga; quello italiano
+a sinistra resta com'è. Salva in UTF-8, lascia al loro posto {0} e gli altri valori, poi riavvia Ripieno e scegli la lingua.
+Un testo che manca si vede in inglese. Se il file ha un errore, le Impostazioni dicono quale file e a che riga.
+Le prime righe, con la @, descrivono la lingua: sono spiegate qui sopra.
+Tieni una copia del tuo file: una nuova versione di Ripieno porta la sua cartella.

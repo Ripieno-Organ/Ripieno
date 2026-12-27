@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         Grid.SetRow(_playContent, 1);
         page.Children.Add(_playContent);
         // The registration aids, the whole bar shrinking on a narrow screen instead of hiding its right end
-        var bottom = BottomRow(_songBar, _memoryBar);
+        var bottom = BottomRow(_songBar, _memoryBar, new Controls.OneKeyboardButton(session));
         _songBar.IsVisible = true;
         _bottomBar = new Border { Background = Look.Ground, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 6), Child = bottom };
         Grid.SetRow(_bottomBar, 2);
@@ -136,15 +136,18 @@ public sealed partial class MainWindow
     }
 
     /// <summary>«Suona MIDI…» and the memories on ONE row (6 Dec 2026, user: two rows instead of three, the status line as it is), shrinking on a narrow screen.</summary>
-    internal static Control BottomRow(Controls.SongBar song, Controls.MemoryBar memories) => new Viewbox
+    /// <paramref name="helps"/>: «Una tastiera», after the memories (25 Dec 2026).
+    internal static Control BottomRow(Controls.SongBar song, Controls.MemoryBar memories, Control? helps = null)
     {
-        Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left,
-        Child = new StackPanel
+        static Border Line(double left) => new() { Width = 1, Height = 26, Margin = new Thickness(left, 0, 10, 0), Background = Look.Line, VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { song, Line(4), memories } };
+        if (helps != null)
         {
-            Orientation = Orientation.Horizontal,
-            Children = { song, new Border { Width = 1, Height = 26, Margin = new Thickness(4, 0, 10, 0), Background = Look.Line, VerticalAlignment = VerticalAlignment.Center }, memories },
-        },
-    };
+            row.Children.Add(Line(8));
+            row.Children.Add(helps);
+        }
+        return new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Child = row };
+    }
 
     private StackPanel? _topRight;
     private Grid? _topGrid;
@@ -246,7 +249,7 @@ public sealed partial class MainWindow
         var transpose = new StackPanel
         {
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0),
-            Children = { transposeLabel, Small("−", null, () => Transpose(session, session.Settings.TransposeSemitones - 1)), _transposeText, Small("+", null, () => Transpose(session, session.Settings.TransposeSemitones + 1)) },
+            Children = { transposeLabel, Small("−", L.T("Un semitono più basso"), () => Transpose(session, session.Settings.TransposeSemitones - 1)), _transposeText, Small("+", L.T("Un semitono più alto"), () => Transpose(session, session.Settings.TransposeSemitones + 1)) },
         };
         ToolTip.SetTip(transpose, L.T("Trasposizione delle note MIDI in semitoni (doppio clic sul valore: 0)"));
         ShowTranspose(session);
@@ -386,6 +389,7 @@ public sealed partial class MainWindow
         var popup = new Popup
         {
             PlacementTarget = toggle, Placement = PlacementMode.Bottom, IsLightDismissEnabled = true,
+            ShouldUseOverlayLayer = _filming,   // a film shows its own window only
             Child = new Border { Background = Look.Panel, BorderBrush = Look.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) },
         };
         toggle.IsCheckedChanged += (_, _) =>
@@ -428,7 +432,7 @@ public sealed partial class MainWindow
         ShowSampleMemory(session.Loaded);
         int midi = Interlocked.Exchange(ref _midiCount, 0);
         _statusMidi.Text = session.Midi.OpenDevices.Count == 0 ? L.T("MIDI: nessun ingresso") : midi > 0 ? "MIDI ●" : "MIDI ○";
-        _statusAudio.Text = session.AudioError != null ? L.F("Audio: {0}", session.AudioError) : $"{session.Audio.Description} · {session.Audio.LatencyMs:0.0} ms"
+        _statusAudio.Text = session.AudioError != null ? L.F("Audio: {0}", session.AudioError) : string.Create(L.Culture, $"{session.Audio.Description} · {session.Audio.LatencyMs:0.0} ms")
             + (session.AudioNotice != null ? " · " + session.AudioNotice : "");
         if (_play != null)
         {

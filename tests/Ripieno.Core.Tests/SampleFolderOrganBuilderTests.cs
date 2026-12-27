@@ -174,7 +174,7 @@ public sealed class SampleFolderOrganBuilderTests : IDisposable
     {
         Wav(@"Tromba 8'\036-C.wav");
         var rank = new ScannedRank { Name = "Tromba", FootageText = "8'", Footage = 8, FolderPath = Path.Combine(_root, "Tromba 8'") };
-        rank.Notes[36] = new ScannedNote { MidiNote = 36, AttackPath = Path.Combine(_root, @"TROMBA 8'\036-c.WAV"), Source = SampleNoteSource.FileName };
+        rank.Notes[36] = new ScannedNote { MidiNote = 36, AttackPath = Path.Combine(_root, OrganPath.Local(@"TROMBA 8'\036-c.WAV")), Source = SampleNoteSource.FileName };
         var spec = new SampleOrganSpec { RootFolder = _root, OrganName = "Tromba" };
         spec.Manuals.Add(new SampleOrganManualSpec { Name = "Pedale", KeyCount = 30, IsPedal = true });
         spec.Manuals.Add(new SampleOrganManualSpec { Name = "Manuale", KeyCount = 61 });

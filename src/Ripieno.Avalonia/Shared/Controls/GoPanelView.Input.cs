@@ -131,6 +131,18 @@ public sealed partial class GoPanelView
         return true;
     }
 
+    /// <summary>The stop, or the keyboard and its note, a press at a point of the view would play (the guided film looks for its places with it).</summary>
+    internal (Drawstop? Stop, ManualControl? Manual, int Note) PlayedAt(Point viewPoint)
+    {
+        var p = ToPanel(viewPoint);
+        return HitAt(p) switch
+        {
+            ManualLayer { Manual: { } manual } m when m.Item.KeyAt(p.X, p.Y) is { } key => (null, manual, key.MidiNote),
+            ButtonLayer { Drawstop: { } drawstop } => (drawstop, null, 0),
+            _ => (null, null, 0),
+        };
+    }
+
     /// <summary>
     /// What a right click at a point of the view connects to MIDI, like GrandOrgue: a keyboard, an enclosure, a drawstop,
     /// a piston or a setter button; null for nothing.

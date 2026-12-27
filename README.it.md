@@ -12,7 +12,7 @@ sa anche accompagnare i canti da solo, strofa dopo strofa, con le parole sulla p
   per preparare e guidare la celebrazione; una pagina per le prove del coro.
 - **Partiture**: un editor di partiture e un lettore che trasforma scansioni e PDF in partiture da suonare.
 
-Il programma parla italiano e inglese. È ancora una versione 0.x: da una versione all'altra le cose cambiano.
+Il programma parla italiano, inglese e ungherese. È ancora una versione 0.x: da una versione all'altra le cose cambiano.
 
 ## Scaricare
 

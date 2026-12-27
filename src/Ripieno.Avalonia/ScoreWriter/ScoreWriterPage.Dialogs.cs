@@ -10,12 +10,13 @@ namespace Ripieno.Avalonia.ScoreWriter;
 /// <summary>The boxes that ask something: text, dynamic, lyrics, graces, key, time, pickup, properties, shortcuts.</summary>
 internal sealed partial class ScoreWriterPage
 {
-    private static readonly string[] TimeChoices = ["4/4", "3/4", "2/4", "2/2", "3/2", "6/8", "9/8", "12/8", "3/8", "5/4", "C (4/4)", "C tagliato (2/2)"];
+    private static readonly string CutTime = new TimeSig { Beats = 2, BeatType = 2, Symbol = TimeSymbol.Cut }.ToString();
+    private static readonly string[] TimeChoices = ["4/4", "3/4", "2/4", "2/2", "3/2", "6/8", "9/8", "12/8", "3/8", "5/4", "C (4/4)", CutTime];
 
     private static TimeSig? ParseTime(string text)
     {
         text = text.Trim();
-        if (text.StartsWith("C tagliato", StringComparison.OrdinalIgnoreCase)) return new TimeSig { Beats = 2, BeatType = 2, Symbol = TimeSymbol.Cut };
+        if (text.StartsWith("C tagliato", StringComparison.OrdinalIgnoreCase) || text.Equals(CutTime, StringComparison.OrdinalIgnoreCase)) return new TimeSig { Beats = 2, BeatType = 2, Symbol = TimeSymbol.Cut };
         if (text.StartsWith('C')) return new TimeSig { Beats = 4, BeatType = 4, Symbol = TimeSymbol.Common };
         var parts = text.Split('/');
         if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int b)

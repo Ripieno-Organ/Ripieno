@@ -424,7 +424,7 @@ public static class FourierCache
 
     private static string SafeFile(string name)
     {
-        var bad = Path.GetInvalidFileNameChars();
+        var bad = Ripieno.Core.Io.FileNames.Invalid;
         return string.Concat(name.Select(c => bad.Contains(c) ? '_' : c)).Trim();
     }
 

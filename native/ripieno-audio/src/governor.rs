@@ -48,11 +48,18 @@ pub const HIGH_LOAD: f64 = 0.75;
 pub const CALM_LOAD: f64 = 0.5;
 pub const CALM_PEAK: f64 = 0.8;
 pub const CALM_SECONDS: f64 = 2.0;
+/// A second late block within this many seconds of the first takes level 1 to the audible level 2; one alone that the voices
+/// do not explain is a hiccup of the system. 26 Dec 2026, NEOCLASSIC: one late block in ten seconds left the organ at level 2.
+pub const AGAIN_SECONDS: f64 = 0.5;
+/// Climbing to an audible level again this soon after leaving it doubles the wait before leaving it the next time (up to
+/// `LONGEST_WAIT`), so it never pumps; after `FORGIVE_SECONDS` without climbing the wait is `CALM_SECONDS` again.
+const SOON_SECONDS: f64 = 10.0;
+const LONGEST_WAIT: f64 = 30.0;
+const FORGIVE_SECONDS: f64 = 60.0;
 /// Never budget fewer voices than this: a few notes must always sound whole.
 pub const MIN_VOICE_BUDGET: i32 = 64;
-/// What a voice costs with the 32 taps over the 16 (the mix, not the block: base excluded). The cost model is kept
-/// in 16-tap units: a block mixed with the fine filter teaches it divided by this, and a forecast at level 0
-/// multiplies by it. Measured 8 Dec 2026 (home PC, 1000 stereo 24-bit voices of a 44.1 kHz set on 48 kHz): x1.37 on
+/// What a voice costs with the 32 taps over the 16 (the mix, not the block: base excluded): it only guesses the cost with
+/// one filter from the other until blocks mixed with it have taught its own (`VoiceCost`). Measured 8 Dec 2026 (home PC, 1000 stereo 24-bit voices of a 44.1 kHz set on 48 kHz): x1.37 on
 /// one core, x1.26 on all of them; 1.35 errs on the safe side (the 16 taps come back a little early).
 pub const FINE_COST: f64 = 1.35;
 /// Load of a block `voice_limit` keeps under: below 1 by what the model does not see (voices just started read
@@ -83,14 +90,46 @@ const RAISE_COOLDOWN_SECONDS: f64 = 0.1;
 const LATE_COOLDOWN_SECONDS: f64 = 0.02;
 const NO_LIMIT: i32 = i32::MAX;
 
+/// Share of a block one voice costs, learnt from the blocks with many voices mixed with one filter.
+#[derive(Clone, Copy, Default)]
+struct VoiceCost {
+    /// 0 until known.
+    load: f64,
+    seed: [f64; 8],
+    seeded: usize,
+}
+
+impl VoiceCost {
+    /// Follows rises quickly and falls slowly, so it errs on the safe side.
+    fn learn(&mut self, per_voice: f64, alpha: f64) {
+        if self.seeded < self.seed.len() {
+            // The first busy blocks carry one-time costs (threads started, memory touched for the first time): the
+            // model starts from the median of several, not from the first
+            self.seed[self.seeded] = per_voice;
+            self.seeded += 1;
+            if self.seeded == self.seed.len() {
+                self.seed.sort_unstable_by(f64::total_cmp);
+                self.load = self.seed[self.seed.len() / 2];
+            }
+            return;
+        }
+        // Rises within about a quarter of a second, falls over one
+        let rate = if per_voice > self.load { (alpha * 4.0).min(1.0) } else { alpha };
+        self.load += (per_voice - self.load) * rate;
+    }
+}
+
 pub struct LoadGovernor {
     mode: i32,
     /// 0 = full quality; up to `MAX_LEVEL`.
     pub level: i32,
     pub smoothed_load: f64,
     pub peak_load: f64,
-    /// Share of a block one voice costs with the 16-tap filter, learnt from the blocks with many voices; 0 until known.
-    pub load_per_voice: f64,
+    /// What a voice costs with the 32 taps and with fewer, each from its own blocks. Until 26 Dec 2026 there was one figure,
+    /// and the fine blocks could only raise it (their ratio is not fixed): at level 0 every spike stayed in it for good,
+    /// until a forecast nobody would have seen come true switched level 1 on with the load at a third.
+    fine: VoiceCost,
+    plain: VoiceCost,
     /// Share of a block that does not depend on the voices (reverb, windchests, keys).
     pub base_load: f64,
     /// Blocks that took longer than they last (each one a likely crackle).
@@ -101,10 +140,16 @@ pub struct LoadGovernor {
     pub last_was_stall: bool,
     /// Times the level went up because a prediction said the next blocks would not make it.
     pub predictions: u64,
-    seed: [f64; 8],
-    seeded: usize,
     since_raise: f64,
     calm: f64,
+    /// Seconds since the last late block that was not a stall.
+    since_late: f64,
+    /// Seconds an audible level has done nothing (no voice taken, no release shortened) and no block came late.
+    idle: f64,
+    /// Idle seconds asked before an audible level is left; seconds since one was left, and since one was climbed to.
+    wait: f64,
+    since_down: f64,
+    since_climb: f64,
 }
 
 impl LoadGovernor {
@@ -114,19 +159,33 @@ impl LoadGovernor {
             level: 0,
             smoothed_load: 0.0,
             peak_load: 0.0,
-            load_per_voice: 0.0,
+            fine: VoiceCost::default(),
+            plain: VoiceCost::default(),
             base_load: 0.0,
             late_blocks: 0,
             stalls: 0,
             last_was_stall: false,
             predictions: 0,
-            seed: [0.0; 8],
-            seeded: 0,
             since_raise: f64::MAX,
             calm: 0.0,
+            since_late: f64::MAX,
+            idle: 0.0,
+            wait: CALM_SECONDS,
+            since_down: f64::MAX,
+            since_climb: f64::MAX,
         };
         g.set_mode(mode);
         g
+    }
+
+    /// Share of a block one voice costs with the 32 taps (`fine`) or with fewer; 0 until known.
+    pub fn load_per_voice(&self, fine: bool) -> f64 {
+        match (fine, self.fine.load, self.plain.load) {
+            (true, 0.0, plain) => plain * FINE_COST,
+            (true, fine, _) => fine,
+            (false, fine, 0.0) => fine / FINE_COST,
+            (false, _, plain) => plain,
+        }
     }
 
     pub fn mode(&self) -> i32 {
@@ -193,8 +252,9 @@ impl LoadGovernor {
         if self.mode == MODE_EXACT {
             return NO_LIMIT;
         }
-        if self.load_per_voice > 0.0 {
-            let predicted = self.base_load + voices as f64 * self.load_per_voice * if self.fine_filter() { FINE_COST } else { 1.0 };
+        let known = self.load_per_voice(false) > 0.0;
+        if known {
+            let predicted = self.base_load + voices as f64 * self.load_per_voice(self.fine_filter());
             if predicted > DANGER_LOAD && self.level == 0 {
                 self.level = 1;
                 self.predictions += 1;
@@ -202,7 +262,7 @@ impl LoadGovernor {
                 self.calm = 0.0;
             }
         }
-        if !self.cap_voices() || self.load_per_voice <= 0.0 {
+        if !self.cap_voices() || !known {
             return NO_LIMIT;
         }
         let target = match self.level {
@@ -210,7 +270,7 @@ impl LoadGovernor {
             4.. => TARGET_LOAD - 0.1,
             _ => TARGET_LOAD,
         };
-        Self::voices_for(target - self.base_load, self.load_per_voice)
+        Self::voices_for(target - self.base_load, self.load_per_voice(false))
     }
 
     fn voices_for(load: f64, per_voice: f64) -> i32 {
@@ -229,11 +289,12 @@ impl LoadGovernor {
     /// `spent`: share of the block already gone before the mix (the keys and the voices they started: a full-organ
     /// chord change takes a tenth of a block, at times most of it).
     pub fn voice_limit(&self, spent: f64) -> i32 {
-        if self.level < 1 || self.load_per_voice <= 0.0 {
+        let per_voice = self.load_per_voice(false);
+        if self.level < 1 || per_voice <= 0.0 {
             return NO_LIMIT;
         }
         let load = if self.cap_voices() { LIMIT_LOAD } else { DANGER_LOAD };
-        Self::voices_for(load - spent.max(0.0) - self.base_load, self.load_per_voice)
+        Self::voices_for(load - spent.max(0.0) - self.base_load, per_voice)
     }
 
     /// After a block. `load`: its render time divided by its duration (1 = exactly on time); `voices`: those mixed
@@ -246,8 +307,8 @@ impl LoadGovernor {
         if late {
             self.late_blocks += 1;
         }
-        let cost = if fine { FINE_COST } else { 1.0 };
-        let expected = if self.load_per_voice > 0.0 { self.base_load + voices as f64 * self.load_per_voice * cost } else { f64::NAN };
+        let per_voice = self.load_per_voice(fine);
+        let expected = if per_voice > 0.0 { self.base_load + voices as f64 * per_voice } else { f64::NAN };
         self.last_was_stall = load > DANGER_LOAD && expected < 0.5 && load > 2.0 * expected + 0.25;
         if self.last_was_stall {
             // A pause of the system: one step down is all that can help (less work left when the CPU comes back)
@@ -259,7 +320,7 @@ impl LoadGovernor {
             }
             load = expected;
         } else {
-            self.learn(load, voices, block_seconds, cost);
+            self.learn(load, voices, block_seconds, fine);
         }
 
         let alpha = 1.0 - (-block_seconds / SMOOTH_SECONDS).exp();
@@ -269,9 +330,16 @@ impl LoadGovernor {
         late = load > 1.0;
 
         // Until the cost of a voice is known a late block cannot be blamed on the voices: level 1 at most
-        let max = if self.load_per_voice > 0.0 { self.max_level() } else { self.max_level().min(1) };
-        if late && self.since_raise >= LATE_COOLDOWN_SECONDS && self.level < max {
-            self.raise(if load > 1.5 { 2 } else { 1 }, max);
+        let max = if self.load_per_voice(fine) > 0.0 { self.max_level() } else { self.max_level().min(1) };
+        // Late although its voices were forecast in time: alone it never leads to an audible level, nor from one to the
+        // next (a hiccup of the system at level 2 is no more the organ's fault than at level 1)
+        let hiccup = expected <= DANGER_LOAD && self.since_late > AGAIN_SECONDS;
+        self.since_late = if late { 0.0 } else { self.since_late + block_seconds };
+        self.since_down += block_seconds;
+        self.since_climb += block_seconds;
+        self.idle = if late { 0.0 } else { self.idle + block_seconds };
+        if late && self.since_raise >= LATE_COOLDOWN_SECONDS && self.level < if hiccup { max.min(1) } else { max } {
+            self.raise(if load > 1.5 && !hiccup { 2 } else { 1 }, max);
         } else if self.smoothed_load > HIGH_LOAD && self.since_raise >= RAISE_COOLDOWN_SECONDS && self.level < max {
             self.raise(1, max);
         } else if self.peak_load > DANGER_LOAD && self.level == 0 && max > 0 {
@@ -286,22 +354,44 @@ impl LoadGovernor {
         }
         // Far below the threshold the way back is twice as quick
         let calm_needed = if self.smoothed_load < CALM_LOAD / 2.0 { CALM_SECONDS / 2.0 } else { CALM_SECONDS };
-        if self.calm >= calm_needed && self.level > self.min_level() {
+        // An audible level whose budget aims at 70-80 % of the block may never see `CALM_LOAD`: it is left when it has had
+        // nothing to do
+        if self.since_climb >= FORGIVE_SECONDS {
+            self.wait = CALM_SECONDS;
+        }
+        let audible = self.level >= 2;
+        if (self.calm >= calm_needed || audible && self.idle >= self.wait) && self.level > self.min_level() {
             self.level -= 1;
             self.calm = 0.0;
+            self.idle = 0.0;
+            if audible {
+                self.since_down = 0.0;
+            }
         }
         self.level = self.level.max(self.min_level());
+    }
+
+    /// The level has just taken a voice or shortened a release.
+    pub fn acted(&mut self) {
+        self.idle = 0.0;
     }
 
     fn raise(&mut self, steps: i32, max: i32) {
         self.level = max.min(self.level + steps);
         self.since_raise = 0.0;
         self.calm = 0.0;
+        if self.level >= 2 {
+            if self.since_down < SOON_SECONDS {
+                self.wait = (self.wait * 2.0).min(LONGEST_WAIT);
+                self.since_down = f64::MAX; // once for each time it was left
+            }
+            self.since_climb = 0.0;
+            self.idle = 0.0;
+        }
     }
 
-    /// The cost model: the base from nearly silent blocks, the cost of a voice from busy ones. The per-voice figure
-    /// follows rises quickly and falls slowly, so it errs on the safe side.
-    fn learn(&mut self, load: f64, voices: i32, block_seconds: f64, cost: f64) {
+    /// The cost model: the base from nearly silent blocks, the cost of a voice from busy ones.
+    fn learn(&mut self, load: f64, voices: i32, block_seconds: f64, fine: bool) {
         let alpha = 1.0 - (-block_seconds).exp();
         if voices < 8 {
             self.base_load += (load.min(0.5) - self.base_load) * alpha;
@@ -310,28 +400,15 @@ impl LoadGovernor {
         if voices < 32 {
             return;
         }
-        let per_voice = (load - self.base_load).max(0.0) / voices as f64 / cost; // in 16-tap units
-        if self.seeded < self.seed.len() {
-            // The first busy blocks carry one-time costs (threads started, memory touched for the first time): the
-            // model starts from the median of several, not from the first
-            self.seed[self.seeded] = per_voice;
-            self.seeded += 1;
-            if self.seeded == self.seed.len() {
-                self.seed.sort_unstable_by(f64::total_cmp);
-                self.load_per_voice = self.seed[self.seed.len() / 2];
-            }
-            return;
+        let per_voice = (load - self.base_load).max(0.0) / voices as f64;
+        let guess = self.load_per_voice(fine);
+        let cost = if fine { &mut self.fine } else { &mut self.plain };
+        // The other filter is known: from the guess, corrected as ever, not from the first blocks alone. The change of
+        // filter comes when the PC is short of time, and a cost taken too low there is a late block
+        if cost.load == 0.0 && guess > 0.0 {
+            (cost.load, cost.seeded) = (guess, cost.seed.len());
         }
-        // A fine-filter block may only raise the figure: its ratio to the 16 taps is not fixed (x1.37 on one core,
-        // nearer x1.2 with thousands of voices on all of them, where memory is the limit), and dividing by too much
-        // taught a cost too low: on Buckeburg with every microphone (8 Dec 2026) 900 voices kept at 512 instead of
-        // 700, p99 96 % instead of 86 %, late blocks. The 16-tap blocks, which every level above 0 mixes, bring it down.
-        if cost > 1.0 && per_voice < self.load_per_voice {
-            return;
-        }
-        // Rises within about a quarter of a second, falls over one: errs on the safe side
-        let rate = if per_voice > self.load_per_voice { (alpha * 4.0).min(1.0) } else { alpha };
-        self.load_per_voice += (per_voice - self.load_per_voice) * rate;
+        cost.learn(per_voice, alpha);
     }
 }
 
@@ -451,10 +528,12 @@ impl Audio {
         active += extra;
         let budget = self.governing.governor.voice_budget(mixable);
         if mixable > budget {
+            self.governing.governor.acted();
             self.steal_oldest(mixable - budget);
         }
         let limit = self.governing.governor.voice_limit(self.governing.spent(spent));
         if active > limit {
+            self.governing.governor.acted();
             self.hurry_oldest(active - limit, frames);
         }
         let limit_ms = self.governing.governor.release_limit_ms();
@@ -540,6 +619,7 @@ impl Audio {
             let wanted = -v.decay / fade as f32;
             if v.decay_delta > wanted {
                 v.decay_delta = wanted;
+                self.governing.governor.acted();
             }
         }
     }
@@ -572,7 +652,7 @@ impl Audio {
         out.predictions = g.predictions;
         out.smoothed_load = g.smoothed_load;
         out.peak_load = g.peak_load;
-        out.load_per_voice = g.load_per_voice;
+        out.load_per_voice = g.load_per_voice(false);
         out.base_load = g.base_load;
         out.level = g.level;
         out.voice_limit = g.voice_limit(0.0);
@@ -615,7 +695,7 @@ mod tests {
     #[test]
     fn learns_the_cost_of_a_voice_from_steady_blocks() {
         let mut g = learnt();
-        between(g.load_per_voice, 0.00095, 0.00105);
+        between(g.load_per_voice(false), 0.00095, 0.00105);
         assert_eq!(g.level, 0);
         assert_eq!(g.voice_budget(300), NO_LIMIT);
     }
@@ -647,7 +727,7 @@ mod tests {
         for _ in 0..376 {
             g.observe(0.3 * FINE_COST, 300, BLOCK, true);
         }
-        between(g.load_per_voice, 0.00095, 0.00105);
+        between(g.load_per_voice(false), 0.00095, 0.00105);
         // A forecast at level 0 counts the fine filter: 600 voices = 60 % with 16 taps, 81 % with 32: still safe;
         // 700 = 94.5 %: the inaudible level, which also drops the fine filter
         assert_eq!(g.voice_budget(600), NO_LIMIT);
@@ -658,11 +738,42 @@ mod tests {
     }
 
     #[test]
+    fn a_spike_at_full_quality_is_forgotten_and_raises_nothing() {
+        // 26 Dec 2026, Giubiasco: spikes in fine blocks raised the only figure for good, and level 1 came on at a load of 30 %
+        let mut g = LoadGovernor::new(MODE_AUTOMATIC);
+        feed(&mut g, 0.0, 0, 1.0);
+        for _ in 0..400 {
+            g.observe(0.3, 500, BLOCK, true);
+        }
+        let steady = g.load_per_voice(true);
+        for _ in 0..40 {
+            g.observe(0.75, 500, BLOCK, true); // under the danger line, two and a half times what the voices cost
+            for _ in 0..180 {
+                assert_eq!(g.voice_budget(500), NO_LIMIT);
+                g.observe(0.3, 500, BLOCK, true);
+            }
+        }
+        assert_eq!((g.level, g.predictions), (0, 0));
+        between(g.load_per_voice(true), steady, steady * 1.05);
+    }
+
+    #[test]
+    fn each_filter_learns_its_own_cost() {
+        // Buckeburg, 8 Dec 2026: the 32 taps only x1.1 there; dividing by 1.35 taught the 16 taps a cost too low
+        let mut g = learnt();
+        for _ in 0..800 {
+            g.observe(0.33, 300, BLOCK, true);
+        }
+        between(g.load_per_voice(true), 0.00105, 0.00115);
+        between(g.load_per_voice(false), 0.00095, 0.00105);
+    }
+
+    #[test]
     fn the_first_busy_blocks_do_not_seed_the_model_with_their_one_time_cost() {
         let mut g = LoadGovernor::new(MODE_AUTOMATIC);
         g.observe(3.0, 180, BLOCK, false); // threads started, memory touched: 17x the real cost
         feed(&mut g, 0.18, 180, 0.5);
-        between(g.load_per_voice, 0.0009, 0.0011);
+        between(g.load_per_voice(false), 0.0009, 0.0011);
     }
 
     #[test]
@@ -673,7 +784,7 @@ mod tests {
         assert_eq!(g.voice_limit(0.0), NO_LIMIT); // no limit while the governor cuts nothing audible
         feed(&mut g, 1.2, 1200, 0.2); // late blocks: the audible levels
         assert!(g.cap_voices());
-        let per_voice = g.load_per_voice;
+        let per_voice = g.load_per_voice(false);
         between(g.voice_limit(0.0) as f64, (0.80 / per_voice).floor(), (0.86 / per_voice).floor());
         assert!(g.voice_limit(0.0) > g.voice_budget(1200), "above the budget: it takes only what the budget was too late for");
         // A chord change that took a quarter of the block before the mix leaves room for that many fewer voices
@@ -701,7 +812,7 @@ mod tests {
         let mut g = learnt();
         g.voice_budget(1200);
         assert_eq!(g.level, 1);
-        between(g.voice_limit(0.0) as f64, (0.88 / g.load_per_voice).floor(), (0.91 / g.load_per_voice).floor());
+        between(g.voice_limit(0.0) as f64, (0.88 / g.load_per_voice(false)).floor(), (0.91 / g.load_per_voice(false)).floor());
         assert!(g.voice_limit(0.0) > 800, "under the 90 % forecast level 1 takes nothing that is heard");
     }
 
@@ -782,12 +893,78 @@ mod tests {
     }
 
     #[test]
-    fn load_between_calm_and_high_holds_the_level_where_it_is() {
+    fn an_audible_level_that_works_is_held_and_one_that_does_nothing_is_left() {
         let mut g = learnt();
         feed(&mut g, 1.1, 1100, 0.2);
         let level = g.level;
-        feed(&mut g, 0.6, 600, 10.0);
+        assert!(level >= 2);
+        for _ in 0..2000 {
+            g.acted();
+            g.observe(0.65, 650, BLOCK, false);
+        }
         assert_eq!(g.level, level);
+        feed(&mut g, 0.65, 650, 2.2);
+        assert_eq!(g.level, level - 1);
+        feed(&mut g, 0.65, 650, 10.0);
+        assert_eq!(g.level, 1, "65 % is not calm: the inaudible level stays");
+    }
+
+    #[test]
+    fn one_late_block_the_voices_do_not_explain_never_leads_to_an_audible_level() {
+        let mut g = learnt();
+        g.voice_budget(1200);
+        assert_eq!(g.level, 1);
+        feed(&mut g, 0.6, 600, 1.0);
+        let late = g.late_blocks;
+        g.observe(1.05, 600, BLOCK, false);
+        feed(&mut g, 0.6, 600, 1.0);
+        assert_eq!((g.level, g.late_blocks), (1, late + 1));
+        // Two close together do
+        g.observe(1.05, 600, BLOCK, false);
+        feed(&mut g, 0.6, 600, 0.3);
+        g.observe(1.05, 600, BLOCK, false);
+        assert_eq!(g.level, 2);
+        // At an audible level too: one alone leaves it where it is, two close together climb
+        feed(&mut g, 0.6, 600, 1.0);
+        g.observe(1.05, 600, BLOCK, false);
+        assert_eq!(g.level, 2);
+        feed(&mut g, 0.6, 600, 0.3);
+        g.observe(1.05, 600, BLOCK, false);
+        assert_eq!(g.level, 3);
+        // And one the voices explain, at once
+        let mut g = learnt();
+        g.voice_budget(1200);
+        feed(&mut g, 0.6, 600, 0.2);
+        g.observe(1.02, 950, BLOCK, false);
+        assert_eq!(g.level, 2);
+    }
+
+    #[test]
+    fn climbing_again_soon_doubles_the_wait() {
+        let mut g = learnt();
+        let climb = |g: &mut LoadGovernor| {
+            g.observe(1.05, 600, BLOCK, false);
+            feed(g, 0.6, 600, 0.1);
+            g.observe(1.05, 600, BLOCK, false);
+        };
+        let left_after = |g: &mut LoadGovernor| {
+            let mut t = 0.0;
+            while g.level >= 2 && t < 100.0 {
+                g.observe(0.6, 600, BLOCK, false);
+                t += BLOCK;
+            }
+            t
+        };
+        g.voice_budget(1200);
+        climb(&mut g);
+        assert_eq!(g.level, 2);
+        between(left_after(&mut g), 1.9, 2.1);
+        feed(&mut g, 0.6, 600, 3.0);
+        climb(&mut g);
+        between(left_after(&mut g), 3.9, 4.1);
+        feed(&mut g, 0.6, 600, 70.0);
+        climb(&mut g);
+        between(left_after(&mut g), 1.9, 2.1);
     }
 
     #[test]
@@ -801,7 +978,7 @@ mod tests {
     #[test]
     fn a_stall_the_voices_do_not_explain_is_counted_but_does_not_strip_the_organ() {
         let mut g = learnt();
-        let per_voice = g.load_per_voice;
+        let per_voice = g.load_per_voice(false);
         for _ in 0..20 {
             g.observe(3.0, 100, BLOCK, false); // 100 voices cost 10 %: a 300 % block is Windows, not the organ
             feed(&mut g, 0.1, 100, 0.2);
@@ -809,7 +986,7 @@ mod tests {
         assert_eq!(g.stalls, 20);
         assert_eq!(g.late_blocks, 20);
         assert!(g.level <= 1, "level {}", g.level);
-        between(g.load_per_voice, per_voice * 0.9, per_voice * 1.1);
+        between(g.load_per_voice(false), per_voice * 0.9, per_voice * 1.1);
     }
 
     #[test]

@@ -22,6 +22,16 @@ internal sealed partial class ScoreWriterPage
         return true;
     }
 
+    /// <summary>Where a note of the first voice stands, in points of <paramref name="page"/>, or the empty place near the end of its bar when <paramref name="note"/> is null (the mouse of a guided film goes there).</summary>
+    internal Point? PlaceForFilm(int measure, int staff, int? note, Visual page)
+    {
+        if (_render is not { } r) return null;
+        if (note is { } n)
+            return r.Hits.Where(h => h.Ref.Measure == measure && h.Ref.Staff == staff && h.Ref.Voice == 0 && h.NoteIndex <= 0).OrderBy(h => h.Ref.Tick).ElementAtOrDefault(n) is { } hit ? _view.TranslatePoint(_view.ToView(hit.Page, hit.Rect).Center, page) : null;
+        return r.Slots.FirstOrDefault(s => s.Measure == measure && s.Staff == staff) is { } slot
+            ? _view.TranslatePoint(_view.ToView(slot.Page, new Rect(slot.X1 - 0.4 * r.Sp, slot.StaffTop - 2.5 * r.Sp, 0, 0)).Position, page) : null;
+    }
+
     /// <summary>A double click on the words of stanza <paramref name="verse"/> under the note <paramref name="note"/>.</summary>
     internal bool DoubleClickWordsForCheck(EventRef note, int verse)
     {

@@ -217,6 +217,7 @@ public class TailStressTests(ITestOutputHelper output)
         // two builds) says nothing about the engine and is tried again; a real engine defect starves the voices on a quiet
         // PC too, and two such runs fail the test. A PC that is never quiet leaves the test undecided, said in the output.
         WarmUp();
+        pipes = WithinReach(pipes);
         int quietFailures = 0, best = int.MaxValue;
         for (int attempt = 1; attempt <= 4; attempt++)
         {
@@ -231,6 +232,38 @@ public class TailStressTests(ITestOutputHelper output)
         }
         Assert.True(quietFailures == 0, $"{best} of {pipes} release voices starved on a quiet PC and the PC was busy in the other runs");
         output.WriteLine("undecided: the PC was busy with other programs in every run");
+    }
+
+    /// <summary>
+    /// The storm this PC can be asked for. N tails sounding together need N seconds of audio decoded every second, whatever the
+    /// engine does: with 2 processors (one worker, about 140x real time) 200 pipes starve on Windows and on Linux alike (26 Dec
+    /// 2026, GitHub's Linux machine and the Xeon held to 2 processors). Half of what the workers can decode is asked for, because
+    /// they share the processors with the mixing; never fewer than 32, so that a decoder become slow still fails.
+    /// </summary>
+    private int WithinReach(int pipes)
+    {
+        double speed = DecodeSpeed();
+        int reach = Math.Max(32, (int)(TailDecoders.WorkerCount * speed / 2));
+        if (reach < pipes) output.WriteLine($"{reach} pipes instead of {pipes}: {TailDecoders.WorkerCount} workers at {speed:F0}x real time");
+        return Math.Min(pipes, reach);
+    }
+
+    /// <summary>Seconds of a stereo tail decoded in one second by one thread, on warm code: the best of twelve short rounds, a busy moment of the PC must not shrink the storm.</summary>
+    private static double DecodeSpeed()
+    {
+        int raw = Rate * 4 / 10;
+        var pcm = Tone(Rate * 5, 2);
+        var tail = OpusTail.Encode(pcm, 2, raw, 192);
+        var decoder = OpusTail.CreateDecoder(2);
+        var buffer = new short[tail.BufferLength];
+        double best = double.MaxValue;
+        for (int i = 0; i < 12; i++)
+        {
+            var clock = Stopwatch.StartNew();
+            tail.DecodeInto(decoder, pcm[..(raw * 2)], buffer, _ => { }, () => false);
+            best = Math.Min(best, clock.Elapsed.TotalSeconds);
+        }
+        return tail.TailFrames / (double)Rate / best;
     }
 
     private static bool _warm;
@@ -267,8 +300,26 @@ public class TailStressTests(ITestOutputHelper output)
         private static bool Busy(out long ticks)
         {
             ticks = 0;
+            if (OperatingSystem.IsLinux()) return BusyOnLinux(out ticks);
             if (!OperatingSystem.IsWindows() || !GetSystemTimes(out long idle, out long kernel, out long user)) return false;
             ticks = kernel + user - idle;
+            return true;
+        }
+
+        // «cpu  user nice system idle iowait irq softirq steal ...» in hundredths of a second (USER_HZ), of all the processors. Steal = what
+        // the other machines of the same host took: busy too, it was not ours (GitHub's shared runners, 26 Dec 2026).
+        private static bool BusyOnLinux(out long ticks)
+        {
+            ticks = 0;
+            string[] parts;
+            try { parts = File.ReadLines("/proc/stat").First().Split(' ', StringSplitOptions.RemoveEmptyEntries); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+            if (parts.Length < 9 || parts[0] != "cpu") return false;
+            foreach (int i in new[] { 1, 2, 3, 6, 7, 8 })
+            {
+                if (!long.TryParse(parts[i], out long value)) return false;
+                ticks += value * (TimeSpan.TicksPerSecond / 100);
+            }
             return true;
         }
 

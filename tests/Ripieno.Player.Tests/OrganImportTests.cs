@@ -41,7 +41,7 @@ public sealed class OrganImportTests : IDisposable
         var manual = new GoManual { Name = "G" };
         for (int n = 0; n < WavNames.Length; n++)
         {
-            File.WriteAllBytes(Path.Combine(folder, WavNames[n].Replace('/', '\\')), Wav(WavNames[n], n));
+            File.WriteAllBytes(Path.Combine(folder, WavNames[n].Replace('/', Path.DirectorySeparatorChar)), Wav(WavNames[n], n));
             var rank = new GoRank { Name = "R" + n, NumberOfLogicalPipes = 1 };
             rank.Pipes.Add(new GoPipe { PipeNumber = 1, SamplePath = WavNames[n].Replace('/', '\\') });
             organ.Ranks.Add(rank);
@@ -55,6 +55,10 @@ public sealed class OrganImportTests : IDisposable
         return folder;
     }
 
+    /// <summary>A «~» in the folder in memory makes every GetFullPath ask the disk (25 Dec 2026: 14 s on Giubiasco).</summary>
+    [Fact]
+    public void FolderInMemory_NeverLooksLikeAShortName() => Assert.DoesNotContain('~', OrganImporter.StageName("Organo~1"));
+
     private void AssertPackageMatches(string? package, string folder)
     {
         Assert.NotNull(package);
@@ -65,8 +69,8 @@ public sealed class OrganImportTests : IDisposable
         Assert.Equal(WavNames.Length, pack.Count);
         foreach (string name in WavNames)
         {
-            var wav = WavLoader.Load(Path.Combine(folder, name.Replace('/', '\\')), fullResolution: true, mono: false);
-            var packed = pack.Read(name.Replace('/', '\\'), fullResolution: true, mono: false)!;
+            var wav = WavLoader.Load(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)), fullResolution: true, mono: false);
+            var packed = pack.Read(name.Replace('/', Path.DirectorySeparatorChar), fullResolution: true, mono: false)!;
             Assert.True(wav.Data.AsSpan().SequenceEqual(packed.Data), name);
             Assert.Equal(wav.Low == null, packed.Low == null);
             if (wav.Low != null) Assert.True(wav.Low.AsSpan().SequenceEqual(packed.Low!), name + " bit bassi");
@@ -122,8 +126,8 @@ public sealed class OrganImportTests : IDisposable
                 Assert.True(new FileInfo(light.FilePath).Length < new FileInfo(sounds).Length / 4, "il pacchetto dell'organo non deve avere i suoni");
                 foreach (string name in WavNames)
                 {
-                    var wav = WavLoader.Load(Path.Combine(folder, name.Replace('/', '\\')), fullResolution: true, mono: false);
-                    var packed = light.Read(name.Replace('/', '\\'), fullResolution: true, mono: false)!;
+                    var wav = WavLoader.Load(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)), fullResolution: true, mono: false);
+                    var packed = light.Read(name.Replace('/', Path.DirectorySeparatorChar), fullResolution: true, mono: false)!;
                     Assert.True(wav.Data.AsSpan().SequenceEqual(packed.Data), name);
                 }
                 Assert.True(File.Exists(WholeOrganPack.Unpack(light.FilePath, Cache)));   // both open as organs
@@ -175,11 +179,11 @@ public sealed class OrganImportTests : IDisposable
         Assert.Equal(firstSize, new FileInfo(r1.Package!).Length);        // the first package is not touched
         foreach (string name in WavNames)
         {
-            var wav = WavLoader.Load(Path.Combine(folder, name.Replace('/', '\\')), fullResolution: true, mono: false);
-            Assert.True(wav.Data.AsSpan().SequenceEqual(b.Read(name.Replace('/', '\\'), true, false)!.Data), name);
+            var wav = WavLoader.Load(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)), fullResolution: true, mono: false);
+            Assert.True(wav.Data.AsSpan().SequenceEqual(b.Read(name.Replace('/', Path.DirectorySeparatorChar), true, false)!.Data), name);
         }
         var extra = WavLoader.Load(Path.Combine(_dir, "src2", "Foo", "Pipes", "extra.wav"), fullResolution: true, mono: false);
-        Assert.True(extra.Data.AsSpan().SequenceEqual(b.Read("Pipes\\extra.wav", true, false)!.Data), "il campione nuovo è nel pacchetto del secondo");
+        Assert.True(extra.Data.AsSpan().SequenceEqual(b.Read(Path.Combine("Pipes", "extra.wav"), true, false)!.Data), "il campione nuovo è nel pacchetto del secondo");
         // the first one is a source of the second: it cannot be deleted before it
         Assert.Equal([r2.Package!], WholeOrganPack.LightPackagesOf(Cache, r1.Package!));
         Assert.True(File.Exists(WholeOrganPack.Unpack(r2.Package!, Cache)));
@@ -335,7 +339,7 @@ public sealed class OrganImportTests : IDisposable
         Assert.False(OrganImporter.IsDiskFull(new IOException("altro", unchecked((int)0x80070005))));
 
         string text = OrganImporter.DiskFullMessage(@"C:\Organi\Importazioni\x.ripienoCache-parziale", 10_000_000_000);
-        Assert.Contains("C: è pieno", text);
+        Assert.Contains(OperatingSystem.IsWindows() ? "C: è pieno" : "è pieno", text);   // the disk has a letter on Windows only
         Assert.Contains("6,0 GB", text.Replace('.', ','));
         Assert.Contains("Impostazioni → Cartelle", text);
     }
@@ -357,10 +361,10 @@ public sealed class OrganImportTests : IDisposable
         using (var z = ZipFile.Open(first, ZipArchiveMode.Create))
         {
             z.CreateEntryFromFile(Path.Combine(folder, "T.organ"), "Foo/T.organ");
-            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
         }
         using (var z = ZipFile.Open(second, ZipArchiveMode.Create))
-            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
 
         var importer = new OrganImporter(Cache, null);
         var half = await importer.ImportAsync([first], null, null, CancellationToken.None);
@@ -419,10 +423,10 @@ public sealed class OrganImportTests : IDisposable
         using (var z = ZipFile.Open(first, ZipArchiveMode.Create))
         {
             z.CreateEntryFromFile(Path.Combine(folder, "T.organ"), "Foo/T.organ");
-            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
         }
         using (var z = ZipFile.Open(second, ZipArchiveMode.Create))
-            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
         var half = await new OrganImporter(Cache, null).ImportAsync([first], null, null, CancellationToken.None);
         Assert.Equal(ImportOutcome.Incomplete, half.Outcome);
 
@@ -444,7 +448,7 @@ public sealed class OrganImportTests : IDisposable
         using (var z = ZipFile.Open(first, ZipArchiveMode.Create))
         {
             z.CreateEntryFromFile(Path.Combine(folder, "T.organ"), "Foo/T.organ");
-            z.CreateEntryFromFile(Path.Combine(folder, WavNames[0].Replace('/', '\\')), "Foo/" + WavNames[0]);
+            z.CreateEntryFromFile(Path.Combine(folder, WavNames[0].Replace('/', Path.DirectorySeparatorChar)), "Foo/" + WavNames[0]);
         }
         ZipFile.CreateFromDirectory(folder, whole, CompressionLevel.Optimal, includeBaseDirectory: true);
         var half = await new OrganImporter(Cache, null).ImportAsync([first], null, null, CancellationToken.None);
@@ -466,9 +470,9 @@ public sealed class OrganImportTests : IDisposable
         // Outer zip: the organ, and two inner zips with two pipes each
         string inner1 = Path.Combine(_dir, "a.zip"), inner2 = Path.Combine(_dir, "b.zip"), outer = Path.Combine(_dir, "fuori.zip");
         using (var z = ZipFile.Open(inner1, ZipArchiveMode.Create))
-            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
         using (var z = ZipFile.Open(inner2, ZipArchiveMode.Create))
-            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
         using (var z = ZipFile.Open(outer, ZipArchiveMode.Create))
         {
             z.CreateEntryFromFile(Path.Combine(folder, "T.organ"), "Foo/T.organ");
@@ -484,7 +488,7 @@ public sealed class OrganImportTests : IDisposable
         // No extracted archive is left behind: only the package (11 Nov 2026, user: «solo dentro .ripieno»)
         // (Aperti is where the check above opened the package to play it, not the import)
         var left = Directory.GetFiles(importer.Folder, "*", SearchOption.AllDirectories).Select(Path.GetFullPath)
-            .Where(f => !f.Contains(@"Aperti\", StringComparison.OrdinalIgnoreCase)).ToList();
+            .Where(f => !f.Contains("Aperti" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.True(left.SequenceEqual([Path.GetFullPath(result.Package!)]), string.Join(" | ", left));
     }
 
@@ -499,10 +503,10 @@ public sealed class OrganImportTests : IDisposable
         using (var z = ZipFile.Open(first, ZipArchiveMode.Create))
         {
             z.CreateEntryFromFile(Path.Combine(folder, "T.organ"), "Foo/T.organ");
-            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Take(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
         }
         using (var z = ZipFile.Open(second, ZipArchiveMode.Create))
-            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', '\\')), "Foo/" + w);
+            foreach (string w in WavNames.Skip(2)) z.CreateEntryFromFile(Path.Combine(folder, w.Replace('/', Path.DirectorySeparatorChar)), "Foo/" + w);
 
         // The user gives only the first archive: the second is found beside it
         var result = await new OrganImporter(Cache, null).ImportAsync([first], null, null, CancellationToken.None);
@@ -536,7 +540,7 @@ public sealed class OrganImportTests : IDisposable
         public bool XmlOnDisk, XmlInMemory;
 
         public IReadOnlyList<string> SampleFiles(string xmlPath) =>
-            WavNames.Select(w => Path.Combine("OrganInstallationPackages", "001234", w.Replace('/', '\\'))).ToList();
+            WavNames.Select(w => Path.Combine("OrganInstallationPackages", "001234", w.Replace('/', Path.DirectorySeparatorChar))).ToList();
 
         public Task<string?> ConvertAsync(string xmlPath, string outputOrgan, IProgress<string>? progress, CancellationToken cancel)
         {
@@ -605,7 +609,7 @@ public sealed class OrganImportTests : IDisposable
         foreach (string w in WavNames)
         {
             var wav = WavLoader.Decode(originals[w], w, fullResolution: true, mono: false);
-            var packed = pack.Read(Path.Combine("OrganInstallationPackages", "001234", w.Replace('/', '\\')), true, false)!;
+            var packed = pack.Read(Path.Combine("OrganInstallationPackages", "001234", w.Replace('/', Path.DirectorySeparatorChar)), true, false)!;
             Assert.True(wav.Data.AsSpan().SequenceEqual(packed.Data), w);
         }
     }

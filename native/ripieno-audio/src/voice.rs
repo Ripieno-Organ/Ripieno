@@ -2,6 +2,7 @@
 //! A sample read on demand plays its start while the rest arrives: the block moves `data`, `offset` and `read_end`
 //! as the decoders publish (demand.rs), and the voice fades or holds at the end of what it has (`pending`).
 
+use crate::stretch::{self, CHUNK, Where};
 use crate::synth::{PipeTable, SynthVoice};
 use crate::{FINE_TAPS, PHASES, TAPS, fine_table, table};
 
@@ -247,6 +248,12 @@ impl Voice {
 
     /// Adds this voice into an interleaved stereo buffer; false when the voice has ended.
     pub fn mix(&mut self, stereo: &mut [f32], target_gain: f32, target_pitch: f64, target_pan_l: f32, target_pan_r: f32, target_shade: f32) -> bool {
+        self.mix_as::<{ stretch::AVAILABLE }>(stereo, target_gain, target_pitch, target_pan_l, target_pan_r, target_shade)
+    }
+
+    /// `STRETCHES` false = every frame one by one: what a processor without `stretch` plays, and what the tests compare
+    /// the stretches with, bit for bit.
+    pub(crate) fn mix_as<const STRETCHES: bool>(&mut self, stereo: &mut [f32], target_gain: f32, target_pitch: f64, target_pan_l: f32, target_pan_r: f32, target_shade: f32) -> bool {
         let frames = stereo.len() / 2;
         let frames_f = frames as f32;
         let mut shade = Shade::begin(self, target_shade, frames_f);
@@ -312,7 +319,77 @@ impl Voice {
             hold_low = -1.0;
         }
 
-        for f in 0..frames {
+        // Where nothing happens (no loop end, crossfade, hold, extension) the frames are worked out in stretches: half the
+        // cost of one by one, the same bits. Any other frame goes the long way below, which stays the owner of the rules
+        let end_of_plain = {
+            let last = (limit.min(read_end) - after - 1) as f64;
+            if crossfade > 0 { last.min(fade_from - 1.0) } else { last }
+        };
+        let fastest = step * self.last_pitch.max(target_pitch) * (1.0 + 1e-6);
+        let plain_voice = STRETCHES && !pending && !h.is_empty() && step > 0.0 && self.last_pitch > 0.0 && target_pitch > 0.0 && (channels == 1 || channels == 2);
+        let mut at = Where { first: [0; CHUNK], row: [0; CHUNK], t: [0.0; CHUNK] };
+        let mut raw = [0.0f32; 2 * CHUNK];
+        let mut f = 0;
+        while f < frames {
+            if plain_voice && direction > 0 && hold_low < 0.0 && !ext_active && demand_gain >= 1.0 && pos >= (off + before) as f64 && pos < end_of_plain {
+                let mut n = (frames - f).min(CHUNK).min(((end_of_plain - pos) / fastest) as usize);
+                // A fade or a decay that would end inside is left to the frames one by one
+                if fade_delta != 0.0 {
+                    n = n.min((((if fade_delta > 0.0 { 1.0 - fade } else { fade }) - 1e-4) / fade_delta.abs()).max(0.0) as usize);
+                }
+                if decay_delta != 0.0 {
+                    n = n.min(((decay - 1e-4) / decay_delta.abs()).max(0.0) as usize);
+                }
+                if n >= 4 {
+                    let lead = before * channels;
+                    for k in 0..n {
+                        let i = pos as i32;
+                        let part = pos - i as f64;
+                        at.first[k] = ((i - off) * channels - lead) as u32;
+                        at.row[k] = (part * PHASES as f64) as i32 as u32 * taps as u32;
+                        at.t[k] = part as f32;
+                        debug_assert!(i - before >= off && i + after < limit.min(read_end) && pos < end_of_plain, "a stretch reads past what it may");
+                        debug_assert!(at.first[k] as usize + (before + after + 1) as usize * channels as usize <= samples);
+                        debug_assert!(!poly || at.row[k] as usize + taps <= h.len());
+                        pos += step * pitch;
+                        pitch += pitch_step;
+                    }
+                    // SAFETY: the taps of every frame of the stretch lie between `off` and `limit.min(read_end)`
+                    unsafe { stretch::taps(self.data, self.low, h.as_ptr(), if poly { taps } else { 4 }, channels, &at, n, &mut raw) };
+                    for y in raw[..2 * n].chunks_exact_mut(2) {
+                        let k = gain * fade * decay * (1.0 / 32768.0) * stretch::SCALE;
+                        y[0] *= k;
+                        y[1] *= k;
+                        gain += gain_step;
+                        fade += fade_delta;
+                        decay += decay_delta;
+                    }
+                    if shade.on {
+                        for y in raw[..2 * n].chunks_exact_mut(2) {
+                            let (mut l, mut r) = (y[0], y[1]);
+                            shade.apply(&mut l, &mut r);
+                            (y[0], y[1]) = (l, r);
+                        }
+                    }
+                    if channels == 1 {
+                        for y in raw[..2 * n].chunks_exact_mut(2) {
+                            let (mut l, mut r) = (y[0], y[1]);
+                            pan.apply(&mut l, &mut r);
+                            (y[0], y[1]) = (l, r);
+                        }
+                    }
+                    for (s, y) in stereo[2 * f..2 * (f + n)].iter_mut().zip(&raw) {
+                        *s += *y;
+                    }
+                    for y in raw[..2 * n].chunks_exact(2) {
+                        let level = y[0].abs().max(y[1].abs());
+                        peak = peak.max(level);
+                        envelope = level.max(envelope * ENVELOPE_FALL);
+                    }
+                    f += n;
+                    continue;
+                }
+            }
             if hold_low >= 0.0 {
                 if pos <= hold_low {
                     pos = 2.0 * hold_low - pos;
@@ -438,6 +515,7 @@ impl Voice {
                     break;
                 }
             }
+            f += 1;
         }
 
         if pending && pos >= read_end as f64 {

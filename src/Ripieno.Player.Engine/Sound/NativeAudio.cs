@@ -13,7 +13,7 @@ internal static unsafe class NativeAudio
     private const string Library = "ripieno_audio";
 
     /// <summary>The ABI this code was written for (ABI_VERSION in lib.rs).</summary>
-    private const int Abi = 25;
+    private const int Abi = 26;
 
     [DllImport(Library)] private static extern nint ripieno_reverb_new(float* left, float* right, int frames, int background);
     [DllImport(Library)] private static extern void ripieno_reverb_free(nint reverb);
@@ -165,6 +165,7 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern nint ripieno_midi_router_new();
     [DllImport(Library)] internal static extern void ripieno_midi_router_free(nint router);
     [DllImport(Library)] internal static extern void ripieno_midi_router_route(nint router, nint console, Midi.MidiRoute* bindings, int count, int transpose);
+    [DllImport(Library)] internal static extern void ripieno_midi_router_help(nint router, Midi.MidiHelps* helps);
     [DllImport(Library)] internal static extern void ripieno_midi_router_do(nint router, int what, int a, int b);
     [DllImport(Library)] internal static extern int ripieno_midi_router_take(nint router, int millis, Midi.RoutedMidi* events, int capacity);
     [DllImport(Library)] internal static extern int ripieno_midi_in_count();
@@ -215,8 +216,12 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern void ripieno_card_extra_recorded(nint card, int on);
     [DllImport(Library)] internal static extern ulong ripieno_card_run(nint card, float* capture, int captureFrames, int frames, int blocks, int periodMicros);
 
-    /// <summary>Makes sure the DLL is loaded and speaks this ABI (throws otherwise).</summary>
-    public static void EnsureReady() => _ = Ready.Value;
+    /// <summary>Makes sure the DLL is loaded and speaks this ABI; throws otherwise, saying what to do (shown to the user as it is).</summary>
+    public static void EnsureReady()
+    {
+        if (Fault() is { } fault)
+            throw new InvalidOperationException(L.F("Il motore del suono non parte: {0}\n\nScarica di nuovo Ripieno. Se lo hai compilato dai sorgenti, esegui prima tools\\build-native.ps1 (Linux e macOS: tools/build-native.sh) e poi compila di nuovo.", fault));
+    }
 
     /// <summary>The convolution over a response already prepared (<see cref="ConvolutionReverb.Prepare"/>).</summary>
     public static nint NewReverb(float[] left, float[] right, bool backgroundTail)
@@ -259,6 +264,13 @@ internal static unsafe class NativeAudio
         }
         return true;
     });
+
+    /// <summary>Why the native engine cannot be used (library missing, another version of it), or null when it is ready: for the self-check.</summary>
+    public static string? Fault()
+    {
+        try { return Ready.Value ? null : "?"; }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidOperationException) { return ex.Message; }
+    }
 
     /// <summary>Mixes one voice on its own into <paramref name="stereo"/> (tests); false when the voice has ended.</summary>
     public static bool Mix(ref NativeVoice voice, Span<float> stereo, int frames, float targetGain, double targetPitch = 1.0,

@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Ripieno.Avalonia.Pages;
 using Ripieno.Player;
 using Ripieno.Player.Controls;
@@ -26,12 +28,12 @@ internal static partial class Shots
 
     /// <summary>
     /// «Apri un canto/musica» of the Partitura (19 Dec 2026): the sample canto read while playing, a third of the way in,
-    /// as each sheet shows it - the sliding strip, the still pages, the climbing rows, a page with no place marked, half a page at a time.
+    /// as each sheet shows it - the sliding strip, the still pages, the climbing rows, a page with no place marked, half a page at a time, the book at four moments.
     /// </summary>
     private static IEnumerable<(string Name, Func<Control> Make)> ReadPages()
     {
         if (SampleCanto() is not { } file) yield break;
-        foreach (var (name, sheet, marker) in new[] { ("nastro", ScoreSheet.Scroll, true), ("pagine", ScoreSheet.Pages, true), ("righe", ScoreSheet.Rows, true), ("pagine senza segnaposto", ScoreSheet.Pages, false), ("mezza pagina", ScoreSheet.Halves, true), ("libro", ScoreSheet.Book, true), ("libro che gira", ScoreSheet.Book, true), ("pagina che gira", ScoreSheet.Pages, true) })
+        foreach (var (name, sheet, marker) in new[] { ("nastro", ScoreSheet.Scroll, true), ("pagine", ScoreSheet.Pages, true), ("righe", ScoreSheet.Rows, true), ("pagine senza segnaposto", ScoreSheet.Pages, false), ("mezza pagina", ScoreSheet.Halves, true), ("libro 1 inizio", ScoreSheet.Book, true), ("libro 2 suona la destra", ScoreSheet.Book, true), ("libro 3 suona la sinistra", ScoreSheet.Book, true), ("libro 4 ultima pagina senza segnaposto", ScoreSheet.Book, false), ("pagina che gira", ScoreSheet.Pages, true) })
             yield return ("leggere - " + name, () =>
             {
                 var session = new OrganSession(touchUserFiles: false);
@@ -41,10 +43,91 @@ internal static partial class Shots
                 var (music, speed) = OrganSession.ReadAlongPiece(file);
                 var view = new ScoreView(session);
                 view.ReadAlong(music, speed, "Mira il tuo popolo");
-                if (name.EndsWith("che gira", StringComparison.Ordinal)) view.FlipTry = name.StartsWith("libro", StringComparison.Ordinal) ? 0.3 : 0.45;
-                view.ReadFrom(music.DurationSeconds * (sheet == ScoreSheet.Halves ? 0.42 : 1 / 3.0));
+                if (name.EndsWith("che gira", StringComparison.Ordinal)) view.FlipTry = 0.45;
+                view.ReadFrom(music.DurationSeconds * (sheet == ScoreSheet.Halves ? 0.42 : name[..Math.Min(7, name.Length)] switch
+                {
+                    "libro 1" => 0.02, "libro 2" => 0.2, "libro 3" => 0.3, "libro 4" => 0.999, _ => 1 / 3.0,
+                }));
                 return view;
             });
+    }
+
+    /// <summary>
+    /// The book of two pages tried on the real view (24 Dec 2026): played from the start to the end, turned by hand, swiped,
+    /// a bar touched twice on each side; what a redraw allocates against the still pages. Two shots of what only playing shows.
+    /// </summary>
+    private static async Task BookChecks(string folder)
+    {
+        if (SampleCanto() is not { } file) return;
+        const int width = 1920, height = 1080;
+        var session = new OrganSession(touchUserFiles: false);
+        session.Settings.ReadSheet = ScoreSheet.Book;
+        session.Settings.ReadMarker = false;
+        var (music, speed) = OrganSession.ReadAlongPiece(file);
+        var view = new ScoreView(session) { Width = width, Height = height };
+        var window = new Window
+        {
+            Width = 320, Height = 200, ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = Away, Opacity = 0,   // never seen: the office PC is the user's desktop
+            Content = new Canvas { Children = { view } },
+        };
+        window.Show();
+        await Task.Delay(300);
+        view.ReadAlong(music, speed, "Mira il tuo popolo");
+        using var bitmap = new RenderTargetBitmap(new PixelSize(width, height));
+        (int Left, int Right) Drawn() { bitmap.Render(view); return (view.BookShown.Left + 1, view.BookShown.Right + 1); }
+        void Check(string what, (int, int) wanted)
+        {
+            var got = Drawn();
+            Console.WriteLine($"libro a due pagine - {what}: pagine {got}{(got == wanted ? ": ok" : $", attese {wanted}: ERRORE")}");
+        }
+
+        Check("all'inizio", (1, 2));
+        view.TurnPage(1); Check("girato avanti", (3, 2));
+        view.TurnPage(1); Check("girato ancora avanti", (3, 4));
+        view.TurnPage(-1); Check("girato indietro", (3, 2));
+        view.PressSheet(new Point(300, 100), twice: true); Check("battuta toccata a sinistra, sulla pagina 3", (3, 4));
+        view.PressSheet(new Point(width / 2 + 300, 100), twice: true); Check("battuta toccata a destra, sulla pagina 4", (5, 4));
+        view.PressSheet(new Point(900, 500), twice: false);
+        view.DragSheet(new Point(700, 500), width);
+        Check("mentre il dito striscia non cambia niente", (5, 4));
+        view.ReleaseSheet(new Point(700, 500)); Check("strisciato avanti", (5, 6));
+
+        // Played through: the page reached was already there, and the page played never leaves its side
+        view.ReadFrom(0);
+        Drawn();
+        var last = view.BookShown;
+        int faults = 0, changes = 0;
+        for (double at = 0; at <= music.DurationSeconds; at += 0.25)
+        {
+            view.ReadFrom(at, played: true);
+            Drawn();
+            var now = view.BookShown;
+            if (now.Played != last.Played)
+            {
+                changes++;
+                if (now.Played != last.Other || now.Other != last.Played) faults++;
+                if (changes == 2) bitmap.Save(Path.Combine(folder, "leggere - libro 5 appena passato alla sinistra.png"));
+            }
+            last = now;
+        }
+        bitmap.Save(Path.Combine(folder, "leggere - libro 6 finito.png"));
+        Console.WriteLine($"libro a due pagine - suonato fino in fondo: {changes} passaggi di pagina, {faults} non pronti: {(faults == 0 && changes > 2 ? "ok" : "ERRORE")}");
+
+        foreach (var sheet in new[] { ScoreSheet.Pages, ScoreSheet.Book })
+        {
+            view.ReadSheet = sheet;
+            long bytes = 0;
+            for (int frame = 0; frame < 120; frame++)
+            {
+                view.ReadFrom(music.DurationSeconds * 0.3 + frame * 0.01, played: true);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                bitmap.Render(view);
+                if (frame >= 20) bytes += GC.GetAllocatedBytesForCurrentThread() - start;
+            }
+            Console.WriteLine(FormattableString.Invariant($"{ScoreView.SheetName(sheet)}, memoria per ridisegno: {bytes / 1024.0 / 100:0.0} KB"));
+        }
+        window.Close();
     }
 
     /// <summary>A session with no organ and the sample canto loaded on its bar: what the score views read.</summary>

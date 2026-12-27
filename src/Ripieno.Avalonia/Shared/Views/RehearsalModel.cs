@@ -27,7 +27,11 @@ internal sealed class RehearsalModel
     private MidiSong? _played;      // what sounds now (the bars, the parts, the organ): the starting chord is taken from it
     private bool _partsFromCanto;   // the parts are the ones chosen in «Canti», not the guess
     private bool _barsPending;      // the bars were moved and the stand does not have them yet (ApplyBars)
+    private (int From, int To) _beats = WholeBars;   // where in the first and the last bar the part chosen in «Parte…» begins and ends
     private bool _whole;            // «Il canto intero»: laid out as in the Liturgia, not an excerpt by bars
+
+    /// <summary>From the first beat of the first bar to the end of the last: what the bars moved by hand give.</summary>
+    private static readonly (int From, int To) WholeBars = (1, 0);
 
     // Kept for the whole run of the program: the same choir rehearses several cantos in an evening
     private static readonly HashSet<ChoirVoice> s_on = [ChoirVoice.Soprano];
@@ -112,8 +116,8 @@ internal sealed class RehearsalModel
 
     private static readonly string[] Names = ["Do", "Do#", "Re", "Mib", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "Sib", "Si"];
 
-    /// <summary>A pitch as an Italian choir names it: the middle C is «Do3» (19 Dec 2026, user: «all'italiana»).</summary>
-    internal static string PitchName(int midi) => L.T(Names[midi % 12]) + (midi / 12 - 2).ToString(CultureInfo.InvariantCulture);
+    /// <summary>A pitch as an Italian choir names it: the middle C is «Do3» (19 Dec 2026, user: «all'italiana»); elsewhere C4 («@middleC» of the language's file).</summary>
+    internal static string PitchName(int midi) => L.T(Names[midi % 12]) + (midi / 12 - 5 + L.Current.MiddleC).ToString(CultureInfo.InvariantCulture);
 
     internal static string LineText(ChoirLine line) =>
         L.F("{0} · {1}–{2} · {3} note", line.Name, PitchName(line.Lowest), PitchName(line.Highest), line.Notes.Count);
@@ -175,7 +179,7 @@ internal sealed class RehearsalModel
         if (path != Path) Speed = 1;   // the speed was chosen for the other canto
         (_canto, _lines, _parts, _song, Path, BarCount) = (read.Canto, read.Lines, read.Parts, read.Song, path, read.Bars);
         _partsFromCanto = ChoirParts.SetInCanto(read.Canto, read.Lines);
-        (From, To, _barsPending, _whole) = (1, BarCount, false, false);
+        (From, To, _beats, _barsPending, _whole) = (1, BarCount, WholeBars, false, false);
         LoadOnStand();
         return null;
     }
@@ -249,8 +253,8 @@ internal sealed class RehearsalModel
         from = Math.Clamp(from, 1, BarCount);
         to = Math.Clamp(to, 1, BarCount);
         if (to < from) { if (from != From) to = from; else from = to; }
-        if ((from, to) == (From, To)) return;
-        (From, To, _barsPending, _whole) = (from, to, true, false);
+        if ((from, to, _beats) == (From, To, WholeBars)) return;
+        (From, To, _beats, _barsPending, _whole) = (from, to, WholeBars, true, false);
         if (apply) ApplyBars();
     }
 
@@ -289,7 +293,7 @@ internal sealed class RehearsalModel
 
     /// <summary>The answers of «Parte…»: every bar, the canto's sections, the whole canto as in the Liturgia, «Annulla».</summary>
     public string[] SectionAnswers() =>
-        Sections.Select(s => L.F("{0} (battute {1}–{2})", s.Name, s.FromBar, Math.Min(s.ToBar, BarCount))).Prepend(L.T("Tutte le battute"))
+        Sections.Select(s => L.F("{0} (battute {1}–{2})", L.Numbered(s.Name), s.FromBar, Math.Min(s.ToBar, BarCount))).Prepend(L.T("Tutte le battute"))
             .Append(L.T("Il canto intero, come in Liturgia")).Append(L.T("Annulla")).ToArray();
 
     /// <summary>The answer to «Parte…» (an index of <see cref="SectionAnswers"/>): false when nothing changed.</summary>
@@ -305,10 +309,13 @@ internal sealed class RehearsalModel
             ApplyBars();
             return true;
         }
-        var (from, to) = answer == 0 ? (1, BarCount) : (sections[answer - 1].FromBar, sections[answer - 1].ToBar);
-        (from, to) = (Math.Clamp(from, 1, BarCount), Math.Clamp(to, 1, BarCount));
-        if ((from, to) == (From, To) && !_whole) return true;
-        (From, To, _barsPending, _whole) = (from, to, true, false);
+        // A part begins and ends where «Canti» marks it, also on a beat within a bar: the refrain of «Adeste fideles» on the
+        // last beat of the stanza's bar, not on the stanza's last syllables (24 Dec 2026, user)
+        var part = answer == 0 ? new CantoSection { FromBar = 1, ToBar = BarCount } : sections[answer - 1];
+        var (from, to) = (Math.Clamp(part.FromBar, 1, BarCount), Math.Clamp(part.ToBar, 1, BarCount));
+        var beats = (part.FromBeat, to < part.ToBar ? 0 : part.ToBeat);
+        if ((from, to, beats) == (From, To, _beats) && !_whole) return true;
+        (From, To, _beats, _barsPending, _whole) = (from, to, beats, true, false);
         ApplyBars();
         return true;
     }
@@ -352,9 +359,9 @@ internal sealed class RehearsalModel
         }
         else
         {
-            played = ChoirParts.Rehearsal(CantoRender.Written(organ, _canto), _lines, _parts, on, s_organ, From, To);
+            played = ChoirParts.Rehearsal(CantoRender.Written(organ, _canto), _lines, _parts, on, s_organ, From, To, _beats.From, _beats.To);
             // The score as written; of a reduced arrangement, the reduction (the lines of the band are not for the stand)
-            shown = ChoirParts.Cut(reduced ? organ : _song, From, To);
+            shown = ChoirParts.Cut(reduced ? organ : _song, From, To, _beats.From, _beats.To);
         }
         played = played.Transposed(Transpose);
         _played = played;
@@ -406,7 +413,7 @@ internal sealed class RehearsalModel
         _started = false;
         _session.StopRehearsal();
         (_canto, _song, _played, Path, _lines, _parts) = (null, null, null, null, [], new());
-        (BarCount, From, To, _barsPending, _partsFromCanto, _whole) = (1, 1, 1, false, false, false);
+        (BarCount, From, To, _barsPending, _partsFromCanto, _whole, _beats) = (1, 1, 1, false, false, false, WholeBars);
     }
 
     /// <summary>

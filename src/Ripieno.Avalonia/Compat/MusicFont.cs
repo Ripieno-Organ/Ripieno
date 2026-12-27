@@ -55,6 +55,17 @@ internal sealed class MusicFont
         return new GlyphRun(_face, em, char.ConvertFromUtf32(codePoint).AsMemory(), [g], origin);
     }
 
+    private readonly Dictionary<int, (double Above, double Below)> _reach = new();
+
+    /// <summary>How far a glyph's ink goes above and below its origin, in ems; measured once per glyph.</summary>
+    public (double Above, double Below) InkReach(int codePoint)
+    {
+        if (_reach.TryGetValue(codePoint, out var known)) return known;
+        using var run = Run(codePoint, new Point(0, 0), 100, 1);
+        var ink = run.InkBounds;
+        return _reach[codePoint] = (-ink.Top / 100, ink.Bottom / 100);
+    }
+
     /// <summary>The width of a glyph's ink (not its advance) at this em size.</summary>
     public double InkWidth(int codePoint, double em, double pixelsPerDip)
     {

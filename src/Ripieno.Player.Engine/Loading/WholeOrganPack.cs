@@ -172,11 +172,14 @@ public sealed partial class WholeOrganPack : IDisposable
     /// <summary>Where it was made, else beside the package; each also under its new name (a package made before the rename).</summary>
     private static string SourceOnDisk(string p, string package)
     {
-        string beside = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package)) ?? ".", Path.GetFileName(p));
+        string beside = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package)) ?? ".", NameOf(p));
         foreach (string c in new[] { p, RenamedPath(p), beside, RenamedPath(beside) })
             if (File.Exists(c)) return c;
         return beside;
     }
+
+    /// <summary>The file name of a path written by any system: on a phone the «\» of a package made on Windows is not a separator.</summary>
+    private static string NameOf(string path) => path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
 
     private sealed record Index(string Name, string? OrganFile, Dictionary<string, Attachment> Attachments, Dictionary<string, Entry> Entries, string SamplesFrom = "");
 
@@ -1040,12 +1043,13 @@ public sealed partial class WholeOrganPack : IDisposable
         int c = s.Channels, frames = s.Frames;
         bool hasLow = s.Low != null;
         var layout = c is 1 or 2 ? Layout.Split : Layout.Plain;
-        short[]? first = null, second = null;
+        short[]? first = null, second = null, sixteen = null;
         byte[]? rest = null;
         if (layout == Layout.Split)
         {
             // The 16-bit value is the 24-bit one rounded as WavLoader rounds it; the rest goes in a signed byte
             var a = hasLow ? new short[frames * c] : s.Data;
+            sixteen = a;
             if (hasLow)
             {
                 rest = new byte[frames * c];
@@ -1098,7 +1102,12 @@ public sealed partial class WholeOrganPack : IDisposable
             if (rest != null) { rest.CopyTo(bytes.AsSpan(part1 + part2)); part3 = rest.Length; }
         }
 
-        // Levels at each quality, measured on what a load at that quality gets back
+        // Levels at each quality, measured on what a load at that quality gets back. The split layout is lossless, so three
+        // of the four are here already and are not decoded again (25 Dec 2026: two thirds of an import's processor time went
+        // in decoding what had just been coded): 16 bit stereo is the rounded samples, 16 bit mono the mid, 24 bit stereo the
+        // top 16 bits the WAV gave. Only 24 bit mono is a mix the decoder makes, and the plain layout is rare: those are decoded.
+        short[]? InHand(bool full, bool mono) =>
+            layout != Layout.Split ? null : full ? (mono ? null : s.Data) : mono ? first : sixteen;
         var span = bytes.AsSpan(0, part1 + part2 + part3);
         var levels = new (int, int, int)[4];
         // 16 bit and stereo first: a quality that gets back the same samples as one of those takes its levels
@@ -1108,8 +1117,13 @@ public sealed partial class WholeOrganPack : IDisposable
                 int mode = Mode(full, mono);
                 int same = Mode(full && hasLow, mono && c == 2);
                 if (same != mode) { levels[mode] = levels[same]; continue; }
+                if (InHand(full, mono) is { } held)
+                {
+                    levels[mode] = SampleData.LevelsOf(held, mono ? 1 : c);
+                    continue;
+                }
                 var (data, _, channels) = Decode(layout, c, frames, hasLow, part1, part2, part3, bytes, full, mono);
-                levels[mode] = new SampleData { Data = data, Channels = channels, SampleRate = s.SampleRate }.Levels;
+                levels[mode] = SampleData.LevelsOf(data, channels);
             }
 
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

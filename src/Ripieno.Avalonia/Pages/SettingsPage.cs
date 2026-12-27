@@ -857,35 +857,38 @@ internal sealed class SettingsPage
         };
 
         // The language: a flag beside each, big enough to touch (14 Nov 2026, user); saved now, it applies at the next start
-        Button italian = null!, english = null!;
-        italian = Language(L.Italian, "Italiano");
-        english = Language(L.English, "English");
+        List<(string Code, Button Button)> languages = [];
+        languages.AddRange(Languages.All.Select(l => (l.Code, Language(l))));
+        var choices = new WrapPanel();
+        choices.Children.AddRange(languages.Select(l => l.Button));
         void Mark()
         {
-            string chosen = s.Language ?? (L.IsEnglish ? L.English : L.Italian);
+            // the language kept may be one whose file is no longer there: then the one Ripieno is speaking
+            string chosen = Languages.Find(s.Language)?.Code ?? L.Language;
             // As the WPF buttons: the language chosen in a brass frame, the words as on the others
-            italian.BorderBrush = chosen != L.English ? Look.Brass : Look.Line;
-            english.BorderBrush = chosen == L.English ? Look.Brass : Look.Line;
-            italian.Background = chosen != L.English ? Look.PanelHi : global::Avalonia.Media.Brushes.Transparent;
-            english.Background = chosen == L.English ? Look.PanelHi : global::Avalonia.Media.Brushes.Transparent;
+            foreach (var (code, button) in languages)
+            {
+                button.BorderBrush = code == chosen ? Look.Brass : Look.Line;
+                button.Background = code == chosen ? Look.PanelHi : global::Avalonia.Media.Brushes.Transparent;
+            }
         }
-        Button Language(string code, string name)
+        Button Language(LanguageInfo language)
         {
             var button = Look.Classic(new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = 10,
-                Children = { new LanguageFlag { LanguageCode = code, VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center } },
+                Children = { new LanguageFlag { Language = language, VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = language.Name, VerticalAlignment = VerticalAlignment.Center } },
             });
             // App.xaml «TabButton» at 52 high, 16 type (WPF SettingsView)
             button.Height = 52;
             button.FontSize = 16;
-            button.Margin = new Thickness(0, 0, 12, 0);
+            button.Margin = new Thickness(0, 0, 12, 12);
             button.Click += async (_, _) =>
             {
-                if (!GeneralSettings.ChooseLanguage(s, code)) return;
+                if (!GeneralSettings.ChooseLanguage(s, language.Code)) return;
                 Mark();
-                var (title, text, now, later) = GeneralSettings.LanguageQuestion(code);
-                if (await TouchChoice.Confirm(Owner, title, text, now, later)) Restart();
+                // asked in the language chosen
+                if (await TouchChoice.Confirm(Owner, language.SwitchTitle, language.SwitchText, language.Restart, language.Later)) Restart();
             };
             return button;
         }
@@ -893,15 +896,42 @@ internal sealed class SettingsPage
         var credits = Small(CreditsText.Title + "…", () => new CreditsWindow().ShowDialog(Owner!));
         ToolTip.SetTip(credits, L.T("Chi ha fatto quello che Ripieno contiene: codice, librerie, suoni, foto"));
         credits.HorizontalAlignment = HorizontalAlignment.Left;
+        var check = Small(SelfCheck.Button, () => _ = CheckRipieno());
+        ToolTip.SetTip(check, SelfCheck.Tip);
+        check.HorizontalAlignment = HorizontalAlignment.Left;
         var right = new StackPanel
         {
             Children =
             {
-                Heading(L.T("Lingua")), Muted(GeneralSettings.LanguageHint), Row(italian, english),
-                new Border { Height = 24 }, credits,
+                Heading(L.T("Lingua")), Muted(GeneralSettings.LanguageHint), choices,
+                Muted(string.Join("\n", Languages.Faults)),
+                new Border { Height = 12 }, credits,
+                new Border { Height = 12 }, check, Muted(SelfCheck.Tip),
             },
         };
         return Columns(left, right);
+    }
+
+    /// <summary>«Controlla Ripieno…»: the checks of <see cref="SelfCheck"/> (the owner) in a box, the report copied or saved.</summary>
+    private async Task CheckRipieno()
+    {
+        IReadOnlyList<CheckLine> lines = [];
+        await TouchChoice.WhileBusy(Owner, SelfCheck.Checking, _ => lines = SelfCheck.Run(_session));
+        while (true)
+        {
+            int answer = await TouchChoice.Ask(Owner, SelfCheck.Title, SelfCheck.Shown(lines), SelfCheck.Copy, SelfCheck.Save, SelfCheck.Close);
+            if (answer == 0)
+            {
+                if (Owner?.Clipboard is { } clipboard) await global::Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, SelfCheck.Report(lines));
+                await TouchChoice.Tell(Owner, SelfCheck.Title, SelfCheck.Copied);
+            }
+            else if (answer == 1)
+            {
+                var (path, error) = SelfCheck.SaveReport(SelfCheck.Report(lines));
+                await TouchChoice.Tell(Owner, SelfCheck.Title, path != null ? SelfCheck.Saved(path) : SelfCheck.NotSaved(error ?? ""));
+            }
+            else return;
+        }
     }
 
     /// <summary>Ripieno started again (a language chosen): this one closes, a new one opens.</summary>

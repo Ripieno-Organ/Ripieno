@@ -109,6 +109,7 @@ public sealed class AudioOutput : IDisposable
         Stop();
         Notice = null;
         _muted = null;
+        if (Filmed is { } shown) return StartFilmed(settings, shown);
         UsingFallback = fallback;
         WantedDevice = settings.AudioDevice;
         // No full blocking collections while the organ plays: a gen-2 pause is a crackle
@@ -170,14 +171,7 @@ public sealed class AudioOutput : IDisposable
             Description = exclusive ? L.F("WASAPI esclusivo · {0}", device.FriendlyName) : L.F("WASAPI condiviso · {0}", device.FriendlyName);
         }
 
-        var engine = new SoundEngine(rate, settings.MaxPolyphony)
-        {
-            MasterGain = (float)Math.Pow(10, settings.MasterVolumeDb / 20),
-            ReleaseAlignment = settings.ReleaseAlignment,
-            ReleaseTailMs = settings.ReleaseTailMs,
-            MixThreads = settings.MixThreads,
-            Quality = settings.Quality,
-        };
+        var engine = EngineFor(settings, rate);
         var provider = new EngineSource(engine, rate, Recorder, _played);
         int channels = SurroundRouting.ChannelsFor(settings.Surround, player.MaxChannels, speakers);
         try
@@ -210,6 +204,54 @@ public sealed class AudioOutput : IDisposable
         if (Channels > 2) Description += " · " + L.F("surround a {0} canali", Channels);
         return engine;
     }
+
+    private static SoundEngine EngineFor(PlayerSettings settings, int rate) => new(rate, settings.MaxPolyphony)
+    {
+        MasterGain = (float)Math.Pow(10, settings.MasterVolumeDb / 20),
+        ReleaseAlignment = settings.ReleaseAlignment,
+        ReleaseTailMs = settings.ReleaseTailMs,
+        MixThreads = settings.MixThreads,
+        Quality = settings.Quality,
+    };
+
+    /// <summary>
+    /// For the films only (23 Dec 2026: another program took the card in the middle of one, and the organ fell silent): the
+    /// card the page names, with none behind it. Null = the real card.
+    /// </summary>
+    internal static string? Filmed { get; set; }
+
+    private const int FilmRate = 48000, FilmBlock = 256;
+    private Thread? _filming;
+
+    /// <summary>
+    /// The engine played in real time by a thread of ours into the recorder, heard by nobody. The clock counts the blocks, so
+    /// a late one is made up for: the film's sound has no holes, whatever the PC is doing.
+    /// </summary>
+    private SoundEngine StartFilmed(PlayerSettings settings, string card)
+    {
+        var engine = Engine = EngineFor(settings, FilmRate);
+        engine.NothingWaits();
+        ShowAs(card, FilmBlock);
+        LatencyMs = 2 * FilmBlock * 1000.0 / FilmRate;
+        _filming = new Thread(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var block = new float[2 * FilmBlock];
+            for (long made = 0; ReferenceEquals(_filming, Thread.CurrentThread);)
+            {
+                if (made > clock.Elapsed.TotalSeconds * FilmRate) { Thread.Sleep(1); continue; }
+                engine.Render(block);
+                engine.Metronome.Render(block, FilmRate);   // added here as the card does for a real take (EngineFeed.Pump): in a film it is always heard
+                Recorder.Write(block, engine.Peak);
+                made += FilmBlock;
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "film senza scheda" };
+        _filming.Start();
+        return engine;
+    }
+
+    private void ShowAs(string card, int frames) =>
+        Description = L.F("WASAPI esclusivo · {0}", card) + L.F(" · {0} Hz · {1} campioni", FilmRate, frames);
 
     /// <summary>
     /// WASAPI through PortAudio, whose thread calls the native engine: in exclusive mode a rate the card refuses is
@@ -280,6 +322,9 @@ public sealed class AudioOutput : IDisposable
         try { _endpoint?.AudioEndpointVolume.Dispose(); _endpoint?.Dispose(); } catch { /* the device may be gone already */ }
         _endpoint = null;
         Recorder.Stop();
+        var filming = _filming;
+        _filming = null;
+        filming?.Join();
         _player?.Stop();
         _player?.Dispose();
         _player = null;
@@ -295,8 +340,8 @@ public sealed class AudioOutput : IDisposable
     internal void Picture(PlayerSettings settings, string card)
     {
         Stop();
-        Engine = new SoundEngine(48000, settings.MaxPolyphony);
-        Description = L.F("WASAPI esclusivo · {0}", card) + L.F(" · {0} Hz · {1} campioni", 48000, settings.BufferFrames);
+        Engine = new SoundEngine(FilmRate, settings.MaxPolyphony);
+        ShowAs(card, settings.BufferFrames);
     }
 
     public void Dispose()

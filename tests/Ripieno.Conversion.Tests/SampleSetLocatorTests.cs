@@ -29,7 +29,7 @@ public sealed class SampleSetLocatorTests : IDisposable
     [InlineData("OrganInstallationPackages\\001632")]  // one package
     [InlineData("OrganDefinitions")]                   // the sibling folder with the XMLs
     public void AnyLevelOfTheLayoutResolvesToTheRoot(string picked) =>
-        Assert.Equal(_root, SampleSetLocator.NormalizeRoot(Path.Combine(_root, picked)));
+        Assert.Equal(_root, SampleSetLocator.NormalizeRoot(Path.Combine(_root, Ripieno.Core.Io.OrganPath.Local(picked))));
 
     [Fact]
     public void AnUnrelatedFolderIsRejected()

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using Ripieno.Player.Engine.Midi;
 using Ripieno.Player.Services;
 
 namespace Ripieno.Player.Views;
@@ -11,13 +12,9 @@ namespace Ripieno.Player.Views;
 /// </summary>
 internal static class SongBarLogic
 {
-    /// <summary>One press of «−» or «+», a notch of the wheel: 5%, as the Liturgia's speed.</summary>
-    public const double SpeedStep = 0.05;
-
-    /// <summary>The speed after a step, between half and one and a half of the written one (the canto's player limits).</summary>
-    public static double Stepped(double now, double delta) => Math.Round(Math.Clamp(now + delta, 0.5, 1.5), 2);
-
-    public static string SpeedText(double factor) => string.Create(CultureInfo.InvariantCulture, $"{factor * 100:0}%");
+    public const double SpeedStep = SongSpeed.Step;
+    public static double Stepped(double now, double delta) => SongSpeed.Stepped(now, delta);
+    public static string SpeedText(double factor) => SongSpeed.Text(factor);
 
     public static string OpenText => L.T("Suona MIDI…");
     public static string OpenTip => L.T("Apri un file MIDI e ascoltalo con questo organo");
