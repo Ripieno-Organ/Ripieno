@@ -19,7 +19,7 @@ The program speaks Italian, English and Hungarian. It is still a 0.x version: th
 The Windows program (x64) is in [Releases](../../releases). There is nothing to install: unpack the zip into a folder and
 start `Ripieno.exe`; to remove it, delete the folder. Settings and working files are kept in `%LocalAppData%\Ripieno`.
 
-Organ sample sets are not included, apart from the small synthetic demo organs.
+Organ sample sets are not included: free ones are listed at the bottom of the [web site](https://ripieno-organ.github.io/Ripieno/en/#organi).
 
 ## Building
 

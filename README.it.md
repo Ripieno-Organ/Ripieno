@@ -20,7 +20,7 @@ Il programma per Windows (x64) è nelle [Releases](../../releases). Non c'è nie
 cartella e si avvia `Ripieno.exe`; per toglierlo si cancella la cartella. Impostazioni e file di lavoro stanno in
 `%LocalAppData%\Ripieno`.
 
-I campioni degli organi non sono compresi, tranne i piccoli organi demo sintetici.
+I campioni degli organi non sono compresi: quelli gratuiti sono elencati in fondo al [sito](https://ripieno-organ.github.io/Ripieno/it/#organi).
 
 ## Compilare
 
