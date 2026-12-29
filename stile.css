@@ -98,7 +98,7 @@ dialog button{background:none;border:2px solid #fff;border-radius:22px;padding:0
 .scarica ol{padding-left:1.3em;font-size:20px;margin-top:20px}
 .scarica li{margin-bottom:8px}
 #organi .intro{margin-top:16px;font-size:19px}
-.altri{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:0}
+.altri{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
 .altri a{color:#fff}
 .autori{list-style:none;padding:0;margin:32px 0 28px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
 .autori a{font-weight:600;font-size:21px;display:inline-block;padding:6px 0}
@@ -119,3 +119,61 @@ footer p{max-width:85ch;margin-top:8px}
   .lingue{order:-1}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* The news of the first page: the Android version on its way */
+.novita{background:#f7efe9}
+.novita .scena{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+.novita .scena p{font-size:19px}
+.novita .foto{box-shadow:0 18px 40px #0004}
+/* the line at the top that leads to it */
+.richiamo{display:flex;justify-content:center;align-items:center;gap:6px 14px;min-height:48px;padding:8px max(5vw,16px);background:#f7efe9;color:var(--ink);font:500 18px/1.3 Barlow,Arial,sans-serif;text-decoration:none}
+.richiamo b{flex:none;padding:3px 12px;border-radius:14px;background:var(--red);color:#fff;font-weight:500;font-size:16px}
+.richiamo span{text-decoration:underline;text-underline-offset:3px}
+.richiamo span::after{content:" \2193"}
+.targhetta{display:inline-block;margin-bottom:16px;padding:5px 16px;border-radius:16px;background:var(--red);color:#fff;font:500 17px/22px Barlow,Arial,sans-serif}
+.via-titolo{margin:clamp(40px,5vw,64px) 0 0;font-size:clamp(24px,2.4vw,30px);font-weight:600}
+.novita .via{margin-top:20px}
+.novita .tasto{background:var(--red);border-color:var(--red);color:#fff}
+.novita .tasto:hover{background:#8f1914}
+
+/* The Android version: the way of the sound, things joined by cables (site/android.py) */
+.apertura .in{max-width:900px;text-align:center}
+.apertura p{font-size:21px;margin:20px auto 0;max-width:56ch}
+.apertura .nota{font-size:16px}
+#collegamenti .intro,#trailer .intro{font-size:19px;margin-top:16px;max-width:70ch}
+#collegamenti .nota{margin-top:36px;font-size:16px;color:var(--soft);max-width:85ch}
+.via,.via ul{list-style:none;margin:0;padding:0}
+.via{--cavo:#24140e;--alto:260px;margin-top:48px;display:grid;grid-template-columns:3fr 2.1fr 1.8fr 1.7fr 3fr;gap:0 52px}
+.via li{position:relative;text-align:center}
+.via h3{font-size:20px;font-weight:600;line-height:1.2;margin-top:14px}
+.via p{font-size:16px;line-height:1.4;color:var(--soft);margin-top:6px}
+.disegno{display:grid;place-items:center;height:var(--alto)}
+.disegno svg{width:100%;height:auto;max-height:100%;font-family:Barlow,Arial,sans-serif}
+/* the cable from a thing to the next one, with its name over it */
+.cavo{position:absolute;left:calc(100% + 2px);top:calc(var(--alto)/2 - 24px);width:48px;padding-bottom:3px;border-bottom:5px solid var(--cavo);font:500 14px/16px Barlow,Arial,sans-serif;color:var(--red)}
+.telefono{height:250px;aspect-ratio:1/2;padding:6px;border-radius:18px;background:var(--cavo);box-shadow:0 10px 24px #0004}
+.telefono img{width:100%;height:100%;object-fit:cover;border-radius:13px}
+/* the headphone output goes to two places at once: a fork */
+.uscite ul{display:grid;gap:22px}
+.uscite .disegno{height:120px}
+.uscite h3{margin-top:8px}
+.uscite::before,.uscite::after{content:"";position:absolute;left:-3px;width:22px;border:solid var(--cavo);border-width:5px 0 0 5px}
+.uscite::before{top:60px;height:71px;border-top-left-radius:8px}
+.uscite::after{top:126px;width:74px;height:calc(50% - 53px);border-width:0 0 5px 5px;border-bottom-left-radius:8px}
+.attesa-film{border:2px dashed #b98573;display:grid;place-items:center;font:500 22px Barlow,Arial,sans-serif;color:#f0dcd3}
+#trailer .foto{margin:32px auto 0;max-width:1000px}
+.doti.chiare{border-top-color:var(--line)}
+.doti.chiare dd{color:var(--soft)}
+.scarica ul{padding-left:1.2em;font-size:19px;margin:20px 0 0}
+.scarica .inclusi{list-style:none;padding:0}
+.inclusi h3{font-size:21px;font-weight:600}
+.inclusi p{font-size:17px}
+@media(max-width:860px){
+  .novita .scena{grid-template-columns:minmax(0,1fr)}
+  .via{--alto:auto;grid-template-columns:minmax(0,1fr);gap:58px;max-width:420px;margin-inline:auto}
+  .via .midi svg{max-width:240px}.via .usbc svg{max-width:180px}
+  .cavo{left:50%;top:calc(100% + 9px);width:70px;height:40px;padding:10px 0 0 14px;margin-left:-2px;border-bottom:0;border-left:5px solid var(--cavo);text-align:left}
+  .telefono{height:420px}
+  .uscite::before,.uscite::after{display:none}
+  .uscite ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
