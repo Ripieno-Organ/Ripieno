@@ -10,6 +10,8 @@ refs/
 
 # Third-party organ definitions and converted output used for testing
 *.Organ_Hauptwerk_xml
+# the made-up definition the conversion tests read
+!tests/Ripieno.Conversion.Tests/Dati/Vento.Organ_Hauptwerk_xml
 *.organ
 
 # Test recordings and screenshots from the user's machine
