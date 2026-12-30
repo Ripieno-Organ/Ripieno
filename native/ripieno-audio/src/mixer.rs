@@ -189,7 +189,27 @@ impl Mixer {
         }
     }
 
-    /// Created at the first block that needs them: a mixer that never plays more than a few voices costs nothing.
+    /// The threads made and their priority asked before any note: called by a card's first buffer, still silent. Left to
+    /// the first block with many voices, that work made it late and the first notes clicked (27 Dec 2026, Linux: seven
+    /// threads and eight calls to RealtimeKit in one block).
+    pub(crate) fn make_ready(&mut self) {
+        if self.shared.workers.is_empty() {
+            return;
+        }
+        if self.threads.is_empty() {
+            self.start_workers();
+        }
+        boost_caller();
+    }
+
+    /// How many threads are there besides the caller.
+    #[cfg(test)]
+    pub(crate) fn started(&self) -> usize {
+        self.threads.len()
+    }
+
+    /// Created when a card starts (`make_ready`), else at the first block that needs them: a mixer without a card that
+    /// never plays more than a few voices costs nothing.
     fn start_workers(&mut self) {
         for w in 0..self.shared.workers.len() {
             let shared = Arc::clone(&self.shared);
@@ -253,6 +273,7 @@ impl Mixer {
             self.threads_used = 1;
             unsafe { mix_range(jobs.as_mut_ptr(), 0, n, out.as_mut_ptr(), frames) };
         } else {
+            boost_caller();
             let shared = &*self.shared;
             // No chunk is out here: the scratch buffers can grow
             for slot in shared.workers.iter() {
@@ -354,8 +375,8 @@ fn boost_thread() {
     }
 }
 
-/// Linux: real-time round robin when the user may have it (audio group with rtprio, as JACK and PipeWire set up);
-/// refused = the thread keeps its normal priority, nothing else changes.
+/// Linux: real time when the user may have it (audio group with rtprio, as JACK sets up); refused, as on a PC as it
+/// comes, the nice RealtimeKit gives is asked instead (rtkit.rs). Neither: the thread keeps its priority.
 #[cfg(target_os = "linux")]
 fn boost_thread() {
     #[repr(C)]
@@ -369,10 +390,27 @@ fn boost_thread() {
     const SCHED_FIFO: i32 = 1;
     // Under the card's own thread (PipeWire/JACK use 70-88), above every normal thread
     let param = SchedParam { sched_priority: 60 };
-    unsafe {
-        let _ = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+    if unsafe { pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) } != 0 {
+        crate::rtkit::ask_for_this_thread();
     }
 }
+
+/// Linux: the thread that mixes without being one of the mixer's own (the one feeding the card) is raised as they
+/// are, the first time it mixes with them. Never for a few voices mixed alone, so a program that only renders a
+/// note asks nothing; one flag of the thread, no memory taken.
+#[cfg(target_os = "linux")]
+fn boost_caller() {
+    use std::cell::Cell;
+    thread_local! {
+        static DONE: Cell<bool> = const { Cell::new(false) };
+    }
+    if !DONE.replace(true) {
+        boost_thread();
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn boost_caller() {}
 
 /// macOS: the highest quality-of-service class a thread may ask for without privileges.
 #[cfg(target_os = "macos")]

@@ -29,6 +29,17 @@ public static class OrganSoundSettings
     public static string TailText => L.T("Coda del rilascio");
     public static string TemperamentText => L.T("Temperamento");
     public static string TemperamentTip => L.T("«Originale» lascia l'intonazione del set; gli altri spostano ogni nota dei cent del temperamento. Vale per le note nuove.");
+
+    /// <summary>The tip for the organ loaded: with what «Come registrato» does where it is offered, and the pitch the organ then has when it is not 440.</summary>
+    public static string TemperamentTipFor(OrganSession session)
+    {
+        var loaded = session.Loaded;
+        if (!Temperaments.RecordedOffered(loaded?.OrganPath, OrganSession.WorkFolder)) return TemperamentTip;
+        string tip = TemperamentTip + " " + L.T("«Come registrato» fa suonare ogni canna all'altezza a cui è stata registrata, senza la correzione che l'importazione aggiunge per portarla al temperamento equabile: è l'accordatura vera dell'organo, e il computer lavora meno.");
+        if (loaded == null) return tip;
+        double recorded = RecordedPitch.Diapason(loaded.Sound.Pipes), tuned = RecordedPitch.TunedDiapason(loaded.Sound.Pipes);
+        return Math.Abs(recorded - tuned) < 0.5 ? tip : tip + "\n" + L.F("Questo organo è stato registrato con il La a {0:0} Hz: con «Come registrato» suona a quell'altezza, con gli altri a {1:0} Hz.", recorded, tuned);
+    }
     public static string PitchText => L.T("Diapason");
     public static string PitchTip => L.T("Accordatura generale in cent rispetto al set (si assume il set a La = 440 Hz). Le note tenute seguono subito.");
     public static string PresetTip => L.T("Preset calcolati rispetto a La = 440 Hz");
@@ -89,11 +100,44 @@ public static class OrganSoundSettings
         new(L.T("La 465 Hz (Chorton, organi nord-tedeschi)"), "96"),
     ];
 
-    /// <summary>GrandOrgue's temperaments, grouped; the tag is the name the settings keep.</summary>
-    public static IReadOnlyList<GeneralSettings.Choice> TemperamentChoices =>
-        [.. Temperaments.All.Select(t => new GeneralSettings.Choice(t.Group.Length == 0 ? L.T(t.Name) : $"{L.T(t.Name)}  ·  {t.Group}", t.Name))];
+    /// <summary>
+    /// GrandOrgue's temperaments, grouped; the tag is the name the settings keep. The first ones say the A they give
+    /// (28 Dec 2026, user: wanted 440 Hz and found «Originale», «Come registrato» and «Equabile» with no Hz): on an organ
+    /// whose import corrected the pipes, «Originale» IS the equal temperament and is called so, as the question at the
+    /// import calls it. «Equabile» adds the same nothing as «Originale»: one entry for the two.
+    /// </summary>
+    public static IReadOnlyList<GeneralSettings.Choice> TemperamentChoices(string? organPath, IReadOnlyList<PipeSound?>? pipes = null)
+    {
+        bool corrected = Corrected(organPath, pipes);
+        string Name(Temperament t) =>
+            pipes == null ? L.T(t.Name)
+            : t.AsRecorded ? $"{L.T(t.Name)}  ·  {A(RecordedPitch.Diapason(pipes))}"
+            : t.IsOriginal ? $"{L.T(corrected ? Temperaments.EqualTemperamentName : t.Name)}  ·  {A(RecordedPitch.TunedDiapason(pipes))}"
+            : L.T(t.Name);
+        return [.. Temperaments.For(organPath, OrganSession.WorkFolder).Where(t => t.Name != Temperaments.EqualName)
+            .Select(t => new GeneralSettings.Choice(t.Group.Length == 0 ? Name(t) : $"{L.T(t.Name)}  ·  {t.Group}", t.Name))];
+    }
 
-    public static string TemperamentTag(OrganAudio audio) => Temperaments.ByName(audio.Temperament).Name;
+    private static string A(double hz) => L.F("La {0} Hz", hz.ToString("0", L.Culture));
+
+    /// <summary>The import tuned the pipes of this organ away from how they were recorded: its «Originale» is the equal temperament.</summary>
+    private static bool Corrected(string? organPath, IReadOnlyList<PipeSound?>? pipes) =>
+        pipes != null && Temperaments.RecordedOffered(organPath, OrganSession.WorkFolder) && RecordedPitch.Level(pipes) != 0;
+
+    /// <summary>What the first entries of the list are, always in sight under it (a tip is not seen on a touch screen).</summary>
+    public static string TemperamentNote(OrganSession session)
+    {
+        var loaded = session.Loaded;
+        return Corrected(loaded?.OrganPath, loaded?.Sound.Pipes)
+            ? L.T("«Temperamento equabile» è l'accordatura moderna, per suonare con un coro o con altri strumenti. «Come registrato» è l'accordatura vera dell'organo, e il computer lavora meno. Gli altri spostano ogni nota dei cent del temperamento.")
+            : L.T("«Originale» è l'accordatura del set. Gli altri spostano ogni nota dei cent del temperamento.");
+    }
+
+    public static string TemperamentTag(OrganAudio audio, string? organPath)
+    {
+        string name = Temperaments.ByName(audio.Temperament, organPath, OrganSession.WorkFolder).Name;
+        return name == Temperaments.EqualName ? Temperaments.OriginalName : name;
+    }
 
     /// <summary>The room shown as chosen: the user's file, else the real church the saved choice stands for (an old synthetic one included).</summary>
     public static string ReverbTag(OrganAudio audio) =>
@@ -158,6 +202,9 @@ public static class OrganSoundSettings
 
     public static string Db(double db) => string.Create(L.Culture, $"{db:+0;-0;0} dB");
     public static string Cents(double cents) => string.Create(L.Culture, $"{cents:+0;-0;0} cent");
+
+    /// <summary>The name of the diapason row with the A these cents give («Diapason · La 443 Hz»; the set taken at 440 Hz, as <see cref="PitchTip"/> says).</summary>
+    public static string PitchTextAt(double cents) => PitchText + " · " + L.F("La {0} Hz", (440.0 * Math.Pow(2, cents / 1200.0)).ToString("0.#", L.Culture));
     public static string Detune(double cents) => string.Create(L.Culture, $"{cents:0.#} cent");
     public static string Percent(double percent) => string.Create(L.Culture, $"{percent:0}%");
 

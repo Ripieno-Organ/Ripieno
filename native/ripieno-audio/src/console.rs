@@ -534,7 +534,7 @@ impl Inner {
         if self.engine.is_null() {
             self.events.push(ConsoleEvent { kind: if on { EVENT_PIPE_ON } else { EVENT_PIPE_OFF }, a: pipe, b: 0 });
         } else {
-            let e = KeyEvent { kind: if on { KEY_PIPE_ON } else { KEY_PIPE_OFF }, index: pipe, ptr: std::ptr::null_mut() };
+            let e = KeyEvent { kind: if on { KEY_PIPE_ON } else { KEY_PIPE_OFF }, index: pipe, ptr: std::ptr::null_mut(), due: 0 };
             // SAFETY: attached engines are detached before they are freed
             unsafe { (*self.engine).push_key(e) };
         }

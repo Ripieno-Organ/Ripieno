@@ -6,13 +6,18 @@ use crate::keys::KeySettings;
 use crate::places::Places;
 use crate::synth::{PipeTable, SynthVoice};
 use crate::voice::Voice;
-use crate::{FINE_TAPS, PHASES, TAPS};
+use crate::{FINE_TAPS, FINEST_PHASES, FINEST_TAPS, PHASES, TAPS};
 
 /// Any polyphase table will do for the checks, as long as it is always the same: a Hann-windowed sinc.
 fn hann_table(taps: usize) -> Vec<f32> {
-    let mut coefs = vec![0f32; PHASES * taps];
-    for p in 0..PHASES {
-        let frac = p as f64 / PHASES as f64;
+    hann_rows(taps, PHASES, PHASES)
+}
+
+/// `rows` rows of it, `phases` to a frame.
+fn hann_rows(taps: usize, phases: usize, rows: usize) -> Vec<f32> {
+    let mut coefs = vec![0f32; rows * taps];
+    for p in 0..rows {
+        let frac = p as f64 / phases as f64;
         for k in 0..taps {
             let x = k as f64 - (taps / 2 - 1) as f64 - frac;
             let sinc = if x.abs() < 1e-9 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
@@ -26,6 +31,8 @@ fn hann_table(taps: usize) -> Vec<f32> {
 pub(crate) fn init_table() {
     let (coefs, fine) = (hann_table(TAPS), hann_table(FINE_TAPS));
     unsafe { crate::ripieno_audio_init(coefs.as_ptr(), coefs.len() as i32, fine.as_ptr(), fine.len() as i32) };
+    let finest = hann_rows(FINEST_TAPS, FINEST_PHASES, FINEST_PHASES + 1);
+    assert_eq!(unsafe { crate::ripieno_audio_finest(finest.as_ptr(), finest.len() as i32) }, 1);
 }
 
 /// The fine filter on every path (mono, stereo, 16 and 24 bit, the edges and a loop's wrap): a sine a quarter tone
@@ -65,9 +72,13 @@ fn fine_filter_plays_what_the_normal_one_plays() {
                 assert!(v.mix(&mut out, 1.0, 1.0, 1.0, 1.0, 0.0));
                 out
             };
-            let (normal, fine) = (render(1), render(2));
+            let (normal, fine, finest) = (render(1), render(2), render(3));
             let worst = normal.iter().zip(&fine).skip(64).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
             assert!(worst < 0.01,"channels {channels}, 24 bit {fine_bits}: fine differs from normal by {worst}");
+            // The finest (64 taps, rows blended) on the same paths: the same sine, and not the fine one's own numbers
+            let worst = fine.iter().zip(&finest).skip(64).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            assert!(worst < 0.01,"channels {channels}, 24 bit {fine_bits}: finest differs from fine by {worst}");
+            assert!(fine != finest);
             assert!(fine.iter().any(|s| s.abs() > 0.3));
         }
     }
@@ -214,17 +225,28 @@ const SAMPLES_BEFORE: u64 = 0xc971_7e84_8c87_299d;
 #[test]
 fn stretches_play_the_same_bits_as_frame_by_frame() {
     init_table();
-    let mut d = Dice(11);
-    let (mut held, mut late) = (0, 0);
     // SAFETY: a plain C structure read as the bytes it is made of
     let bytes = |v: &Voice| unsafe { std::slice::from_raw_parts(v as *const Voice as *const u8, size_of::<Voice>()).to_vec() };
+    // Twice: with this processor's own lanes, then with the plain ones every other processor plays (a phone)
+    for plain in [false, true] {
+    crate::stretch::PLAIN.store(plain, std::sync::atomic::Ordering::Relaxed);
+    let mut d = Dice(11);
+    let (mut held, mut late) = (0, 0);
     for ch in [1usize, 2] {
         for case in 0..600usize {
             let (a, l) = sample(&mut d, 2500 + 37 * (case % 50), ch, 21.0 + case as f64);
             let mut v = sample_voice(&a, if case % 2 == 0 { Some(&l) } else { None }, ch as i32, 1);
-            v.polyphase = (case % 3) as i32;
+            // One in five with the finest filter, whose rows are blended for every frame
+            v.polyphase = if case % 5 == 4 { 3 } else { (case % 3) as i32 };
             v.pos = (d.next() % 900) as f64 + 0.37;
             v.step = 0.3 + 1.9 * d.unit() as f64;
+            // One voice in three plays its sample frame for frame while the pitch stands still (`whole`): copied
+            let frame_for_frame = case % 3 == 1;
+            if frame_for_frame {
+                v.pos = v.pos.floor();
+                v.step = 1.0;
+                v.last_pitch = 1.0;
+            }
             match case % 7 {
                 0 => { v.smooth_loop = 1; v.loop_crossfade = 100; }
                 1 => { v.loop_end = -1; v.is_release = 1; v.decay_delta = -1.0 / 3000.0; }
@@ -239,7 +261,9 @@ fn stretches_play_the_same_bits_as_frame_by_frame() {
             for b in 0..14 {
                 let n = [512, 100, 256, 7, 480][(b + case) % 5];
                 let (mut x, mut y) = (vec![0.01f32; 2 * n], vec![0.01f32; 2 * n]);
-                let (g, p, s) = (0.4 + 0.1 * d.unit(), 0.98 + 0.04 * d.unit() as f64, if case % 4 == 0 { 0.5 * d.unit() } else { 0.0 });
+                let (g, mut p, s) = (0.4 + 0.1 * d.unit(), 0.98 + 0.04 * d.unit() as f64, if case % 4 == 0 { 0.5 * d.unit() } else { 0.0 });
+                // ...until the wind moves it, from the ninth block on: from there it is worked out like any other
+                if frame_for_frame && b < 8 { p = 1.0; }
                 let (r1, r2) = (v.mix(&mut x, g, p, 0.7, 0.8, s), o.mix_as::<false>(&mut y, g, p, 0.7, 0.8, s));
                 assert_eq!(r1, r2, "channels {ch}, case {case}, block {b}: the end");
                 for k in 0..2 * n {
@@ -255,6 +279,78 @@ fn stretches_play_the_same_bits_as_frame_by_frame() {
         }
     }
     assert!(held > 0 && late > 0, "the cases of a sample that comes late were not met: held {held}, late {late}");
+    }
+    crate::stretch::PLAIN.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// What the plain lanes (a phone's) give against one frame at a time, which is what a phone played until 29 Dec 2026:
+/// `cargo test --release cost_on_the_plain_lanes -- --ignored --nocapture --test-threads 1`. On an x86 PC it only says
+/// the order of the gain; the phone's own figure is to be read there.
+#[test]
+#[ignore]
+fn cost_on_the_plain_lanes() {
+    init_table();
+    let (voices, frames, blocks, length) = (1000usize, 512usize, 40usize, 40_000usize);
+    let mut d = Dice(5);
+    let samples: Vec<(Vec<i16>, Vec<u8>)> = (0..voices).map(|k| sample(&mut d, length, 2, 30.0 + k as f64)).collect();
+    for (name, step, decay, polyphase) in [("copied, level still", 1.0, 0.0f32, 2), ("copied, decay moving", 1.0, -1e-7, 2), ("4 points", 1.0003, 0.0, 0), ("16 taps", 1.0003, 0.0, 1), ("32 taps", 1.0003, 0.0, 2)] {
+        let mut best = [f64::MAX; 3];
+        for _ in 0..3 {
+            for (way, slot) in [(0, 0usize), (1, 1), (2, 2)] {
+                crate::stretch::PLAIN.store(way == 1, std::sync::atomic::Ordering::Relaxed);
+                let mut all: Vec<Voice> = (0..voices).map(|k| {
+                    let (a, l) = &samples[k];
+                    let mut v = sample_voice(a, Some(l), 2, k as u32 + 1);
+                    (v.loop_end, v.is_release, v.polyphase, v.step, v.decay_delta, v.last_gain) = (-1, 1, polyphase, step, decay, 0.4);
+                    v
+                }).collect();
+                let mut out = vec![0.0f32; 2 * frames];
+                let t = std::time::Instant::now();
+                for _ in 0..blocks {
+                    out.fill(0.0);
+                    for v in all.iter_mut() {
+                        let alive = if way == 2 { v.mix_as::<false>(&mut out, 0.4, 1.0, 1.0, 1.0, 0.0) } else { v.mix(&mut out, 0.4, 1.0, 1.0, 1.0, 0.0) };
+                        assert!(alive);
+                    }
+                }
+                best[slot] = best[slot].min(t.elapsed().as_secs_f64() * 1e9 / (voices * blocks * frames) as f64);
+            }
+        }
+        crate::stretch::PLAIN.store(false, std::sync::atomic::Ordering::Relaxed);
+        println!("24 bit, {name}: this processor's lanes {:.2} ns, the plain lanes {:.2}, one frame at a time {:.2}", best[0], best[1], best[2]);
+    }
+}
+
+/// A sample played at its own pitch with the wind still sounds its frames as they are, whatever filter was asked for:
+/// nothing is worked out. One frame off a whole position, or a pitch that moves, and the filter is back.
+#[test]
+fn a_voice_on_its_own_frames_plays_them_as_they_are() {
+    init_table();
+    let mut d = Dice(5);
+    for low in [false, true] {
+        for polyphase in 0..4 {
+            let (a, l) = sample(&mut d, 3000, 2, 33.0);
+            let mut v = sample_voice(&a, low.then_some(&l[..]), 2, 1);
+            v.polyphase = polyphase;
+            let mut x = vec![0.0f32; 2 * 512];
+            assert!(v.mix(&mut x, 0.5, 1.0, 1.0, 1.0, 0.0));
+            assert_eq!(v.pos, 20.0 + 512.0);
+            for f in 0..512 {
+                for c in 0..2 {
+                    let at = 2 * (20 + f) + c;
+                    let frame = a[at] as f32 + if low { l[at] as f32 / 256.0 } else { 0.0 };
+                    assert_eq!(x[2 * f + c].to_bits(), (frame * (0.5 / 32768.0)).to_bits(), "low {low}, filter {polyphase}, frame {f}, channel {c}");
+                }
+            }
+            // Half a frame off: every value is worked out from its neighbours again
+            let mut off = sample_voice(&a, low.then_some(&l[..]), 2, 1);
+            off.polyphase = polyphase;
+            off.pos = 20.5;
+            let mut y = vec![0.0f32; 2 * 512];
+            assert!(off.mix(&mut y, 0.5, 1.0, 1.0, 1.0, 0.0));
+            assert!(x.iter().zip(&y).filter(|(p, q)| p != q).count() > 900);
+        }
+    }
 }
 
 /// A voice playing a synthetic pipe, put in slot `slot`.
@@ -464,6 +560,75 @@ fn a_block_behind_calls_the_threads_left_asleep() {
         }
         for (x, y) in out.iter().zip(&alone) {
             assert!((x - y).abs() < 1e-3 * (1.0 + y.abs()), "{x} {y}");
+        }
+    }
+}
+
+/// The first buffer of a card, still silent, makes the mixer's threads: the first notes find them there. Without a card
+/// a silent engine makes none.
+#[test]
+fn the_first_buffer_of_a_card_makes_the_threads_ready() {
+    let mut out = vec![0f32; 2 * 256];
+    let engine = Engine::new(16);
+    engine.block(&mut out);
+    assert_eq!(engine.mixer_threads(), 0);
+    let card = crate::card::Card::new(&engine, 1024);
+    assert!(card.render(&mut out));
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    assert_eq!(engine.mixer_threads() > 0, cores > 1);
+    assert!(out.iter().all(|x| *x == 0.0));
+}
+
+/// What a voice costs, each on memory of its own as in an organ: copying, copying with its level moving, filtered.
+/// First the voice alone, then through the engine's block (jobs, wind, governor, what is published), one thread:
+/// `cargo test --release cost_of_a_voice -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn cost_of_a_voice() {
+    init_table();
+    let (voices, frames, blocks, length) = (1000usize, 512usize, 60usize, 40_000usize);
+    let mut d = Dice(5);
+    let samples: Vec<(Vec<i16>, Vec<u8>)> = (0..voices).map(|k| sample(&mut d, length, 2, 30.0 + k as f64)).collect();
+    let make = |k: usize, low: bool, step: f64, decay: f32, polyphase: i32| {
+        let (a, l) = &samples[k];
+        let mut v = sample_voice(a, if low { Some(l) } else { None }, 2, k as u32 + 1);
+        (v.loop_end, v.is_release, v.polyphase, v.step, v.decay_delta, v.last_gain) = (-1, 1, polyphase, step, decay, 0.4);
+        v
+    };
+    let per = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e9 / (voices * blocks * frames) as f64;
+    for low in [false, true] {
+        for (name, step, decay, gain_to, polyphase) in [
+            ("copied, level still", 1.0, 0.0, 0.4f32, 2),
+            ("copied, gain moving", 1.0, 0.0, 0.41, 2),
+            ("copied, decay moving", 1.0, -1e-7, 0.4, 2),
+            ("16 taps", 1.0003, 0.0, 0.4, 1),
+            ("32 taps", 1.0003, 0.0, 0.4, 2),
+            ("64 taps, rows blended", 1.0003, 0.0, 0.4, 3),
+        ] {
+            let mut best = (f64::MAX, f64::MAX);
+            for _ in 0..3 {
+                let mut all: Vec<Voice> = (0..voices).map(|k| make(k, low, step, decay, polyphase)).collect();
+                let mut out = vec![0.0f32; 2 * frames];
+                let t = std::time::Instant::now();
+                for _ in 0..blocks {
+                    out.fill(0.0);
+                    for v in all.iter_mut() {
+                        assert!(v.mix(&mut out, gain_to, 1.0, 1.0, 1.0, 0.0));
+                    }
+                }
+                best.0 = best.0.min(per(t));
+                let engine = crate::engine::Engine::new(voices);
+                for k in 0..voices {
+                    engine.test_voice(k, make(k, low, step, decay, polyphase), [gain_to, 1.0, 1.0, 0.0], 1.0, 0);
+                }
+                engine.inside().threads = 1;
+                let t = std::time::Instant::now();
+                for _ in 0..blocks {
+                    engine.block(&mut out);
+                }
+                best.1 = best.1.min(per(t));
+            }
+            println!("{} bit, {name}: {:.2} ns per voice and frame alone, {:.2} in the engine's block", if low { 24 } else { 16 }, best.0, best.1);
         }
     }
 }

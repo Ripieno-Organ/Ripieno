@@ -37,8 +37,8 @@ public static class DataFolderMove
                 + (documentsMoved ? " (Documenti)" : "") + (settingsMoved ? " (AppData)" : ""));
     }
 
-    private static string Old(Environment.SpecialFolder root) => Path.Combine(Environment.GetFolderPath(root), OldName);
-    private static string New(Environment.SpecialFolder root) => Path.Combine(Environment.GetFolderPath(root), AppInfo.FolderName);
+    private static string Old(Environment.SpecialFolder root) => Path.Combine(Ripieno.Core.Io.UserFolders.Of(root), OldName);
+    private static string New(Environment.SpecialFolder root) => Path.Combine(Ripieno.Core.Io.UserFolders.Of(root), AppInfo.FolderName);
 
     private static string Pick(Environment.SpecialFolder root)
     {
@@ -77,7 +77,7 @@ public static class DataFolderMove
             {
                 string text = File.ReadAllText(file, Encoding.UTF8);
                 string changed = Replace(text, oldFolder, newFolder);
-                if (changed != text) File.WriteAllText(file, changed, new UTF8Encoding(false));
+                if (changed != text) Ripieno.Core.Io.SafeFile.WriteAllText(file, changed);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -86,12 +86,17 @@ public static class DataFolderMove
         }
     }
 
-    /// <summary>The folder in its three spellings: JSON-escaped backslashes, plain backslashes, forward slashes.</summary>
+    /// <summary>
+    /// The folder in its spellings: as the settings write it (JSON: backslashes doubled, «ò» and «'» as \u00F2 and \u0027),
+    /// JSON with only the backslashes doubled, plain backslashes, forward slashes.
+    /// </summary>
     internal static string Replace(string text, string oldFolder, string newFolder)
     {
         string oldSlash = oldFolder.Replace('\\', '/'), newSlash = newFolder.Replace('\\', '/');
+        static string Json(string path) => System.Text.Json.JsonEncodedText.Encode(path).ToString();
         foreach (var (from, to) in new[]
                  {
+                     (Json(oldFolder), Json(newFolder)),
                      (oldFolder.Replace("\\", "\\\\"), newFolder.Replace("\\", "\\\\")),
                      (oldFolder, newFolder),
                      (oldSlash, newSlash),

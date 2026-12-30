@@ -4,6 +4,9 @@ Solo in italiano, senza voce: non in elenco, lingua impostata, niente `.srt`, do
 
 ## Italiano — playlist «Ripieno – Italiano», file `16 - Bach BWV 650 (it).mp4`
 
+CARICATO il 27 dicembre 2026.
+Un film solo per tutte le lingue: https://youtu.be/wBIgIJuF5eU
+
 Titolo: Ripieno: Bach, Kommst du nun, Jesu, BWV 650
 
 ```

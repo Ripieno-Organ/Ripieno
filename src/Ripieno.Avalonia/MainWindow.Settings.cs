@@ -14,6 +14,7 @@ public sealed partial class MainWindow
     {
         if (await SessionOrTellAsync() is not { } session) return;
         // Back to the home page, which reads the organ folders again (they may have changed)
+        LastSession.Note(page: "Impostazioni");
         _settingsPage = new SettingsPage(session, () => ShowHome(), Refresh, makeAllCaches: () => _ = MakeAllCachesAsync());
         var page = _settingsPage.View;
         _host.Child = page;

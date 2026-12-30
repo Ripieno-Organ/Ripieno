@@ -14,7 +14,7 @@
     <Product>Ripieno</Product>
     <!-- Semantic versioning, raised at every release: MAJOR.MINOR.PATCH. 0.x = not stable yet; MINOR for new
          features, PATCH for fixes only; 1.0.0 = first stable release. Shown in the title bar and the library header -->
-    <Version>0.9.197</Version>
+    <Version>0.9.260</Version>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -81,6 +81,8 @@
     <None Include="..\Ripieno.Core\Localization\*.json;..\Ripieno.Core\Localization\LEGGIMI.txt" Link="Lingue\%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The demo organs (synthetic, «Organi demo» beside the program): the home shows them «da preparare» until imported -->
     <None Include="..\..\assets\Organi demo\*.ripienoSintesi" Link="Organi demo\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The organ pieces of the first start (ShippedCanti puts them into the user's archive), with their licences: beside the program on every system -->
+    <None Include="..\..\Canti\*.cantoRipieno;..\..\Canti\*.pdf;..\..\Canti\*.txt" Link="Canti\%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The licence texts travel with the program (GPL and the notices of the other projects) -->
     <None Include="..\..\LICENSE;..\..\THIRD-PARTY-NOTICES.md" Link="%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\licenses\*.txt" Link="licenses\%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

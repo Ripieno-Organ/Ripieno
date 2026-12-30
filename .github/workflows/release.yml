@@ -1,4 +1,4 @@
-# The Windows release of Ripieno, built whole from the sources of this repository on GitHub's own machine: nothing comes
+# The release of Ripieno (Windows zip, Linux AppImage), built whole from the sources of this repository on GitHub's own machine: nothing comes
 # from a developer's PC. Started by a version tag (v0.9.183) or by hand. It ends in a DRAFT release: a person looks at it
 # and publishes it.
 name: release
@@ -58,3 +58,37 @@ jobs:
           Move-Item publish/Ripieno-app.zip $zip
           gh release create $env:GITHUB_REF_NAME $zip --draft --title "Ripieno $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  # Made on Ubuntu 22.04, so that it runs on every Linux from 2022 on; joins the draft the Windows job made
+  linux:
+    needs: windows
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write   # the draft release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Sound and MIDI libraries, the icon's tool
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2 librtmidi6 python3-pil
+      - name: Native libraries (audio engine, 3D renderer)
+        run: sh tools/build-native.sh
+      - name: Tests
+        run: |
+          dotnet test tests/Ripieno.Core.Tests -c Release
+          dotnet test tests/Ripieno.Conversion.Tests -c Release
+      - name: AppImage
+        run: tools/publish-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ripieno-linux-x86_64
+          path: publish/*.AppImage
+          compression-level: 0
+          if-no-files-found: error
+      - name: Into the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" publish/*.AppImage

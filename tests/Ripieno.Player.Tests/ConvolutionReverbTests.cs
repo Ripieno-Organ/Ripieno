@@ -355,8 +355,8 @@ public class ConvolutionReverbTests(ITestOutputHelper output)
             Assert.Equal(1.0, Math.Max(ImpulseResponses.Energy(ir.Left), ImpulseResponses.Energy(ir.Right)), 1e-3);
             // The first 80 ms are the same on both sides, the tail is decorrelated but as loud
             int early = Rate * 80 / 1000;
-            // (the resampler's 8 taps blur the boundary by a few frames)
-            Assert.Equal(ir.Left.AsSpan(0, early - 8).ToArray(), ir.Right.AsSpan(0, early - 8).ToArray());
+            // (the resampler's filter, 32 frames of the file on each side, blurs the boundary by 35 frames)
+            Assert.Equal(ir.Left.AsSpan(0, early - 40).ToArray(), ir.Right.AsSpan(0, early - 40).ToArray());
             Assert.True(Correlation(ir.Left.AsSpan(early), ir.Right.AsSpan(early)) < 0.5);
             Assert.Equal(ImpulseResponses.Energy(ir.Left.AsSpan(early)), ImpulseResponses.Energy(ir.Right.AsSpan(early)), 1);
 

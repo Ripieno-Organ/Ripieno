@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -19,6 +20,11 @@ public sealed class App : Application
         RequestedThemeVariant = ThemeVariant.Dark;
         // Check boxes and radio buttons drawn as Windows draws them in the WPF program (13 px box, 13/14 type)
         Controls.ClassicToggles.AddTo(Styles);
+        // A list wider than its box starts at the box's left edge (29 Dec 2026, Linux: Fluent centres it, and it opened to one side)
+        Styles.Add(new Style(x => x.OfType<ComboBox>().Template().OfType<Popup>())
+        {
+            Setters = { new Setter(Popup.PlacementProperty, PlacementMode.BottomEdgeAlignedLeft) },
+        });
         // The WPF program's standard pieces everywhere (19 Nov 2026, user: the same as the WPF program): light sliders,
         // light check boxes and radio buttons with a dark mark, light combo boxes with dark text, as Windows draws them
         IBrush light = Look.Brush("#E9E9E9"), white = Look.Brush("#FFFFFF"), edge = Look.Brush("#ACACAC"), dark = Look.OnBrass, track = Look.Brush("#E7E7E7");
@@ -64,6 +70,8 @@ public sealed class App : Application
     {
         AudioLoadLog.HookProcess();
         Controls.DragScroll.HookAll();   // before the first window: every page scrolls by dragging, as on a tablet
+        // A composition and its Fourier are one organ: who groups them must know the compositions of this PC
+        Ripieno.Player.Engine.Loading.Import.OrganVariants.Compositions = () => Ripieno.Player.Engine.Loading.Composition.OrganComposition.All(OrganSession.WorkFolder);
         var settings = PlayerSettings.Load();
         L.Use(settings.Language);
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -160,9 +168,57 @@ public sealed class App : Application
             }
             // --primo-avvio: the first start again (language, notice, credits, guided setup) to try it, settings kept
             else if (settings.Language == null || Array.IndexOf(desktop.Args ?? [], "--primo-avvio") >= 0) FirstStart(desktop, settings);
-            else desktop.MainWindow = new MainWindow(settings);
+            else if (WorkFolderChoice.MovePending(OrganSession.WorkFolder)) MoveWorkFolder(desktop);
+            else desktop.MainWindow = Main(settings);
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static MainWindow Main(PlayerSettings settings)
+    {
+        LinuxLauncher.Keep(settings);
+        var main = new MainWindow(settings);
+        main.OpenStartupOrgan();
+        if (WorkFolderChoice.Notice is { } notice)
+        {
+            async void Tell(object? sender, EventArgs e)
+            {
+                main.Opened -= Tell;
+                await Pages.TouchChoice.Tell(main, WorkFolderChoice.Title, notice);
+            }
+            main.Opened += Tell;
+        }
+        return main;
+    }
+
+    /// <summary>
+    /// The work folder moves to the disk the user chose (<see cref="WorkFolderChoice"/>): before the settings are read, since
+    /// they are rewritten, and with a window that says so (gigabytes: until 30 Dec 2026 it was done at the first organ, the
+    /// home page already looking in the new folder, still empty).
+    /// </summary>
+    private static async void MoveWorkFolder(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        bool moving = true;
+        var wait = new Window
+        {
+            Title = Ripieno.Player.AppInfo.Title, Icon = Look.AppIcon, Width = 620, Height = 190, CanResize = false, Background = Look.Ground,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(32), Spacing = 22, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                Children = { Look.Text(Ripieno.Player.Views.WaitTexts.Line(Ripieno.Player.Views.WaitTexts.MovingWorkFolder), 18, Look.Ink), new ProgressBar { IsIndeterminate = true, Height = 10 } },
+            },
+        };
+        wait.Closing += (_, e) => e.Cancel = moving;   // it goes on to the end: closed half way it would start again
+        wait.Show();
+        await Task.Run(() => WorkFolderChoice.FinishMove(OrganSession.WorkFolder));
+        moving = false;
+        var main = Main(PlayerSettings.Load());
+        desktop.MainWindow = main;
+        desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+        main.Show();
+        wait.Close();
     }
 
     /// <summary>
@@ -179,6 +235,7 @@ public sealed class App : Application
             settings.Language = first.Language;
             settings.Save();
             L.Use(settings.Language);
+            LinuxLauncher.Keep(settings);
             var main = new MainWindow(settings);
             desktop.MainWindow = main;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;

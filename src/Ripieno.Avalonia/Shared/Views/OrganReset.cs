@@ -23,7 +23,7 @@ internal static class OrganReset
 
     /// <param name="withCancel">The page has «Annulla» (WPF: sound and look come back with it).</param>
     public static string Explanation(bool withCancel) => withCancel
-        ? L.T("Le memorie (generali e divisionali) si salvano da sole in AppData ogni volta che ne registri una. Qui puoi tornare ai valori di partenza, tutti insieme o a gruppi. "
+        ? L.T("Le memorie (generali e divisionali) si salvano da sole ogni volta che ne registri una. Qui puoi tornare ai valori di partenza, tutti insieme o a gruppi. "
             + "Suono e aspetto si possono ancora annullare con «Annulla»; memorie e collegamenti MIDI richiedono di ricaricare l'organo.")
         : L.T("Le memorie (generali e divisionali) si salvano da sole ogni volta che ne registri una. Qui puoi tornare ai valori di partenza, tutti insieme o a gruppi. Memorie, caricamento e collegamenti MIDI richiedono di ricaricare l'organo.");
 
@@ -71,7 +71,7 @@ internal static class OrganReset
             settings.EnclosureMidi.Remove(path);
             settings.ControlMidi.Remove(path);
         }
-        if (groups.Load) settings.OrganLoads.Remove(path);
+        if (groups.Load) settings.ForgetLoad(path);
         if (groups.Memories)
         {
             try { File.Delete(CombinationStore.FileFor(path)); }

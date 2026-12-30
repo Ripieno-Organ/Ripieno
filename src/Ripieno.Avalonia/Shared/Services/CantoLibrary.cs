@@ -73,7 +73,9 @@ public static partial class CantoLibrary
             // The name itself, then the names it took one after the other (a chain never longer than the renames kept)
             for (int step = 0; step <= settings.RenamedCanti.Count; step++)
             {
-                if (Directory.EnumerateFiles(root, fileName, SearchOption.AllDirectories).FirstOrDefault() is { } found) return found;
+                if (Directory.EnumerateFiles(root, fileName, SearchOption.AllDirectories)
+                        // never one in the bin (30 Dec 2026: the canto thrown away came back in the Mass for the renamed one)
+                        .FirstOrDefault(f => Place(root, f).Group != null) is { } found) return found;
                 if (!settings.RenamedCanti.TryGetValue(fileName, out string? later) || later.Length == 0) return null;
                 fileName = later;
             }
@@ -151,9 +153,9 @@ public static partial class CantoLibrary
     /// <summary>The same for the archive at <paramref name="root"/> (the file picker knows the archive, not the settings).</summary>
     public static IReadOnlyList<CantoTagged> All(string root)
     {
-        var listed = Packages(root);
+        var listed = Packages(root, out bool wasListed);
         var all = Build(root, listed.Select(p => (p.Path, TagsOf(p.Path, p.Written))));
-        KeepOnly(root, listed);
+        if (wasListed) KeepOnly(root, listed);   // (the server gone in the middle: nothing is forgotten)
         SaveIndex();
         return all;
     }
@@ -277,9 +279,15 @@ public static partial class CantoLibrary
     public static string ArchiveFor(string folder)
     {
         string archive = folder.TrimEnd('\\', '/');
+        string home = Ripieno.Core.Io.UserFolders.Of(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
         for (string? at = archive; at != null && Path.GetFileName(at) is { Length: > 0 } name; at = Path.GetDirectoryName(at))
+        {
+            // Never above «Canti» nor above the user's own folder: a user called Gloria, a parish folder called Natale are no
+            // moments (30 Dec 2026: the archive under that user's own folder became the folder of all the users)
+            if (string.Equals(name, "Canti", StringComparison.OrdinalIgnoreCase) || string.Equals(at, home, StringComparison.OrdinalIgnoreCase)) break;
             if (IsMomentName(name) && Path.GetDirectoryName(at) is { } parent)
                 archive = parent;
+        }
         return archive;
     }
 

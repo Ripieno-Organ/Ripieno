@@ -42,6 +42,13 @@ public class SelfCheckTests
     {
         Assert.Equal(CheckVerdict.Warn, SelfCheck.Memory(1L << 30, 16L << 30).Verdict);
         Assert.Equal(CheckVerdict.Ok, SelfCheck.Memory(8L << 30, 16L << 30).Verdict);
+        // The laptop of 27 Dec 2026: 800 MHz under load on a processor of 3600. Held back = a warning that names the PC
+        var held = SelfCheck.Processor(new Ripieno.Core.Io.ProcessorClock.Reading(800, 3600), 8);
+        Assert.Equal(CheckVerdict.Warn, held.Verdict);
+        Assert.Contains("800", held.Said);
+        Assert.Contains("3600", held.Said);
+        Assert.Equal(CheckVerdict.Ok, SelfCheck.Processor(new Ripieno.Core.Io.ProcessorClock.Reading(3400, 3600), 8).Verdict);
+        Assert.Equal(CheckVerdict.Ok, SelfCheck.Processor(null, 8).Verdict);   // a system that does not say: no fault
     }
 
     [Fact]
@@ -88,20 +95,47 @@ public class SelfCheckTests
     [Fact]
     public void TheReportHidesTheUserAndEndsWithTheLastLinesOfTheLog()
     {
+        // the user's folder as this system writes it
+        string users = OperatingSystem.IsWindows() ? @"C:\Users" : "/home", home = Path.Combine(users, "mario.rossi");
         var lines = new[]
         {
-            new CheckLine(CheckVerdict.Ok, "Cartella di lavoro", @"C:\Users\mario.rossi\AppData\Local\Ripieno"),
+            new CheckLine(CheckVerdict.Ok, "Cartella di lavoro", Path.Combine(home, "Dati", "Ripieno")),
             new CheckLine(CheckVerdict.Fail, "Audio", "Audio spento"),
         };
         var log = Enumerable.Range(1, 100).Select(i => $"riga {i} di mario.rossi").ToArray();
-        string report = SelfCheck.Report(lines, log, new DateTime(2026, 12, 25, 20, 0, 0), "mario.rossi", @"C:\Users\mario.rossi");
+        string report = SelfCheck.Report(lines, log, new DateTime(2026, 12, 25, 20, 0, 0), "mario.rossi", home);
 
         Assert.DoesNotContain("mario", report, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(@"C:\Users\<utente>\AppData\Local\Ripieno", report);
+        Assert.Contains(Path.Combine(users, "<utente>", "Dati", "Ripieno"), report);
         Assert.Contains("✗ Audio: Audio spento", report);
         Assert.Contains("riga 100 ", report);
         Assert.Contains("riga 41 ", report);
         Assert.DoesNotContain("riga 40 ", report);
+    }
+
+    [Fact]
+    public void TheReportLeavesOutTheOtherProgramsOpenOnThePc()
+    {
+        // the memory line as AudioLoadLog writes it: the box promises Ripieno, the PC and the card, nothing of what else is open
+        string[] log = ["2026-12-30 11:09:41.000 [memoria dopo il caricamento]: Ripieno 3.4 GB, heap .NET 0.1 GB; PC: libera 40.0 GB su 45.7 GB; programmi più pesanti: gnome-shell 0.4 GB, posta 0.3 GB"];
+        string report = SelfCheck.Report([], log, new DateTime(2026, 12, 30, 12, 0, 0), "mario.rossi", "/home/mario.rossi");
+
+        Assert.Contains("PC: libera 40.0 GB su 45.7 GB", report);
+        Assert.DoesNotContain("gnome-shell", report);
+        Assert.DoesNotContain("posta 0.3", report);
+        Assert.Equal("riga senza elenco", AudioLoadLog.WithoutOtherPrograms("riga senza elenco"));
+    }
+
+    [Fact]
+    public void TheMailIsAnAddressTheSystemCanOpenShortAndToTheProjectsBox()
+    {
+        var link = new Uri(SelfCheck.MailLink);
+
+        Assert.Equal("mailto", link.Scheme);
+        Assert.StartsWith("mailto:" + SelfCheck.SupportMail + "?subject=", SelfCheck.MailLink);
+        Assert.Contains("&body=", SelfCheck.MailLink);
+        Assert.DoesNotContain(" ", SelfCheck.MailLink);
+        Assert.InRange(SelfCheck.MailLink.Length, 1, 1500);   // the report goes by the clipboard: an address holds only a few lines
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public sealed class MidiRecorder
             manual.KeyChanged += handler;
             _keyHooks.Add((manual, handler));
         }
-        foreach (var stop in organ.AllDrawstops)
+        foreach (var stop in organ.EveryDrawstop)
         {
             Action<Drawstop> handler = d => OnStop(d);
             stop.StateChanged += handler;

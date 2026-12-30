@@ -14,6 +14,9 @@ namespace Ripieno.Player.Engine.Sound;
 /// </summary>
 public sealed partial class SoundEngine
 {
+    /// <summary>How the frames of the voices were made since the last call, for the checks (<see cref="NativeAudio.LaneCounts"/>).</summary>
+    public static long[]? LaneCounts(bool on) => NativeAudio.LaneCounts(on);
+
     private NativeEngine? _native;
     private bool _nativeDisposed;
     private readonly LaterReleases _later = new();
@@ -94,7 +97,7 @@ public sealed partial class SoundEngine
     /// <summary>What the keys need of the settings, as they are now (keys.rs, KeySettings).</summary>
     private unsafe void FillKeys(ref NativeKeySettings keys, int frames)
     {
-        var cents = Volatile.Read(ref _voicingCents);
+        var cents = TuningCents();
         keys.VoicingCents = (float*)_pinCents.Of(cents, _later);
         keys.VoicingCentsLen = cents.Length;
         keys.Rate = SampleRate;
@@ -105,7 +108,7 @@ public sealed partial class SoundEngine
         keys.TemperamentOn = temperament.Length == 12 ? 1 : 0;
         for (int i = 0; i < 12; i++) keys.Temperament[i] = temperament.Length == 12 ? temperament[i] : 0f;
         keys.StartMaster = MasterGain;
-        keys.RandomDetuneCents = RandomDetuneCents;
+        keys.RandomDetuneCents = RandomDetuneNow;
         keys.ExtensionSegmentSeconds = (float)ReleaseExtension.SegmentSeconds;
         for (int m = 0; m < MaxMicrophones; m++) keys.MicGain[m] = Volatile.Read(ref _microphoneGain[m]);
     }
@@ -167,7 +170,7 @@ public sealed partial class SoundEngine
 
             header.Chests = FillChests(native.Chests);
             var wind = Wind;
-            header.WindOn = wind.Enabled ? 1 : 0;
+            header.WindOn = wind.Enabled ? 1 | (WindPitchHeld ? NativeEngine.WindStill : 0) : 0;
             header.WindDepth = wind.Depth;
             header.WindCapacity = wind.Capacity;
             PlanTails(native);
@@ -176,7 +179,7 @@ public sealed partial class SoundEngine
             header.Master = _blockMaster;
             header.Width = _blockWidth;
             header.ShadeCoefficient = _shadeCoefficient;
-            header.Polyphase = !Polyphase ? 0 : FineFilter ? 2 : 1;
+            header.Polyphase = !Polyphase ? 0 : !FineFilter ? 1 : (FinestFilter || Quality == QualityMode.Maximum) && NativeAudio.Finest ? 3 : 2;
             header.SmoothLoops = _blockSmoothLoops ? 1 : 0;
             header.VoicingGain = (float*)_pinGain.Of(_blockVoicingGain, _later);
             header.VoicingGainLen = _blockVoicingGain.Length;
@@ -243,9 +246,10 @@ public sealed partial class SoundEngine
             if (InstallNext()) continue;
             _epoch = p.Epoch;
         }
-        _frame = (long)p.FramesTotal;
+        Volatile.Write(ref _frame, (long)p.FramesTotal);
 
         Volatile.Write(ref _activeVoices, p.Active);
+        Volatile.Write(ref _notesSounding, Math.Max(0, p.Active - p.Noises));
         TakeBack(native, p);
         if (p.Cuts != _nativeCuts)
         {
@@ -279,6 +283,8 @@ public sealed partial class SoundEngine
             _nativeNonFinite = p.NonFinite;
             Report(SoundIssueKind.NonFinite, -1, 0);
         }
+        MostPeak = Math.Max(MostPeak, p.Peak);
+        LeastLimiterGain = Math.Min(LeastLimiterGain, p.LimiterGain * p.LimiterTrim);
         CheckLimiter(p.LimiterGain * p.LimiterTrim);
         _reverb.NativeActive = p.ReverbActive != 0;
         _microphones.NativeActive = p.MicsActive != 0;
@@ -349,6 +355,33 @@ public sealed partial class SoundEngine
     /// <summary>The blocks are asked of the native engine by the card itself (<see cref="Detach"/>): <see cref="Render"/> gives silence.</summary>
     public bool Detached => _control != null;
 
+    /// <summary>
+    /// The sound the card holds beyond the block it asks for, in frames (a phone's deep buffer: 140 ms); 0 = none known, as
+    /// with the small buffer of a PC. With it the governor counts a block slower than its length as late only once the
+    /// blocks together have eaten a quarter of that reserve (governor.rs, <c>set_reserve</c>): 27 Dec 2026, the phone lowered
+    /// the quality for blocks of 22 ms on 20 that left no gap. Whoever opens the card tells it.
+    /// </summary>
+    public int CardReserveFrames
+    {
+        get => _cardReserveFrames;
+        set { _cardReserveFrames = Math.Max(0, value); _native?.Reserve(_cardReserveFrames); }
+    }
+
+    private int _cardReserveFrames;
+
+    /// <summary>Frames the native engine has rendered: the clock of <see cref="KeysDue"/>, which moves only while the card asks for sound.</summary>
+    public long FramesRendered => _native?.Clock ?? 0;
+
+    /// <summary>
+    /// The keys pressed and released from now on are heard at that frame of <see cref="FramesRendered"/>, whatever the size of
+    /// the card's blocks; 0 = at the next block, as a hand wants. For a piece sent a little ahead (<see cref="AheadSender"/>).
+    /// </summary>
+    /// <param name="obey">False = the time is only written down, to measure (<see cref="KeyTimes"/>).</param>
+    public void KeysDue(long frame, bool obey = true) => _native?.KeysDue(frame, obey);
+
+    /// <summary>The last keys that had a time: the frame each was due at and the one it was taken at.</summary>
+    public (int Pipe, bool On, long Due, long Taken)[] KeyTimes() => _native?.KeyTimes() ?? [];
+
     /// <summary>Tests: called by the control thread at every turn, before it looks at what was played (a stall put there).</summary>
     internal Action? ControlTurn { get; set; }
 
@@ -368,15 +401,29 @@ public sealed partial class SoundEngine
     /// </summary>
     /// <param name="frames">The card's buffer, in frames (what the first plan is made for; then the blocks tell).</param>
     /// <param name="channels">The channels the card's stream is opened with (<see cref="SurroundRouting.ChannelsFor"/>).</param>
-    public NativeCard? Detach(int frames, int channels = 2)
+    /// <param name="cardRate">The rate the card plays at when it is not the engine's (<see cref="EngineRates"/>); 0 = the engine's.</param>
+    public NativeCard? Detach(int frames, int channels = 2, int cardRate = 0)
     {
         if (_control != null) throw new InvalidOperationException("the engine is already detached");
         if (_nativeDisposed || _native == null) return null;
+        // The card's buffer in the engine's own frames
+        if (cardRate > 0 && cardRate != SampleRate) frames = (int)Math.Round((long)frames * SampleRate / (double)cardRate);
         _cardFrames = Math.Max(1, frames);
         InstallPending(_native, _cardFrames);   // the card is not playing yet: its first block has the organ's plan
         _controlStop = false;
         _controlWake = new WakeSignal(manualReset: false, initiallySet: true);
         var card = new NativeCard(this, _native.Handle, ringFrames: Math.Max(SampleRate * 2, 4 * _cardFrames)) { Channels = channels };
+        if (cardRate > 0)
+        {
+            try { card.CardRate = cardRate; }
+            catch
+            {
+                card.Dispose();   // nothing was started yet
+                _controlWake.Dispose();
+                _controlWake = null;
+                throw;
+            }
+        }
         _native.SetSignal(_controlWake.Handle);
         _native.TellGap(true);
         _events.Wake = _controlWake;
@@ -432,6 +479,7 @@ public sealed partial class SoundEngine
             ControlTurn?.Invoke();
             long started = Stopwatch.GetTimestamp();
             if (NativeForBlock() is not { } native) return;   // the DLL went away: nothing to do here
+            long before = _frame;
             int blocks = AfterNative(native, 0);
             Loading.DemandSamples.ServeOffline();   // (in real time the decoders look by themselves: decoders.rs)
             if (blocks > 0) frames = Math.Max(1, native.Published.Frames);
@@ -444,7 +492,8 @@ public sealed partial class SoundEngine
                 Interlocked.Add(ref _keysAfterPause, _events.Count + native.KeysWaiting);
             }
             // After a stall the blower and the glides catch up with the blocks played meanwhile (not for ever)
-            int advance = first ? frames : (int)Math.Min((long)frames * blocks, SampleRate / 4);
+            // (the frames really played: a block cut where a key of a piece is due comes in pieces of several sizes)
+            int advance = first ? frames : (int)Math.Clamp(_frame - before, 0, SampleRate / 4);
             ControlBeforePlan?.Invoke();
             PrepareNative(native, frames, started, advance);
             first = false;

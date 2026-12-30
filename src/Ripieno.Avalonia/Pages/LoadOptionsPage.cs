@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Ripieno.Player;
 using Ripieno.Player.Engine.Loading;
+using Ripieno.Player.Engine.Loading.Composition;
 using Ripieno.Player.Engine.Loading.Import;
 using Ripieno.Player.Services;
 
@@ -282,18 +283,19 @@ internal sealed class LoadOptionsPage
         if (_variants is not { } variants) return;
         var (_, current, _) = variants.Resolve(_choices.Sound);
         // Said on the page, not only in tooltips (a touch screen shows none): what the chosen one is
-        _soundAbout.Text = OrganImportFlow.SoundAbout(current ?? CacheKind.Samples);
+        bool composition = OrganComposition.Is(variants.Base), oldFourier = OrganImportFlow.FourierIsOld(variants);
+        _soundAbout.Text = composition ? OrganImportFlow.SoundAboutComposition(variants, oldFourier) : OrganImportFlow.SoundAbout(current ?? CacheKind.Samples);
         _sound.Children.Clear();
         for (int i = 0; i < OrganVariants.Offered.Length; i++)
         {
             var kind = OrganVariants.Offered[i];
-            bool there = variants.Has(kind), chosen = there && kind == current;
-            var name = new TextBlock { Text = OrganImportFlow.SoundLabel(kind), FontSize = 15, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+            bool there = variants.Has(kind), chosen = there && kind == current, again = oldFourier && kind != CacheKind.Samples;
+            var name = new TextBlock { Text = OrganImportFlow.SoundLabel(kind, composition), FontSize = 15, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
             var state = new TextBlock { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0), Opacity = 0.8 };
-            state.Text = chosen ? L.T("si carica questa") : there ? L.T("pronta") : OrganImportFlow.SoundMake;
+            state.Text = again ? OrganImportFlow.SoundAgain : chosen ? L.T("si carica questa") : there ? L.T("pronta") : OrganImportFlow.SoundMake;
             var button = Look.Classic(new StackPanel { Children = { name, state } }, primary: chosen, clicked: () =>
             {
-                if (variants.Has(kind))
+                if (variants.Has(kind) && !again)
                 {
                     if (kind == current) return;
                     _choices.Sound = kind;
@@ -310,7 +312,7 @@ internal sealed class LoadOptionsPage
                 ToolTip.SetShowOnDisabled(button, true);
             }
             ToolTip.SetTip(button, !there && !variants.CanMake(kind) ? OrganImportFlow.SoundMissingSamplesWhy
-                : there ? OrganImportFlow.KindTip(kind) : OrganImportFlow.KindTip(kind) + "\n" + OrganImportFlow.SoundMakeQuestion);
+                : there || composition ? OrganImportFlow.KindTip(kind) : OrganImportFlow.KindTip(kind) + "\n" + OrganImportFlow.SoundMakeQuestion);
             _sound.Children.Add(button);
         }
     }

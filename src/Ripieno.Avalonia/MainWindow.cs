@@ -40,7 +40,7 @@ public sealed partial class MainWindow : Window
     // The column of the chosen organ (WPF DetailName, DetailGrid)
     private readonly TextBlock _detailName = new() { Text = L.T("Nessun organo scelto"), FontFamily = Look.Display, FontSize = 28, Foreground = Look.Ink, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _detailManuals = Value(), _detailStops = Value(), _detailRanks = Value(), _detailMemory = Value(Look.Mono), _detailPath = Value(Look.Mono, 12);
-    private readonly CheckBox _startup = new() { Content = new TextBlock { Text = L.T("Apri questo organo all'avvio, con le sue impostazioni salvate"), TextWrapping = TextWrapping.NoWrap }, IsEnabled = false, Foreground = Look.Ink, FontSize = 13, Margin = new Thickness(0, 4, 0, 14) };
+    private readonly CheckBox _startup = new() { Content = new TextBlock { Text = L.T("Apri questo organo all'avvio, con le sue impostazioni salvate"), TextWrapping = TextWrapping.Wrap }, IsEnabled = false, Foreground = Look.Ink, FontSize = 13, Margin = new Thickness(0, 4, 0, 14) };
     private bool _showingDetails;
     private List<Card> _all = [];
     private string? _selected;
@@ -63,8 +63,11 @@ public sealed partial class MainWindow : Window
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (ComputerKeyboard.Learner?.Invoke(e.Key) == true) { e.Handled = true; return; }
+            // On every page (27 Dec 2026: the console wrote «F11 schermo intero» and no key was listening)
+            if (e.Key == global::Avalonia.Input.Key.F11) { ToggleFullScreen(); e.Handled = true; return; }
             string? why = _session?.Organ == null ? "nessun organo" : _host.Child == _home ? "pagina iniziale" : ScoreWriterShown ? "pagina Scrivi" : e.Source is TextBox ? "campo di testo" : e.KeyModifiers != global::Avalonia.Input.KeyModifiers.None ? "tasto modificatore" : null;
-            if (why != null) { LogComputerKey($"scartato ({why}) {e.Key}"); return; }
+            // Only why, never which key: what is typed in a search box must not end in the log, nor in the report that is sent around (29 Dec 2026)
+            if (why != null) { LogComputerKey($"scartato ({why})"); return; }
             bool taken = ComputerKeys(_session!).KeyDown(e.Key);
             if (taken) { e.Handled = true; LogComputerKey($"preso {e.Key}: {_computerKeys!.Info}"); } else LogComputerKey($"non preso {e.Key} (tastiera del computer {(_session!.Settings.ComputerKeyboardOn ? "accesa" : "spenta")})");
         }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -75,7 +78,7 @@ public sealed partial class MainWindow : Window
         Height = 900;
         MinWidth = 1100;
         MinHeight = 600;
-        WindowState = WindowState.Maximized;
+        WindowState = settings.FullScreen ? WindowState.FullScreen : WindowState.Maximized;
         Background = Look.Ground;
         Foreground = Look.Ink;
         FontFamily = Look.Body;
@@ -89,12 +92,16 @@ public sealed partial class MainWindow : Window
             _askingExit = true;
             try
             {
-                if (await Pages.TouchChoice.Ask(this, L.T("Sei sicuro di voler uscire da Ripieno?"), L.T("L'organo smette di suonare."), L.T("Sì"), L.T("Annulla")) != 0) return;
-                // A score being written asks to be saved first, as it does when its page is left (ScoreWriterPage.CanLeave)
-                foreach (var writer in new[] { _cantiWriter, _scoreWriter })
-                    if (writer is { WorkOpen: true } && !await writer.CanLeave()) return;
+                if (await Pages.TouchChoice.Ask(this, L.T("Sei sicuro di voler uscire da Ripieno?"), _session?.Organ != null ? L.T("L'organo smette di suonare.") : "", L.T("Sì"), L.T("Annulla")) != 0) return;
+                if (!await MayLeaveWork()) return;
                 _exitConfirmed = true;
                 Close();
+            }
+            catch (Exception ex)
+            {
+                // (30 Dec 2026: a score that could not be saved closed the program with it) the window stays, the work with it
+                AudioLoadLog.AppendError("uscita", ex);
+                await Pages.TouchChoice.Tell(this, L.T("Non riesco a salvare"), ex.Message);
             }
             finally { _askingExit = false; }
         };
@@ -177,8 +184,10 @@ public sealed partial class MainWindow : Window
         var settings = Look.Classic(Look.IconText("\uF6AA", L.T("Impostazioni")), clicked: () => _ = ShowSettingsAsync());
         settings.Margin = new Thickness(8, 0, 0, 0);
         ToolTip.SetTip(settings, L.T("Impostazioni generali: audio, MIDI, cartelle, registrazione"));
+        var full = FullScreenButton();
+        full.Margin = new Thickness(8, 0, 0, 0);
         var bar = new DockPanel { Margin = new Thickness(24, 0), LastChildFill = false };
-        foreach (var (item, dock) in new (Control, Dock)[] { (close, Dock.Left), (name, Dock.Left), (version, Dock.Left), (_backToOrgan, Dock.Right), (settings, Dock.Right), (import, Dock.Right), (compose, Dock.Right) })
+        foreach (var (item, dock) in new (Control, Dock)[] { (close, Dock.Left), (name, Dock.Left), (version, Dock.Left), (_backToOrgan, Dock.Right), (full, Dock.Right), (settings, Dock.Right), (import, Dock.Right), (compose, Dock.Right) })
         {
             DockPanel.SetDock(item, dock);
             bar.Children.Add(item);
@@ -208,7 +217,7 @@ public sealed partial class MainWindow : Window
             return new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = margin, Children = { text, box } };
         }
         var title = new TextBlock { Text = L.T("Scegli un organo"), FontFamily = Look.Display, FontSize = 40, Foreground = Look.Ink };
-        var subtitle = Look.Muted13(L.T("Organi .organ trovati nelle cartelle della libreria"));
+        var subtitle = Look.Muted13(L.T("Organi trovati nelle cartelle della libreria"));
         subtitle.Margin = new Thickness(0, 6, 0, 0);
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
         var order = Labelled(L.T("Ordina"), _sort, new Thickness(16, 0, 0, 0));
@@ -217,7 +226,7 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(find, Dock.Right);
         head.Children.Add(order);
         head.Children.Add(find);
-        head.Children.Add(new StackPanel { Children = { title, subtitle } });
+        head.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 16, 0), Children = { Look.Fitted(title), subtitle } });
 
         var addFolder = Look.Classic(Look.IconText("\uF41D", L.T("Aggiungi cartella…")), clicked: () => _ = AddFolderAsync());
         addFolder.Margin = new Thickness(12, 0, 0, 0);
@@ -264,6 +273,7 @@ public sealed partial class MainWindow : Window
         for (int r = 0; r < rows.Length; r++)
         {
             var label = Look.Muted13(rows[r].Label);
+            label.TextWrapping = TextWrapping.Wrap;
             label.Margin = new Thickness(0, 0, 0, r < rows.Length - 1 ? 10 : 0);
             Grid.SetRow(label, r);
             grid.Children.Add(label);
@@ -301,13 +311,14 @@ public sealed partial class MainWindow : Window
                      .Concat(Ripieno.Player.Engine.Loading.Composition.OrganComposition.All(OrganSession.WorkFolder))))
         {
             var used = lastOf.GetValueOrDefault(OrganVariants.BaseOf(card));
-            string name = used != null && !string.IsNullOrWhiteSpace(used.Name) ? used.Name : Path.GetFileNameWithoutExtension(card);
+            // (a composition's is in its file: its Fourier, made before it was renamed, still says the old one inside)
+            string name = Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(card) ? CompositionName(card) : used != null && !string.IsNullOrWhiteSpace(used.Name) ? used.Name : Path.GetFileNameWithoutExtension(card);
             found.TryAdd(card, new Card(card, OrganVariants.NameOf(name), used?.LastUsed));
         }
         // Demo organs shipped with Ripieno whose cache is not made yet: a card that prepares them
         foreach (var (file, name) in DemoOrgans.Pending(found.Keys.ToList()))
             found[file] = new Card(file, DemoOrgans.PendingName(name), null);
-        _all =LibraryPrefs.Order(found.Values.Where(c => IsPackage(c.Path) || !_prefs.IsHidden(c.Path)), c => c.Path, c => c.Name, c => c.LastUsed,
+        _all =LibraryPrefs.Order(found.Values.Where(c => _prefs.Shows(c.Path)), c => c.Path, c => c.Name, c => c.LastUsed,
             c => File.GetLastWriteTime(c.Path), _prefs.Sort, _prefs.ManualOrder);
         _folders.Text = _settings.LibraryFolders.Count == 0 ? L.T("Nessuna cartella della libreria") : L.F("Cartelle: {0}", string.Join(" · ", _settings.LibraryFolders));
         ShowCards();
@@ -350,6 +361,9 @@ public sealed partial class MainWindow : Window
         var picture = new Border { Height = CardPictureHeight, Background = Look.GroundDeep, ClipToBounds = true };
         if (Picture(card.Path) is { } bitmap) picture.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
         var name = new TextBlock { Text = card.Name, Foreground = Look.Ink, FontSize = 16, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        // A version («… – Original») is what tells it from its neighbour: a long name is cut in the middle, not there
+        if (card.Name.Contains(Ripieno.Player.Engine.Loading.Import.OrganImporter.VersionMark)) name.TextTrimming = new TextLeadingPrefixTrimming("…", 14);
+        ToolTip.SetTip(name, card.Name);
         var folder = Look.Muted13(Path.GetDirectoryName(card.Path) ?? "");
         folder.Margin = new Thickness(0, 3, 0, 0);
         folder.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -420,7 +434,7 @@ public sealed partial class MainWindow : Window
             _detailManuals.Text = info.Keyboards;
             _detailStops.Text = info.Stops.ToString();
             _detailRanks.Text = info.Ranks.ToString();
-            _detailMemory.Text = info.Memory;
+            _detailMemory.Text = info.Notice == null ? info.Memory : info.Memory + "\n\n⚠ " + info.Notice;
         }
         catch (Exception ex)
         {
@@ -457,7 +471,7 @@ public sealed partial class MainWindow : Window
     /// <summary>«Aggiungi cartella…»: a folder where organs are kept joins the library.</summary>
     private async Task AddFolderAsync()
     {
-        string? folder = await PickFolderAsync(L.T("Cartella che contiene gli organi (.organ)"), null);
+        string? folder = await PickFolderAsync(L.T("Dove cerco gli organi già pronti?"), null);
         if (folder == null) return;
         Ripieno.Player.Views.GeneralSettings.AddOrganFolder(_settings, folder);
         Refresh();

@@ -130,8 +130,9 @@ public class OpusTailTests
         int start = Rate * 2 * 2 / 512 * 512;
         for (int i = start; i + 512 <= buffer.Length; i += 512)
         {
-            // The renderer runs far ahead of real time: let the decoder workers keep up as they do on a live stream
-            if (wait && (i - start) % (Rate / 4 * 2 / 512 * 512) == 0) Thread.Sleep(80);
+            // The renderer runs far ahead of real time: a quarter of a second waited for each one played, so that the decoder workers
+            // keep up as they do on a live stream (29 Dec 2026: 80 ms were not enough on a slow, busy PC)
+            if (wait && (i - start) % (Rate / 4 * 2 / 512 * 512) == 0) Thread.Sleep(250);
             engine.Render(buffer.AsSpan(i, 512));
         }
         engine.Dispose();

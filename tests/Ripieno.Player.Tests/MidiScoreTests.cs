@@ -140,7 +140,7 @@ public class MidiScoreTests
     [InlineData("Wachet auf (Sveglia, ci chiama la voce) BWV 645", true)]
     [InlineData("Lobt Gott, ihr Christen allzugleich BWV 609 (2)", true)]
     [InlineData("Trio Sonata IV in e minor BWV 528, parte 1", false)]
-    [InlineData("Trio Sonata V in do maggiore BWV 529 (1)", false)]
+    [InlineData("Trio Sonata V in C major BWV 529, parte 1", false)]
     [InlineData("Ich ruf' zu dir, Herr Jesu Christ BWV 639 (2)", false)]
     public void The_left_hand_is_in_bass_clef_when_most_of_it_is_under_middle_C(string piece, bool bass)
     {

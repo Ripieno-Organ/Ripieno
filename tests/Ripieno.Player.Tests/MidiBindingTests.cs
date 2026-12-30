@@ -51,6 +51,23 @@ public class MidiBindingTests
     }
 
     [Fact]
+    public void A_keyboard_back_under_another_name_stands_in_only_when_there_is_no_doubt()
+    {
+        // the Xeon on Linux, 28 Dec 2026: the same keyboard in another socket, another name, and Azzio stayed mute
+        const string old = "USB Device 0x552d:0x4348:USB Device 0x552d:0x4348 MIDI 1", now = "USB Midi:USB Midi MIDI 1", pedals = "Pedaliera";
+        Assert.Equal(now, MidiDeviceNames.StandIn(old, [old, old, pedals], [pedals, now]));
+        Assert.Equal(now, MidiDeviceNames.StandIn(old, [old, null], [now]));
+        // two devices free, or two missing: the user chooses
+        Assert.Null(MidiDeviceNames.StandIn(old, [old, pedals], [pedals, now, "Altra tastiera"]));
+        Assert.Null(MidiDeviceNames.StandIn(old, [old, pedals], [now]));
+        // the port ALSA always lists on Linux is no keyboard
+        Assert.Equal(now, MidiDeviceNames.StandIn(old, [old, pedals], [pedals, now, "Midi Through:Midi Through Port-0"]));
+        // nothing free, and a device that is there needs no stand-in
+        Assert.Null(MidiDeviceNames.StandIn(old, [old, pedals], [pedals]));
+        Assert.Null(MidiDeviceNames.StandIn(pedals, [old, pedals], [pedals, now]));
+    }
+
+    [Fact]
     public void Bindings_survive_the_settings_file()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(new[] { new MidiBinding("USB Midi", 4), MidiBinding.None });

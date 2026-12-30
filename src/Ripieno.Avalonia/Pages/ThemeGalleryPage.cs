@@ -83,7 +83,8 @@ internal sealed class ThemeGalleryPage
         // What the «Console» button shows; beside it the picture of the organ on the home page (11 Nov 2026).
         // Laid out as the WPF tab (19 Nov 2026, OrganLookTab): small buttons, the options, the parts and cards on the left,
         // the two previews of what is chosen on the right
-        var modes = new StackPanel { Orientation = Orientation.Horizontal };
+        // wrapped: on a 1280 screen the last one was cut, «Orgar» (29 Dec 2026)
+        var modes = new WrapPanel { Orientation = Orientation.Horizontal };
         modes.Children.Add(new TextBlock { Text = L.T("Nella console:"), FontSize = 15, Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
         foreach (var (mode, text) in new[] { (ConsoleMode.Original, L.T("Visuale originale dell'organo")), (ConsoleMode.Themed, L.T("Console a tema")), (ConsoleMode.Special, L.T("Temi speciali")), (ConsoleMode.Perspective, L.T("Console in prospettiva")) })
         {

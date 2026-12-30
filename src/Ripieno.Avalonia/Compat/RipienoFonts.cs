@@ -129,6 +129,14 @@ public static class RipienoFonts
     }
 
     private static readonly Dictionary<string, SKTypeface> SkiaCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, Uri> FileCache = new(StringComparer.Ordinal);
+
+    /// <summary>The file of Fonts\ that <see cref="Skia"/> reads for a name (the phone app carries the same files).</summary>
+    public static string FileOf(string? name, bool bold = false)
+    {
+        Skia(name, bold);
+        lock (SkiaCache) return Path.GetFileName(FileCache[Of(name).Family + (bold ? "|b" : "")].AbsolutePath);
+    }
 
     /// <summary>
     /// The same font for SkiaSharp (pictures made outside Avalonia: the 3D's name plates, the PDF of a score): read from the
@@ -142,6 +150,7 @@ public static class RipienoFonts
         {
             if (SkiaCache.TryGetValue(key, out var cached)) return cached;
             SKTypeface face = SKTypeface.Default;
+            int best = -1;
             try
             {
                 foreach (var uri in AssetLoader.GetAssets(new Uri("avares://Ripieno/Fonts/"), null))
@@ -151,9 +160,12 @@ public static class RipienoFonts
                     using var copy = new MemoryStream();
                     stream.CopyTo(copy);
                     var candidate = SKTypeface.FromData(SKData.CreateCopy(copy.ToArray()));
-                    if (candidate == null || !string.Equals(candidate.FamilyName, family, StringComparison.OrdinalIgnoreCase)) { candidate?.Dispose(); continue; }
+                    // («Barlow Semi Condensed Medium»: Windows keeps the width and the weight apart from the family, others may not)
+                    if (candidate == null || !new[] { family, family + " Medium", family.Replace(" Semi Condensed", "") }.Contains(candidate.FamilyName, StringComparer.OrdinalIgnoreCase)) { candidate?.Dispose(); continue; }
                     bool candidateBold = candidate.FontWeight >= 600;
-                    if (face == SKTypeface.Default || candidateBold == bold) face = candidate;
+                    // Upright before the weight: «EB Garamond» has one file of each and the italic comes first
+                    int good = (candidate.IsItalic ? 0 : 2) + (candidateBold == bold ? 1 : 0);
+                    if (good > best) (face, FileCache[key], best) = (candidate, uri, good);
                     if (candidateBold == bold && !candidate.IsItalic) break;
                 }
             }

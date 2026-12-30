@@ -189,7 +189,18 @@ internal sealed class LoadingPage
             Grid.SetColumn(text, 1);
             _specs.Children.Add(name);
             _specs.Children.Add(text);
+            // the disk row gets the speed of the load while it reads (ShowTime)
+            if (label == LoadingSpecs.DiskLabel) (_disk, _diskText) = (value, text);
         }
+        ShowSpeed();
+    }
+
+    private string _disk = "";
+    private TextBlock? _diskText;
+
+    private void ShowSpeed()
+    {
+        if (_diskText != null) _diskText.Text = LoadingSpecs.DiskWithSpeed(_disk, _last, _clock.Elapsed, _diskText.Text ?? "");
     }
 
     /// <summary>The channels the card plays with, once the audio is open: the «Casse» row says stereo or surround.</summary>
@@ -233,6 +244,7 @@ internal sealed class LoadingPage
         if (key == _shownKey) return;
         _shownKey = key;
         _time.Text = LoadProgressText.Time(elapsed, _last);
+        ShowSpeed();
     }
 
     /// <summary>The «Ripieno» knob of the WPF loading page, drawn by the shared RipienoKnob.</summary>

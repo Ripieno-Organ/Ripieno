@@ -70,11 +70,11 @@
  "g":"InertiaModelTypePositiveDampingCoeff",
  "h":"ConditionSwitchID",
  "i":"ConditionSwitchLinkIfEngaged",
- "j":"ReevaluateIfCondSwitchChangesState",
- "k":"InvertSourceControlValue",
- "l":"SourceControlValueIncrement",
- "m":"SourceControlValueCoefficient",
- "n":"SourceControlValueIndex",
+ "j":"InvertSourceControlValue",
+ "k":"SourceControlValueIncrement",
+ "l":"SourceControlValueCoefficient",
+ "m":"SourceControlValueIndex",
+ "n":"ReevaluateIfCondSwitchChangesState",
  },
 "ContinuousControlStageSwitch":
  {

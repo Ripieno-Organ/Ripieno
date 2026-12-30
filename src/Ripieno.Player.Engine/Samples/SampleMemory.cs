@@ -21,6 +21,15 @@ internal static class SampleMemory
         ? new byte[length]
         : GC.AllocateArray<byte>(length, pinned: true);
 
+    /// <summary>
+    /// The same arrays not cleared first, for who writes every element at once (a sample decoded whole): clearing
+    /// gigabytes that are written over a moment later was time of the load for nothing (28 Dec 2026).
+    /// Never for an array read before it is full (a sample decoded a piece at a time).
+    /// </summary>
+    public static short[] ShortsToFill(int length) => length == 0 ? [] : GC.AllocateUninitializedArray<short>(length, pinned: length * sizeof(short) < LargeBytes);
+
+    public static byte[] BytesToFill(int length) => length == 0 ? [] : GC.AllocateUninitializedArray<byte>(length, pinned: length < LargeBytes);
+
     public static short[] Copy(ReadOnlySpan<short> source)
     {
         var copy = Shorts(source.Length);

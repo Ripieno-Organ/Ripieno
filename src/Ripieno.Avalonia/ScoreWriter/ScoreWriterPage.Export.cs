@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -28,11 +27,7 @@ internal sealed partial class ScoreWriterPage
         AskSavePath(title, _ed.FilePath != null ? Path.GetDirectoryName(_ed.FilePath)! : ScoresFolder, extension: "." + extension, suffix: suffix);
 
     /// <summary>The file opened with the program the system uses for it (the PDF reader prints it).</summary>
-    private static void OpenWithSystem(string path)
-    {
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { AudioLoadLog.AppendError("file esportato non aperto", ex); }
-    }
+    private static void OpenWithSystem(string path) => SystemOpen.Try(path);
 
     private async Task ExportFailed(Exception ex) => await TouchChoice.Tell(Owner, L.T("Esportazione non riuscita"), ex.Message);
 

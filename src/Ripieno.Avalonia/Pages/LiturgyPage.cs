@@ -91,7 +91,7 @@ internal sealed class LiturgyPage
         View = buttons.Length == 0 ? _body : Look.Page(null, _body, buttons);
         _timer.Tick += (_, _) => ShowStand();
         // Listening only while shown: a page left alone costs nothing and keeps no handler on the session
-        View.AttachedToVisualTree += (_, _) => { _session.HymnChanged += OnHymnChanged; _timer.Start(); ShowStand(); };
+        View.AttachedToVisualTree += (_, _) => { _session.HymnChanged += OnHymnChanged; _timer.Start(); ShowStand(); ReloadIfDone(); };
         View.DetachedFromVisualTree += (_, _) => { _session.HymnChanged -= OnHymnChanged; _timer.Stop(); };
         FillRepertoires(_model.Last);
     }
@@ -177,10 +177,13 @@ internal sealed class LiturgyPage
             case 0:
                 if (await CelebrationBox.Ask(Owner) is not { } celebration) return;
                 string? typed = await TouchText.Ask(Owner, OrganistStand.NewTitle, OrganistStand.NewMessage(celebration), OrganistStand.Suggested(celebration));
+                if (OrganistStand.TakenMessage(typed) is { } taken) { await TouchChoice.Tell(Owner, OrganistStand.NewTitle, taken); return; }
                 if (_model.Create(typed, celebration) is { } made) FillRepertoires(made);
                 break;
             case 1:
-                if (_model.Rename(await TouchText.Ask(Owner, OrganistStand.RenameTitle, OrganistStand.RenameMessage, _model.Repertoire.Name)) is { } renamed) FillRepertoires(renamed);
+                string? other = await TouchText.Ask(Owner, OrganistStand.RenameTitle, OrganistStand.RenameMessage, _model.Repertoire.Name);
+                if (OrganistStand.TakenMessage(other, except: _model.Repertoire.Name) is { } used) { await TouchChoice.Tell(Owner, OrganistStand.RenameTitle, used); return; }
+                if (_model.Rename(other) is { } renamed) FillRepertoires(renamed);
                 break;
             case 2:
                 if (await TouchChoice.Ask(Owner, OrganistStand.DeleteTitle, _model.DeleteMessage, OrganistStand.DeleteAnswers) != OrganistStand.DeleteYes || _model.Holding) return;
@@ -199,10 +202,17 @@ internal sealed class LiturgyPage
         ShowStand();
     }
 
+    /// <summary>The repertoire just opened could not be read: said once the page is up.</summary>
+    private void TellUnread()
+    {
+        if (_model.UnreadMessage is { } message) Dispatcher.UIThread.Post(() => _ = TouchChoice.Tell(Owner, L.T("Repertorio"), message), DispatcherPriority.Background);
+    }
+
     private void FillRepertoires(string? select)
     {
         _filling = true;
         var (names, chosen) = _model.Fill(select);
+        TellUnread();
         _repertoires.ItemsSource = names;
         _repertoires.SelectedItem = chosen;
         _filling = false;
@@ -262,7 +272,7 @@ internal sealed class LiturgyPage
         var momentName = new TextBlock
         {
             Text = look.Moment, FontSize = 17, FontFamily = Look.Body, FontWeight = FontWeight.SemiBold, Foreground = Look.Ink, VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
         };
         ToolTip.SetTip(momentName, look.Moment);
         moment.Children.Add(momentName);
@@ -467,6 +477,7 @@ internal sealed class LiturgyPage
     {
         if (_model.OnStand == null) return;
         if (!_model.Memorize()) await TouchChoice.Tell(Owner, OrganistStand.NoStopsTitle, OrganistStand.NoStopsMessage);
+        else if (_model.MemorizeProblem is { } problem) await TouchChoice.Tell(Owner, OrganistStand.RegistersButton.Text, problem);
         ShowStand();
     }
 

@@ -32,3 +32,7 @@ collaudo/
 
 obj3d/
 bin3d/
+
+# Native libraries of Linux and macOS: made on the spot by tools/build-native.sh, never committed
+src/*/Native/*.so
+src/*/Native/*.dylib

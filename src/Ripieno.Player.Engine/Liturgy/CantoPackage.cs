@@ -77,7 +77,10 @@ public static class CantoPackage
     }
 
     /// <summary>The tags of the canto inside (<see cref="Canto.Moments"/>, <see cref="Canto.AlsoFor"/>, <see cref="Canto.Season"/>); <see cref="Tags.None"/> when none or unreadable.</summary>
-    public static Tags TagsOf(string path)
+    public static Tags TagsOf(string path) => ReadTags(path) ?? Tags.None;
+
+    /// <summary>As <see cref="TagsOf"/>, but null when the file could not be opened now (the network, another program): not «no tags».</summary>
+    public static Tags? ReadTags(string path)
     {
         try
         {
@@ -87,7 +90,8 @@ public static class CantoPackage
                 ? new Tags(canto.Moments, canto.AlsoFor, string.IsNullOrWhiteSpace(canto.Season) ? null : canto.Season.Trim(), canto.MusicOnly, canto.Card)
                 : Tags.None;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or NotSupportedException)
         {
             return Tags.None;
         }

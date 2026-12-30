@@ -23,6 +23,12 @@ public sealed class PipeSound
     /// <summary>Summed PitchTuning of organ, windchest, rank and pipe (GrandOrgue "original temperament").</summary>
     public float PitchCents { get; init; }
 
+    /// <summary>The pipe's own PitchTuning inside <see cref="PitchCents"/>: what <see cref="RecordedPitch"/> takes away.</summary>
+    public float OwnPitchCents { get; init; }
+
+    /// <summary>The PitchTuning of the pipe's rank and windchest inside <see cref="PitchCents"/>: what <see cref="RecordedPitch"/> leaves.</summary>
+    public float KeptPitchCents { get; init; }
+
     /// <summary>GrandOrgue's AcceptsRetuning: false keeps the pipe out of temperaments (e.g. noises, bells).</summary>
     public bool AcceptsRetuning { get; init; } = true;
 

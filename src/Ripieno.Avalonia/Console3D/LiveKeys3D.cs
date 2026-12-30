@@ -44,6 +44,10 @@ public sealed class LiveKeys3D : Panel
         _pedalboard = pedalboard;
         _view.Ground = ground;
         _ground = ground;
+        // Always light, on every card and before any is measured (28 Dec 2026, user, on a GT 710 where a picture with
+        // everything on took 76 ms and the keys went down after the sound): no reflections, shadows, contact shading or
+        // wood relief here. The key comes before the beauty; «Organo 3D» keeps its own choice (Console3DQuality).
+        _view.Quality = Quality3D.Light;
         // the small picture of the same keyboards at once, until the 3D has drawn its first picture (28 Nov 2026: the 3D
         // takes about 2 s to start, and the place stayed empty)
         Children.Add(_waiting);

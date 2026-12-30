@@ -148,6 +148,25 @@ public sealed class Rust3DView : Panel, IConsole3DView
     private (int Width, int Height) _backSize;
     private global::Avalonia.Media.Imaging.WriteableBitmap? _picture;
     private volatile bool _handing;
+    private volatile bool _backReduced;
+
+    /// <summary>A whole picture slower than this makes the view turn in jerks: while it turns, fewer points are drawn.</summary>
+    private const double SlowMs = 20;
+
+    /// <summary>
+    /// How much of each side is drawn while the camera moves, after a picture of <paramref name="part"/> took
+    /// <paramref name="ms"/> (27 Dec 2026: an Intel UHD 620 on a screen at 200 % turned the organ at 7 pictures a second).
+    /// Down by fixed steps until the card keeps up, never up again before the camera rests: the size does not change at
+    /// every picture. The whole picture comes back at rest; keys and knobs alone are always drawn whole.
+    /// </summary>
+    internal static double MovingPart(double part, double ms)
+    {
+        if (ms <= SlowMs) return part;
+        double wanted = part * Math.Sqrt(Own3DTrial.SmoothMs / ms);
+        foreach (double step in new[] { 0.8, 0.65, 0.5 })
+            if (step < part && step <= wanted) return step;
+        return 0.4;
+    }
 
     /// <summary>The picture just drawn into the bitmap the page shows (interface thread).</summary>
     private void TakePicture()
@@ -167,7 +186,7 @@ public sealed class Rust3DView : Panel, IConsole3DView
                 for (int y = 0; y < h; y++)
                     Marshal.Copy(_back, y * w * 4, frame.Address + y * frame.RowBytes, w * 4);
             _layer?.InvalidateVisual();
-            Pictured?.Invoke(_picture);
+            if (!_backReduced) Pictured?.Invoke(_picture);
         }
         finally { _handing = false; }
     }
@@ -394,7 +413,9 @@ public sealed class Rust3DView : Panel, IConsole3DView
     private volatile int _shown;
 
     /// <summary>What the drawing thread last did, for the checks.</summary>
-    public string DebugState => $"voluto {_width}x{_height}, disegnato {_drawn.Width}x{_drawn.Height}, rifiuti {_refused}";
+    public string DebugState => $"voluto {_width}x{_height}, disegnato {_drawn.Width}x{_drawn.Height} in {_drawMs:0.0} ms, rifiuti {_refused}";
+
+    private double _drawMs;   // the last picture, read back included
 
     private (int Width, int Height) _drawn;
     private int _restarts;
@@ -404,12 +425,33 @@ public sealed class Rust3DView : Panel, IConsole3DView
     /// The drawing thread: starts the renderer (the interface does not wait for it), then sleeps until something moved and
     /// shows one picture of the organ as it stands now. Showing waits for the screen, so it never draws faster than it.
     /// </summary>
+    private static bool _failureTold;
+
+    /// <summary>
+    /// The 3D that does not start is said to the user, once a run, with the card's own reason (28 Dec 2026: on a PC without
+    /// Vulkan the place of the organ stayed black and nothing said why).
+    /// </summary>
+    private void TellFailed(string why)
+    {
+        if (_failureTold) return;
+        _failureTold = true;
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (TopLevel.GetTopLevel(this) is Window owner)
+                _ = Ripieno.Avalonia.Pages.TouchChoice.Tell(owner, L.T("Organo 3D"),
+                    L.F("L'organo in 3D non si può disegnare su questo computer: la scheda grafica o il suo driver non lo permettono. Scegli un altro aspetto della console in «Aspetto»; il suono non cambia.\n\nDettaglio: {0}", why));
+        });
+    }
+
     private void DrawLoop(CancellationToken stop)
     {
         Rust3D? rust = null;
         ConsoleModel3D? loaded = null;
         bool attached = false;
         (int Width, int Height) size = default;
+        (double, double, double, Vector3D, Crop3D?)? shownFrom = null;   // the camera of the last picture
+        double part = 1;          // of each side, while the camera moves (MovingPart)
+        bool reduced = false;     // the last picture had fewer points: a whole one follows when the camera rests
         try
         {
             rust = Rust3D.Start(out string error);
@@ -417,13 +459,15 @@ public sealed class Rust3DView : Panel, IConsole3DView
             {
                 Failed = error;
                 AudioLoadLog.AppendNote("organo 3D", "il motore 3D non parte: " + error);
+                TellFailed(error);
                 return;
             }
             Card = rust.Card;
             AudioLoadLog.AppendNote("organo 3D", "motore 3D di Ripieno su " + rust.Card);
             while (!stop.IsCancellationRequested)
             {
-                _wake.WaitOne();
+                if (!reduced) _wake.WaitOne();
+                else if (!_wake.WaitOne(120)) _dirty = true;
                 if (stop.IsCancellationRequested) break;
                 if (_windowStale)
                 {
@@ -500,8 +544,18 @@ public sealed class Rust3DView : Panel, IConsole3DView
                     if (stop.IsCancellationRequested) break;
                     if (_back.Length < size.Width * size.Height * 4) _back = new byte[size.Width * size.Height * 4];
                     var pose = Camera3D.For(console, zoom, tilt, crop?.Aspect ?? size.Width / (double)size.Height, yaw, pan);
-                    rust.RenderInto(pose, size.Width, size.Height, crop, _back);
-                    _backSize = size;
+                    var from = (zoom, tilt, yaw, pan, crop);
+                    bool first = shownFrom == null;   // it makes the card's pictures ready too: its time says nothing
+                    bool moving = shownFrom != null && !shownFrom.Equals(from);
+                    shownFrom = from;
+                    var points = moving && part < 1 ? (Width: Math.Max(2, (int)Math.Round(size.Width * part)), Height: Math.Max(2, (int)Math.Round(size.Height * part))) : size;
+                    reduced = points != size;
+                    long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                    rust.RenderInto(pose, points.Width, points.Height, crop, _back);
+                    _drawMs = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+                    if (!first) part = MovingPart(reduced ? part : 1, _drawMs);
+                    _drawn = _backSize = points;
+                    _backReduced = reduced;
                     _handing = true;
                     global::Avalonia.Threading.Dispatcher.UIThread.Post(TakePicture, global::Avalonia.Threading.DispatcherPriority.Render);
                     _shown++;
@@ -522,6 +576,7 @@ public sealed class Rust3DView : Panel, IConsole3DView
             AudioLoadLog.AppendError("organo 3D: il motore 3D si è fermato", ex);
             // The graphics card may be back in a moment (driver started again, screen changed): tried again a few times,
             // with a new engine, instead of a still picture until the page is closed (7 Dec 2026)
+            if (!stop.IsCancellationRequested && _restarts >= 3) TellFailed(ex.Message);
             if (!stop.IsCancellationRequested && _restarts++ < 3)
                 Task.Delay(3000, stop).ContinueWith(_ =>
                 {

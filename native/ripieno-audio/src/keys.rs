@@ -8,7 +8,7 @@
 
 use std::cell::UnsafeCell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
 use crate::back::{EVENT_ABRUPT_END, EVENT_CLICKING_LOOP, EVENT_TAIL_BORN, Event, Spare};
 use crate::demand::{Fed, Rest};
@@ -33,7 +33,15 @@ pub struct KeyEvent {
     pub kind: i32,
     pub index: i32,
     pub ptr: *mut core::ffi::c_void,
+    /// The frame of the engine's clock (`KeyQueue::clock`) it is due at; 0 = as soon as a block takes it. Written by `push`.
+    pub due: i64,
 }
+
+/// Every how many frames a block is cut while a key is due inside it: the blocks of a PC, whose notes are heard even.
+pub const DUE_GRAIN: usize = 240;
+
+/// Keys whose times are kept (`KeyQueue::times`).
+const TIMES: usize = 8192;
 
 /// From the threads that play (MIDI, the screen, a piece) to the block: many writers, which wait for each other
 /// for the few instructions of a push, and one reader that never waits for anybody.
@@ -42,6 +50,17 @@ pub struct KeyQueue {
     written: AtomicUsize,
     read: AtomicUsize,
     busy: AtomicBool,
+    /// Frames rendered since the engine was made: the clock of `due`.
+    clock: AtomicI64,
+    /// The frame the keys pushed from now on are due at (0 = at once): a piece is sent a little ahead, so that neither
+    /// the size of the card's blocks nor a late thread moves its notes (27 Dec 2026, the phone: blocks of 20 ms and more
+    /// made equal notes one short and one long).
+    due: AtomicI64,
+    /// False = the times are only written down, not obeyed: how it was before, to measure the difference.
+    obey: AtomicBool,
+    /// Of every key with a time: pipe * 2 + 1 when it goes on, the frame it was due at, the frame it was taken at.
+    times: Box<[[AtomicI64; 3]]>,
+    timed: AtomicUsize,
 }
 
 // SAFETY: a cell is written by the one writer that holds `busy` before `written` passes it, read after
@@ -50,8 +69,10 @@ unsafe impl Send for KeyQueue {}
 
 impl KeyQueue {
     pub fn new(capacity: usize) -> KeyQueue {
-        let empty = KeyEvent { kind: KEY_ALL_OFF, index: 0, ptr: std::ptr::null_mut() };
-        KeyQueue { items: UnsafeCell::new(vec![empty; capacity.max(1)].into_boxed_slice()), written: AtomicUsize::new(0), read: AtomicUsize::new(0), busy: AtomicBool::new(false) }
+        let empty = KeyEvent { kind: KEY_ALL_OFF, index: 0, ptr: std::ptr::null_mut(), due: 0 };
+        KeyQueue { items: UnsafeCell::new(vec![empty; capacity.max(1)].into_boxed_slice()), written: AtomicUsize::new(0), read: AtomicUsize::new(0), busy: AtomicBool::new(false),
+            clock: AtomicI64::new(0), due: AtomicI64::new(0), obey: AtomicBool::new(true),
+            times: (0..TIMES).map(|_| std::array::from_fn(|_| AtomicI64::new(0))).collect(), timed: AtomicUsize::new(0) }
     }
 
     /// False when the queue is full (the block is not running anyway): the event is dropped.
@@ -63,7 +84,7 @@ impl KeyQueue {
         let w = self.written.load(Ordering::Relaxed);
         let room = w.wrapping_sub(self.read.load(Ordering::Acquire)) < items.len();
         if room {
-            items[w % items.len()] = e;
+            items[w % items.len()] = KeyEvent { due: self.due.load(Ordering::Relaxed), ..e };
             self.written.store(w.wrapping_add(1), Ordering::Release);
         }
         self.busy.store(false, Ordering::Release);
@@ -77,8 +98,64 @@ impl KeyQueue {
         }
         let items = unsafe { &*self.items.get() };
         let e = items[r % items.len()];
+        if e.due != 0 {
+            let now = self.clock.load(Ordering::Relaxed);
+            if self.obey.load(Ordering::Relaxed) && e.due > now {
+                return None; // what comes after it waits too: the order of the events is the order of the keys
+            }
+            let n = self.timed.load(Ordering::Relaxed);
+            for (place, value) in self.times[n % TIMES].iter().zip([e.index as i64 * 2 + (e.kind == KEY_PIPE_ON) as i64, e.due, now]) {
+                place.store(value, Ordering::Relaxed);
+            }
+            self.timed.store(n + 1, Ordering::Release);
+        }
         self.read.store(r.wrapping_add(1), Ordering::Release);
         Some(e)
+    }
+
+    /// Frames rendered since the engine was made.
+    pub fn clock(&self) -> i64 {
+        self.clock.load(Ordering::Acquire)
+    }
+
+    /// The block has rendered `frames` more.
+    pub fn pass(&self, frames: usize) {
+        self.clock.fetch_add(frames as i64, Ordering::AcqRel);
+    }
+
+    /// The keys pushed from now on are due at `frame` (0 = at once). By whoever sends a piece, for its own keys.
+    pub fn set_due(&self, frame: i64, obey: bool) {
+        self.obey.store(obey, Ordering::Relaxed);
+        self.due.store(frame, Ordering::Relaxed);
+    }
+
+    /// How many frames of the next `frames` to render before looking at the keys again (the block's thread only).
+    pub fn until_due(&self, frames: usize) -> usize {
+        let (mut r, w) = (self.read.load(Ordering::Relaxed), self.written.load(Ordering::Acquire));
+        let (items, now) = (unsafe { &*self.items.get() }, self.clock());
+        while r != w && self.obey.load(Ordering::Relaxed) {
+            let due = items[r % items.len()].due;
+            if due > now {
+                let cut = ((due - now) as u64).div_ceil(DUE_GRAIN as u64).saturating_mul(DUE_GRAIN as u64).min(frames as u64) as usize;
+                // Never a crumb at the end (a PC's 256: 240 + 16): its fixed costs on a few frames would look like a late
+                // block to the governor; the key waits for the next block instead, half a grain at most
+                return if frames - cut < DUE_GRAIN / 2 { frames } else { cut };
+            }
+            r = r.wrapping_add(1);
+        }
+        frames
+    }
+
+    /// The times of the last keys that had one, oldest first, three numbers each (see `times`); how many were written.
+    pub fn times(&self, out: &mut [i64]) -> usize {
+        let n = self.timed.load(Ordering::Acquire);
+        let count = n.min(TIMES).min(out.len() / 3);
+        for (k, to) in out.chunks_exact_mut(3).take(count).enumerate() {
+            for (value, place) in to.iter_mut().zip(&self.times[(n - count + k) % TIMES]) {
+                *value = place.load(Ordering::Relaxed);
+            }
+        }
+        count
     }
 
     /// Events waiting to be taken.
@@ -461,6 +538,17 @@ impl Organ {
         }
     }
 
+    pub fn has_real_wind(&self) -> bool {
+        // SAFETY: read by the control side before the organ plays, or by tests
+        unsafe { &*self.playing.get() }.winds.has_real()
+    }
+
+    /// The organ's own wind (`Winds::bring`), before any engine plays it.
+    pub fn bring_wind(&self, of_pipe: &[i32], need: &[f32], pitch_share: &[f32], level_share: &[f32], shapes: &[crate::wind::WindShape]) {
+        // SAFETY: nobody plays the organ yet (the caller's promise), so nothing else touches `playing`
+        unsafe { &mut *self.playing.get() }.winds.bring(of_pipe, need, pitch_share, level_share, shapes);
+    }
+
     /// The pipe at `index` as the organ was made (for the control side: its pool of synthetic states); null = none.
     pub fn pipe(&self, index: usize) -> *mut Pipe {
         self.pipes.get(index).map_or(std::ptr::null_mut(), |p| p.load(Ordering::Acquire))
@@ -670,6 +758,22 @@ impl Audio {
         usize::try_from(windchest).ok().filter(|w| *w < self.chest_count).map_or(ChestNow::NONE, |w| self.chests[w])
     }
 
+    /// Where `pipe` is on its windchest: the windchest, and the pipe's own wind when the organ brings one (wind.rs,
+    /// `RealWind`). The one place a voice learns its wind from.
+    pub(crate) fn chest_of(&self, windchest: i32, pipe: usize) -> ChestNow {
+        let mut chest = self.chest(windchest);
+        if let Some(winds) = self.winds() {
+            let (pitch, amplitude) = winds.of_pipe(pipe);
+            // Untouched when there is nothing: the same bits as before for an organ without its own wind
+            if pitch != 1.0 || amplitude != 1.0 {
+                chest.pitch *= pitch;
+                chest.gain *= amplitude;
+            }
+        }
+        chest
+    }
+
+
     /// The keys that came in since the last time, in order. `frames`: the block they are taken for; `in_block`: by
     /// the block itself (a note held back has then waited one block more).
     pub(crate) fn take_keys(&mut self, queue: &KeyQueue, set: &KeySettings, frames: usize, in_block: bool) {
@@ -721,6 +825,7 @@ impl Audio {
 
     fn install(&mut self, organ: *mut Organ) {
         self.stuck = 0;
+        self.full = false;
         for s in 0..self.high {
             if self.alive[s] {
                 self.alive[s] = false;
@@ -755,6 +860,7 @@ impl Audio {
     /// The voice ends here: its slot is free for another, its pipe no longer has an attack.
     pub(crate) fn stop(&mut self, s: usize) {
         self.alive[s] = false;
+        self.full = false;
         self.let_go(s);
         if !self.give_back(s) {
             self.stuck += 1;
@@ -799,6 +905,7 @@ impl Audio {
             return;
         }
         self.stuck = 0;
+        self.full = false;
         for s in 0..self.high {
             if !self.alive[s] && !self.give_back(s) {
                 self.stuck += 1;
@@ -818,7 +925,7 @@ impl Audio {
         // organ (1500 voices started in one block, 2000 sounding) looked at three million voices
         let count = self.slots.len();
         let mut i = self.free_hint;
-        for _ in 0..count {
+        for _ in 0..if self.full { 0 } else { count } {
             if i >= count {
                 i = 0;
             }
@@ -830,7 +937,7 @@ impl Audio {
             i += 1;
         }
         // All busy: the oldest release tail goes, the least audible thing playing
-        let oldest = (0..count).filter(|s| self.alive[*s] && self.slots[*s].is_release != 0).min_by_key(|s| self.slots[*s].start_frame);
+        let oldest = self.oldest_release();
         match oldest {
             Some(s) => {
                 self.out.cuts += 1;
@@ -843,7 +950,36 @@ impl Audio {
                 self.out.dropped_pipe = pipe;
             }
         }
+        // (the slot just cut is taken by whoever asked)
+        self.full = true;
         oldest
+    }
+
+    /// The oldest release sounding, the lowest slot among equals. The releases are put in order once for all the notes
+    /// that start together: looked for from the first slot at every note (until 28 Dec 2026), a chord of a thousand
+    /// pipes over 4096 busy slots looked at millions of voices and its block came late, a crackle at every chord.
+    fn oldest_release(&mut self) -> Option<usize> {
+        let now = self.out.frames_total as i64;
+        if self.oldest_at != now {
+            self.oldest_at = now;
+            self.oldest.clear();
+            for s in 0..self.slots.len().min(self.oldest.capacity()) {
+                let v = &self.slots[s];
+                // Those born in this block are younger than all the others: not worth ordering
+                if self.alive[s] && v.is_release != 0 && v.start_frame < now {
+                    self.oldest.push((v.start_frame, s as u32, v.generation));
+                }
+            }
+            self.oldest.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        while let Some((from, s, generation)) = self.oldest.pop() {
+            let v = &self.slots[s as usize];
+            // Not one that ended meanwhile, nor another voice in its slot
+            if self.alive[s as usize] && v.is_release != 0 && v.generation == generation && v.start_frame == from {
+                return Some(s as usize);
+            }
+        }
+        (0..self.slots.len()).filter(|s| self.alive[*s] && self.slots[*s].is_release != 0).min_by_key(|s| self.slots[*s].start_frame)
     }
 
     /// GrandOrgue's randomize speaking, up to the cents of the settings either way: drawn once per key press for a
@@ -877,7 +1013,7 @@ impl Audio {
 
     /// Starts slot `s` on a sample: the one place attacks and releases are set up.
     fn start(&mut self, s: usize, d: &PipeDesc, pipe: usize, sample: &Sample, start: Start, set: &KeySettings) {
-        let chest = self.chest(d.windchest);
+        let chest = self.chest_of(d.windchest, pipe);
         let sd = &sample.d;
         let demand = sd.flags & SAMPLE_DEMAND != 0;
         let mut v = self.fresh(pipe, &chest);
@@ -1029,7 +1165,7 @@ impl Audio {
             self.out.dropped_pipe = pipe as i32;
             return;
         }
-        let chest = self.chest(p.d.windchest);
+        let chest = self.chest_of(p.d.windchest, pipe);
         // The table is in equal temperament at 440 for its own note: the tuning moves it as it moves a sample
         let cents = self.note_cents(&p.d, pipe, playing, set);
         let mut v = self.fresh(pipe, &chest);
@@ -1181,6 +1317,9 @@ impl Audio {
                 };
                 self.begin_fade_out(i, crossfade, set.rate);
                 self.slots[i].is_release = 1;
+                // A release older than its place in the order: for the rest of this block they are looked at one by one
+                self.oldest_at = self.out.frames_total as i64;
+                self.oldest.clear();
                 self.start_attack(p, pipe, attack, pos, (crossfade as i64 * set.rate as i64 / 1000).max(1) as i32, playing, set);
             }
         }
@@ -1241,19 +1380,93 @@ mod tests {
         assert_eq!(pick_release(&[], -1, 100), None);
     }
 
+    /// The order made once a block gives the very voices the search from the first slot gave.
+    #[test]
+    fn with_every_slot_busy_the_oldest_release_goes_whoever_started_meanwhile() {
+        crate::engine_tests::init_table();
+        let mut dice = NetRandom::new(7);
+        for round in 0..60 {
+            let engine = crate::engine::Engine::new(200);
+            let a = engine.inside();
+            a.out.frames_total = 10_000;
+            let fill = |a: &mut Audio, s: usize, frame: i64, release: bool| {
+                let mut v = Voice::empty();
+                a.generation += 1;
+                (v.generation, v.pipe, v.start_frame, v.is_release) = (a.generation, -1, frame, release as i32);
+                a.slots[s] = v;
+                a.alive[s] = true;
+                a.high = a.high.max(s + 1);
+            };
+            for s in 0..200 {
+                let (frame, release) = (dice.below(40) as i64 * 250, dice.below(100) < 20 + round);
+                fill(a, s, frame, release);
+            }
+            for step in 0..400 {
+                match dice.below(12) {
+                    0 => a.stop(dice.below(200) as usize), // a voice that ended
+                    1 => a.out.frames_total += 480,
+                    _ => {}
+                }
+                let free = a.alive.iter().any(|x| !x);
+                let old = (0..200).filter(|s| a.alive[*s] && a.slots[*s].is_release != 0).min_by_key(|s| a.slots[*s].start_frame);
+                let got = a.allocate(0);
+                if free {
+                    assert!(got.is_some_and(|s| !a.alive[s]), "round {round}, step {step}: a free slot is taken first");
+                } else {
+                    assert_eq!(got, old, "round {round}, step {step}");
+                }
+                if let Some(s) = got {
+                    let (now, release) = (a.out.frames_total as i64, dice.below(2) == 0);
+                    fill(a, s, now, release);
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_queue_keeps_the_order_and_drops_when_full() {
         let q = KeyQueue::new(4);
         for k in 0..6 {
-            assert_eq!(q.push(KeyEvent { kind: KEY_PIPE_ON, index: k, ptr: std::ptr::null_mut() }), k < 4);
+            assert_eq!(q.push(KeyEvent { kind: KEY_PIPE_ON, index: k, ptr: std::ptr::null_mut(), due: 0 }), k < 4);
         }
         assert_eq!(q.waiting(), 4);
         for k in 0..4 {
             assert_eq!(q.pop().unwrap().index, k);
         }
         assert!(q.pop().is_none());
-        assert!(q.push(KeyEvent { kind: KEY_PIPE_OFF, index: 9, ptr: std::ptr::null_mut() }));
+        assert!(q.push(KeyEvent { kind: KEY_PIPE_OFF, index: 9, ptr: std::ptr::null_mut(), due: 0 }));
         assert_eq!(q.pop().unwrap().index, 9);
         assert_eq!(q.taken(), 5);
+    }
+
+    #[test]
+    fn a_key_with_a_time_waits_for_it_and_cuts_the_block() {
+        let key = |index| KeyEvent { kind: KEY_PIPE_ON, index, ptr: std::ptr::null_mut(), due: 0 };
+        let q = KeyQueue::new(8);
+        q.push(key(0));
+        q.set_due(500, true);
+        q.push(key(1));
+        q.set_due(0, true);
+        q.push(key(2));
+        assert_eq!(q.pop().unwrap().index, 0);
+        assert!(q.pop().is_none());
+        // cut at the first grain not before the time; a block that ends earlier is whole
+        assert_eq!(q.until_due(960), 720);
+        assert_eq!(q.until_due(256), 256);
+        // no crumb left at the end of the block: 720 + 48 is one piece, 720 + 120 two
+        assert_eq!(q.until_due(768), 768);
+        assert_eq!(q.until_due(840), 720);
+        q.pass(720);
+        assert_eq!(q.until_due(240), 240);
+        assert_eq!((q.pop().unwrap().index, q.pop().unwrap().index), (1, 2));
+        let mut times = [0; 6];
+        assert_eq!(q.times(&mut times), 1);
+        assert_eq!(times[..3], [3, 500, 720]);
+        // only written down: taken at once
+        q.set_due(5000, false);
+        q.push(key(3));
+        assert_eq!(q.until_due(960), 960);
+        assert_eq!(q.pop().unwrap().index, 3);
+        assert_eq!((q.times(&mut times), times[4], times[5]), (2, 5000, 720));
     }
 }

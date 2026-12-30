@@ -76,7 +76,15 @@ public static class SevenZip
             var stream = new InStream(OpenVolumes(path));
             ulong check = 1 << 22;
             int hr = archive.Open(stream, ref check, callback);
-            if (hr == 0) return new Archive(archive, callback, stream, name);
+            if (hr == 0)
+            {
+                var opened = new Archive(archive, callback, stream, name);
+                if (!opened.EndsEarly) return opened;
+                // 7-Zip opens an archive cut short and lists what it finds: said as SharpCompress says it, so that the
+                // user hears «incompleto» on every system and not «no organ in these files» (27 Dec 2026)
+                opened.Dispose();
+                throw new EndOfStreamException(path);
+            }
             stream.Dispose();
             callback.Dispose();
             try { archive.Close(); } catch (COMException) { }
@@ -188,6 +196,29 @@ public static class SevenZip
 
         /// <summary>The volumes 7-Zip opened besides the first one.</summary>
         public IReadOnlyList<string> Volumes => _volumes.Opened;
+
+        /// <summary>
+        /// True when the file ends before the archive does (7-Zip's «Unexpected end of archive»): a copy or a download
+        /// not finished. A volume whose next one is missing is not this: its last file says it goes on elsewhere.
+        /// </summary>
+        public bool EndsEarly
+        {
+            get
+            {
+                const uint ErrorFlags = 71, UnexpectedEnd = 1 << 5;   // kpidErrorFlags, kpv_ErrorFlags_UnexpectedEnd (PropID.h)
+                var buffer = Marshal.AllocCoTaskMem(32);
+                try
+                {
+                    for (int b = 0; b < 32; b += 8) Marshal.WriteInt64(buffer, b, 0);
+                    return _archive.GetArchiveProperty(ErrorFlags, buffer) == 0 && ReadVariant(buffer) is ulong flags && (flags & UnexpectedEnd) != 0;
+                }
+                finally
+                {
+                    PropVariantClear(buffer);
+                    Marshal.FreeCoTaskMem(buffer);
+                }
+            }
+        }
 
         private object? Property(uint index, PropId id)
         {

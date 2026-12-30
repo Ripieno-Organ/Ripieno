@@ -147,13 +147,17 @@ public static class CompositionMeasurer
         return [];
     }
 
+    /// <summary>Whether <paramref name="pack"/> has a recording long enough to be a pipe: not missing, not unreadable, not the placeholder of a console made without its sounds.</summary>
+    internal static bool IsPipe(WholeOrganPack pack, string key, out SampleShape shape) =>
+        pack.Shape(key, out shape) && shape.Rate > 0 && shape.Frames >= shape.Rate / 4;
+
     /// <summary>
     /// The natural pitch (searched near <paramref name="hintHz"/>, ±450 cents: A = 415 and 465 both fall in) and the level of
     /// the steady part of a sample: from its first loop, or past the attack.
     /// </summary>
     internal static SampleMeasure? MeasureSample(WholeOrganPack pack, string key, double hintHz, SamplePitchDetector detector)
     {
-        if (!pack.Shape(key, out SampleShape shape) || shape.Rate <= 0 || shape.Frames < shape.Rate / 4) return null;
+        if (!IsPipe(pack, key, out var shape)) return null;
         int frames = shape.Frames, rate = shape.Rate;
         // Low pipes need a longer window for the same precision (fewer periods a second)
         int want = (int)(rate * (hintHz < 220 ? LowWindowSeconds : WindowSeconds));

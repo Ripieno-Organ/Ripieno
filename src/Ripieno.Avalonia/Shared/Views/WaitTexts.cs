@@ -21,6 +21,9 @@ public static class WaitTexts
     /// <summary>The Liturgia opened: its cantos read ahead.</summary>
     public static string OpeningLiturgy => L.T("Sto aprendo la Liturgia");
 
+    /// <summary>The work folder on its way to another disk, at the start (App.cs).</summary>
+    public static string MovingWorkFolder => L.T("Sposto la cartella di lavoro sul disco scelto");
+
     /// <summary>The backgrounds of the themes generated (woods, marbles).</summary>
     public static string LoadingGrounds => L.T("Sto caricando gli sfondi");
 

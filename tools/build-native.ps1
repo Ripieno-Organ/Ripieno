@@ -1,11 +1,11 @@
-# Compila il motore audio nativo (native\ripieno-audio, Rust) e mette ripieno_audio.dll in
-# src\Ripieno.Player.Engine\Native, da dove la prendono i progetti .NET.
+# Builds Ripieno's two native libraries for Windows (Linux and macOS: tools/build-native.sh), where the .NET projects take them:
+#   - the audio engine (native\ripieno-audio) -> src\Ripieno.Player.Engine\Native\ripieno_audio.dll
+#   - the 3D organ renderer (native\ripieno-3d) -> src\Ripieno.Avalonia\Native\ripieno_3d.dll
 #   tools\build-native.ps1
-# Serve Rust (toolchain x86_64-pc-windows-gnu: ha il suo linker, non serve Visual Studio). Viene cercato, nell'ordine:
-#   la variabile RIPIENO_CARGO (percorso di cargo.exe), il PATH, %USERPROFILE%\.cargo\bin,
-#   <disco>:\MyData\*\Programmazione\rust\<versione>\bin su ogni disco (una copia senza installazione: C: in ufficio,
-#   E:\MyData\Casa\... sul PC di casa da 16 GB), la versione piu' nuova per prima.
-# La cartella di compilazione sta sul disco locale: sulla condivisione di rete Rust e' lentissimo.
+# Needs Rust (https://rustup.rs). With the x86_64-pc-windows-gnu toolchain Visual Studio is not needed (it has its own linker).
+# cargo.exe is looked for, in this order: the RIPIENO_CARGO variable (its path), the PATH, %USERPROFILE%\.cargo\bin,
+#   <drive>:\MyData\*\Programmazione\rust\<version>\bin on every drive (a copy without installation), newest version first.
+# The build folder is on the local disk: Rust is very slow on a network share.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -15,7 +15,7 @@ $candidates += Get-PSDrive -PSProvider FileSystem | ForEach-Object {
     Sort-Object { $v = $null; if ([version]::TryParse($_.Name, [ref]$v)) { $v } else { [version]'0.0' } } -Descending |
     ForEach-Object { Join-Path $_.FullName 'bin\cargo.exe' }
 $cargo = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if (-not $cargo) { throw 'Rust non trovato su questo PC (cargo.exe): vedi l''inizio di tools\build-native.ps1' }
+if (-not $cargo) { throw 'Rust was not found on this PC (cargo.exe). Install it from https://rustup.rs, or see the top of tools\build-native.ps1.' }
 
 # rustc and the linker are found beside cargo
 $env:PATH = (Split-Path -Parent $cargo) + ';' + $env:PATH
@@ -29,7 +29,7 @@ $lld = Join-Path (Split-Path -Parent $dlltool) 'rust-lld.exe'
 $flags3d = if (Test-Path $dlltool) { "-C dlltool=$dlltool -C linker=$lld -C linker-flavor=ld.lld" } else { '' }
 $env:CARGO_TARGET_DIR =Join-Path $env:LOCALAPPDATA 'Ripieno\native-target'
 & $cargo build --release --manifest-path (Join-Path $root 'native\ripieno-audio\Cargo.toml')
-if ($LASTEXITCODE -ne 0) { throw 'cargo build e'' fallito' }
+if ($LASTEXITCODE -ne 0) { throw 'cargo build (ripieno-audio) failed: the error is in the lines above.' }
 
 $to = Join-Path $root 'src\Ripieno.Player.Engine\Native'
 New-Item -ItemType Directory -Force $to | Out-Null
@@ -40,7 +40,7 @@ Write-Host ("ripieno_audio.dll: {0:N0} KB in {1}" -f ($dll.Length / 1KB), $to)
 $env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'Ripieno\native-target-3d'
 if ($flags3d) { $env:RUSTFLAGS = $flags3d }
 & $cargo build --release --manifest-path (Join-Path $root 'native\ripieno-3d\Cargo.toml')
-if ($LASTEXITCODE -ne 0) { throw 'cargo build (ripieno-3d) e'' fallito' }
+if ($LASTEXITCODE -ne 0) { throw 'cargo build (ripieno-3d) failed: the error is in the lines above.' }
 $to = Join-Path $root 'src\Ripieno.Avalonia\Native'
 Copy-Item (Join-Path $env:CARGO_TARGET_DIR 'release\ripieno_3d.dll') $to -Force
 $dll = Get-Item (Join-Path $to 'ripieno_3d.dll')

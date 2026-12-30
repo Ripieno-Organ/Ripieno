@@ -20,6 +20,42 @@ public sealed class OrganImportTests : IDisposable
 
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
+    [Fact]
+    public void Files_chosen_together_are_grouped_by_organ()
+    {
+        string At(string folder, string name) => Path.Combine(_dir, folder, name);
+        string[] files = [At("a", "Pibrac.zip"), At("a", "Nordheim_Part2.rar"), At("a", "Nordheim_Part1.rar"), At("a", "Skinner.part1.rar"), At("a", "Skinner.part2.rar"),
+            At("a", "Uno.organ"), At("a", "Due.organ"), At("b", "Nordheim_Part1.rar"), At("a", "Pibrac.zip")];
+        var sets = OrganImporter.SetsOf(files).Select(g => string.Join("+", g.Select(Path.GetFileName))).ToList();
+        Assert.Equal(["Pibrac.zip", "Nordheim_Part2.rar+Nordheim_Part1.rar", "Skinner.part1.rar+Skinner.part2.rar", "Uno.organ", "Due.organ", "Nordheim_Part1.rar"], sets);
+    }
+
+    /// <summary>A RAR still being copied was said not to be a RAR (27 Dec 2026).</summary>
+    [Theory]
+    [InlineData("Rar5.rar", true)]
+    [InlineData("Test.nonsolid.7z", true)]
+    [InlineData("zip", true)]
+    [InlineData("SOURCES.md", false)]
+    public async Task A_chosen_archive_cut_short_is_said_incomplete(string name, bool archive)
+    {
+        Directory.CreateDirectory(_dir);
+        byte[] whole;
+        if (name == "zip")
+        {
+            MakeOrgan(_dir);
+            string zip = Path.Combine(_dir, "whole.zip");
+            ZipFile.CreateFromDirectory(Path.Combine(_dir, "Foo"), zip);
+            whole = File.ReadAllBytes(zip);
+        }
+        else whole = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Archives", name));
+        string cut = Path.Combine(_dir, "cut-" + name);
+        File.WriteAllBytes(cut, whole[..(whole.Length / 2)]);
+        var result = await new OrganImporter(Cache, null).ImportAsync([cut], null, null, CancellationToken.None);
+        Assert.Equal(ImportOutcome.Failed, result.Outcome);
+        Assert.Equal(ImportSource.WhyNotOpened(cut), result.Message);
+        Assert.Equal(archive, result.Message.Contains("incompleto"));
+    }
+
     private static readonly string[] WavNames = ["Pipes/m16.wav", "Pipes/s16.wav", "Pipes/m24.wav", "Pipes/s24.wav"];
 
     private static byte[] Wav(string name, int seed)
@@ -538,9 +574,12 @@ public sealed class OrganImportTests : IDisposable
     {
         public int UnityRead;
         public bool XmlOnDisk, XmlInMemory;
+        /// <summary>A sample of Hauptwerk's own organ (package 000002) the organ also uses.</summary>
+        public string? OfHauptwerk;
 
         public IReadOnlyList<string> SampleFiles(string xmlPath) =>
-            WavNames.Select(w => Path.Combine("OrganInstallationPackages", "001234", w.Replace('/', Path.DirectorySeparatorChar))).ToList();
+            WavNames.Select(w => Path.Combine("OrganInstallationPackages", "001234", w.Replace('/', Path.DirectorySeparatorChar)))
+                .Concat(OfHauptwerk is { } own ? [Path.Combine("OrganInstallationPackages", "000002", own, "060-C.wav")] : []).ToList();
 
         public Task<string?> ConvertAsync(string xmlPath, string outputOrgan, IProgress<string>? progress, CancellationToken cancel)
         {
@@ -568,6 +607,132 @@ public sealed class OrganImportTests : IDisposable
             new OdfWriter().Write(organ, outputOrgan);
             return Task.FromResult<string?>(null);
         }
+    }
+
+    /// <summary>
+    /// 27 Dec 2026: two organs in one archive come in together, without a question, also with another organ's half-made cache
+    /// around; and nothing is written before <see cref="OrganImporter.BeforeWork"/> lets the work start.
+    /// </summary>
+    [Fact]
+    public async Task ASetOfTwoOrgans_WaitsForItsTurn_AndAnotherHalfMadeCacheChangesNothing()
+    {
+        string folder = MakeOrgan(_dir);
+        File.WriteAllText(Path.Combine(folder, "U.organ"), File.ReadAllText(Path.Combine(folder, "T.organ")).Replace("Organo di prova", "Organo secondo"));
+        string zip = Path.Combine(_dir, "due.zip");
+        ZipFile.CreateFromDirectory(folder, zip);
+        Directory.CreateDirectory(Cache);
+        string other = Path.Combine(Cache, "Altro" + OrganImporter.PartialExtension);
+        using (WholeOrganPack.Builder.Open(other)) { }
+        var turn = new TaskCompletionSource();
+        var asked = new TaskCompletionSource();
+        var import = new OrganImporter(Cache, null)
+        {
+            Choose = _ => throw new InvalidOperationException("no question expected"),
+            BeforeWork = () => { asked.SetResult(); return turn.Task; },
+        }.ImportAsync([zip], null, null, CancellationToken.None);
+        Assert.Same(asked.Task, await Task.WhenAny(asked.Task, import));
+        Assert.Equal([other], Directory.GetFiles(Cache, "*", SearchOption.AllDirectories));
+        turn.SetResult();
+        var result = await import;
+        Assert.True(result.Outcome == ImportOutcome.Done, result.Message);
+        Assert.Equal(["Organo di prova", "Organo secondo"], result.Organs!.Order());
+        Assert.True(result.Whole);
+    }
+
+    [Theory]
+    [InlineData("Rotha - Divided|Rotha - Doubled-extended|Rotha - Original", "Divided|Doubled-extended|Original")]
+    [InlineData("Foo|Foo extended", "|extended")]
+    [InlineData("Foo_normal|Foo_ext v2", "normal|ext v2")]
+    [InlineData("T|U", "|")]
+    [InlineData("Organ1|Organ2", "|")]
+    public void OrgansOfOneSet_AreToldApartByTheirVersion(string set, string versions)
+    {
+        var stems = set.Split('|');
+        Assert.Equal(versions.Split('|'), stems.Select(s => OrganImporter.VersionOf(s, stems)));
+    }
+
+    /// <summary>The version goes in the cache's name; the same files again replace those caches, with no copy beside them.</summary>
+    [Fact]
+    public async Task VersionsOfOneOrgan_CarryItInTheName_AlsoImportedAgain()
+    {
+        string folder = MakeOrgan(_dir);
+        File.Move(Path.Combine(folder, "T.organ"), Path.Combine(folder, "Rotha - Original.organ"));
+        File.Copy(Path.Combine(folder, "Rotha - Original.organ"), Path.Combine(folder, "Rotha - Extended.organ"));
+        string zip = Path.Combine(_dir, "versioni.zip");
+        ZipFile.CreateFromDirectory(folder, zip);
+        for (int time = 0; time < 2; time++)
+        {
+            var result = await new OrganImporter(Cache, null).ImportAsync([zip], null, null, CancellationToken.None);
+            Assert.True(result.Outcome == ImportOutcome.Done, result.Message);
+            Assert.Equal(["Organo di prova – Extended.ripienoCache", "Organo di prova – Original.ripienoCache"],
+                Directory.GetFiles(Cache, "*" + WholeOrganPack.Extension).Select(Path.GetFileName).Order());
+        }
+        using var pack = WholeOrganPack.TryOpen(Path.Combine(Cache, "Organo di prova – Original.ripienoCache"));
+        Assert.Equal("Organo di prova", pack!.OrganName);
+    }
+
+    /// <summary>
+    /// 28 Dec 2026, user: a Hauptwerk organ asks at its import how it is to be tuned, the reason said; the last answer is
+    /// the organ as every import made it until now. A GrandOrgue organ, and an import nobody can answer, ask nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("Come registrato", true)]
+    [InlineData("Temperamento equabile", false)]
+    public async Task AHauptwerkOrganAsksItsTuningOnceBeforeTheWork(string answer, bool recorded)
+    {
+        Directory.CreateDirectory(_dir);
+        string set = Path.Combine(_dir, "set.zip");
+        using (var z = ZipFile.Open(set, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(z.CreateEntry("OrganDefinitions/Prova.Organ_Hauptwerk_xml").Open())) w.Write("<Hauptwerk/>");
+            for (int n = 0; n < WavNames.Length; n++)
+                using (var s = z.CreateEntry("OrganInstallationPackages/001234/" + WavNames[n]).Open()) s.Write(Wav(WavNames[n], n));
+        }
+        var asked = new List<ImportQuestion>();
+        bool working = false, askedBeforeWork = false;
+        var importer = new OrganImporter(Cache, new FakeHauptwerk())
+        {
+            Ask = q => { asked.Add(q); askedBeforeWork = !working; return q.Answers.ToList().FindIndex(a => a.StartsWith(answer, StringComparison.Ordinal)); },
+            BeforeWork = () => { working = true; return Task.CompletedTask; },
+        };
+        var result = await importer.ImportAsync([set], null, null, CancellationToken.None);
+        Assert.True(result.Outcome == ImportOutcome.Done, result.Message);
+        var tuning = Assert.Single(asked);
+        Assert.True(tuning.SameForAll);
+        Assert.True(askedBeforeWork);
+        Assert.Equal(2, tuning.Answers.Count);
+        Assert.Equal(recorded, importer.StartsAsRecorded);
+
+        // nobody to ask: nothing asked, nothing decided
+        var silent = new OrganImporter(Path.Combine(_dir, "altra"), new FakeHauptwerk());
+        Assert.True((await silent.ImportAsync([set], null, null, CancellationToken.None)).Outcome == ImportOutcome.Done);
+        Assert.Null(silent.StartsAsRecorded);
+    }
+
+    /// <summary>
+    /// 27 Dec 2026, Prudhoe Methodist: the lever noise of Hauptwerk's own organ is in no archive, so it is silent and the organ
+    /// plays; a pipe of the same organ is still missed.
+    /// </summary>
+    [Theory]
+    [InlineData("StAnnesMoseley-CustomOrganDesignModule-TremulantActionNoise", ImportOutcome.Done)]
+    [InlineData("StAnnesMoseley-RohrFlute8", ImportOutcome.Incomplete)]
+    public async Task ANoiseOfHauptwerkItself_DoesNotHoldTheOrgan(string folder, ImportOutcome expected)
+    {
+        Directory.CreateDirectory(_dir);
+        string set = Path.Combine(_dir, "set.zip");
+        using (var z = ZipFile.Open(set, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(z.CreateEntry("OrganDefinitions/Prova.Organ_Hauptwerk_xml").Open())) w.Write("<Hauptwerk/>");
+            for (int n = 0; n < WavNames.Length; n++)
+                using (var s = z.CreateEntry("OrganInstallationPackages/001234/" + WavNames[n]).Open()) s.Write(Wav(WavNames[n], n));
+        }
+        var result = await new OrganImporter(Cache, new FakeHauptwerk { OfHauptwerk = folder }).ImportAsync([set], null, null, CancellationToken.None);
+        Assert.True(result.Outcome == expected, result.Message);
+        if (expected != ImportOutcome.Done) return;
+        using var pack = WholeOrganPack.TryOpen(result.Package!)!;
+        var silent = pack.Read(Path.Combine("OrganInstallationPackages", "000002", folder, "060-C.wav"), true, false)!;
+        Assert.NotEmpty(silent.Data);
+        Assert.All(silent.Data, v => Assert.Equal(0, v));
     }
 
     [Fact]

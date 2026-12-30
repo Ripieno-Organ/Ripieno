@@ -52,9 +52,15 @@ internal sealed class CheckOptions
 
     /// <summary>--scheda-nativa: perf plays as the program does with the native engine - the blocks asked from native code, what decides on a thread apart.</summary>
     public bool NativeCard;
+
+    /// <summary>--scheda-hz: with --scheda-nativa, the rate of the card when it is not the engine's (--hz): the mix is brought to it once (EngineRates).</summary>
+    public int CardRate;
     public QualityMode Quality = QualityMode.Automatic;
-    /// <summary>--filtro: the taps of the interpolation of every voice (32 fine, 16, 4 = Hermite), to weigh one against the other at a fixed level.</summary>
+    /// <summary>--filtro: the taps of the interpolation of every voice (64 finest, 32 fine, 16, 4 = Hermite), to weigh one against the other at a fixed level.</summary>
     public int Filter = 32;
+
+    /// <summary>The wind model off: no pitch moves, so a sample at its own pitch is played frame for frame (27 Dec 2026).</summary>
+    public bool StillWind;
 
     // pipes
     public string? RankFilter;
@@ -125,8 +131,14 @@ internal sealed class CheckOptions
           --threads N             core per il mix, 0 = auto (0)
           --seconds S             durata di ogni prova (15)
           --accordo MS            ogni quanto cambia l'accordo (250): 600 = note tenute, che chiedono anche l'attacco
-          --quality auto|max|perf (auto; max = mai ridurre, solo per misurare)
-          --filtro 32|16|4        interpolazione di ogni voce: 32 coefficienti (fine), 16, 4 (Hermite); con
+          --quality auto|max|perf|massima (auto; max = mai ridurre, solo per misurare; massima = «Massima
+                                  qualità»: come auto, con il filtro a 64 punti finché il PC ha margine)
+          --scheda-hz N           la scheda a un'altra frequenza del motore (--hz): il suono finito è portato
+                                  alla sua una volta sola; vale come --scheda-nativa
+          --vento-fermo           senza il modello del vento: l'altezza non si muove
+          --hz N                  frequenza della scheda che la prova simula (48000 se non detto)
+          --filtro 64|32|16|4     interpolazione di ogni voce: 64 coefficienti con le righe sfumate (il più
+                                  fine), 32 (fine), 16, 4 (Hermite); con
                                   --quality max e --threads 1 dice quanto costa il filtro a parità di voci (32)
           --rifiuti-ui MB/s      un thread alloca come i ridisegni del player (2 = 35 KB a fotogramma a 60 fps): GC realistici
           --scheda-nativa         perf suona come il programma: i blocchi li chiede codice nativo al
@@ -194,14 +206,17 @@ internal sealed class CheckOptions
                 case "--chi-alloca": o.WhoAllocates = true; break;
                 case "--motore-nativo": break;   // the native engine is the only one since 21 Nov 2026: accepted for old scripts
                 case "--scheda-nativa": o.NativeCard = true; break;
+                case "--scheda-hz": o.CardRate = int.Parse(Next(), inv); o.NativeCard = true; break;
                 case "--threads": o.Threads = int.Parse(Next(), inv); break;
                 case "--seconds": o.Seconds = double.Parse(Next(), inv); break;
                 case "--rifiuti-ui": o.UiGarbageMBps = double.Parse(Next(), inv); break;
                 case "--accordo": o.ChordMs = Math.Max(20, int.Parse(Next(), inv)); break;
                 case "--quality":
-                    o.Quality = Next() switch { "max" => QualityMode.Exact, "perf" => QualityMode.Performance, _ => QualityMode.Automatic };
+                    o.Quality = Next() switch { "max" => QualityMode.Exact, "perf" => QualityMode.Performance, "massima" => QualityMode.Maximum, _ => QualityMode.Automatic };
                     break;
                 case "--filtro": o.Filter = int.Parse(Next(), inv); break;
+                case "--vento-fermo": o.StillWind = true; break;
+                case "--hz": OrganRig.Rate = int.Parse(Next(), inv); break;
                 case "--rank": o.RankFilter = Next(); break;
                 case "--max-pipes": o.MaxPipes = int.Parse(Next(), inv); break;
                 case "--tolerance": o.PitchToleranceCents = double.Parse(Next(), inv); break;

@@ -54,7 +54,7 @@ public static class GeneralSettings
         SurroundMode.Quad => C("4.0: due casse dietro", m),
         SurroundMode.Surround51 => C("5.1", m),
         SurroundMode.Surround71 => C("7.1", m),
-        _ => C("Automatico: come le casse impostate in Windows", m),
+        _ => C("Automatico: come le casse impostate nel sistema", m),
     }).ToList();
 
     public static string SurroundLabel => L.T("Casse (surround)");
@@ -72,6 +72,7 @@ public static class GeneralSettings
         // short like the other boxes' choices (a longer text widens the drop-down past the box): the detail is in QualityTip
         C("Automatica (consigliata)", QualityMode.Automatic),
         C("Massime prestazioni (computer lenti)", QualityMode.Performance),
+        C("Massima qualità (CPU più che doppia)", QualityMode.Maximum),
     ];
 
     /// <summary>The release tails of the whole program (the organ settings add «Come impostazione generale» in front).</summary>
@@ -88,7 +89,7 @@ public static class GeneralSettings
     public static string PolyphonyLabel => L.T("Polifonia massima (voci)");
     public static string MixThreadsLabel => L.T("Core per il mix (molti registri e accordi pieni)");
     public static string QualityLabel => L.T("Qualità audio");   // not «Qualità del suono»: that is the organ's WAV/Fourier choice (OrganImportFlow.SoundTitle)
-    public static string QualityTip => L.T("In automatico, finché il computer ce la fa si usa il filtro fine; sotto carico si torna prima al filtro normale (la differenza è solo nell'ultima ottava acuta) e si tolgono solo le code che non si sentono più. Solo se il computer resta davvero in ritardo si sfumano le code dei rilasci più vecchie, poi si accorciano i rilasci e infine si usa un'interpolazione più leggera; dopo qualche secondo tranquillo la qualità torna piena. Le note tenute e quelle appena suonate non vengono mai tolte. «Massime prestazioni» usa rilasci brevi e interpolazione leggera da subito, per i computer lenti. Si applica subito.");
+    public static string QualityTip => L.T("In automatico, finché il computer ce la fa si usa il filtro fine; sotto carico si torna prima al filtro normale (la differenza è solo nell'ultima ottava acuta) e si tolgono solo le code che non si sentono più. Solo se il computer resta davvero in ritardo si sfumano le code dei rilasci più vecchie, poi si accorciano i rilasci e infine si usa un'interpolazione più leggera; dopo qualche secondo tranquillo la qualità torna piena. Le note tenute e quelle appena suonate non vengono mai tolte. «Massime prestazioni» usa rilasci brevi e interpolazione leggera da subito, per i computer lenti. Si applica subito.") + " " + L.T("«Massime prestazioni» tiene anche ferma l'altezza del vento (il volume respira ancora): ogni canna costa molto meno.") + " " + L.T("«Massima qualità» è come «Automatica», ma finché il computer ha margine ogni canna è calcolata con un filtro ancora più fine (64 punti): alle misure il suono falso scende da 75-93 a 109-131 dB sotto la nota, una differenza che quasi nessuno sente. Usa da due a tre volte e mezzo il processore; sotto carico torna da sola al filtro di «Automatica», quindi non crepita di più.");
     public static string PerOrganNote => L.T("Microfoni, 16/24 bit, mono, compressione e cache si scelgono organo per organo: dalla pagina iniziale con «Impostazioni di caricamento».");
     public static string AlignText => L.T("Allinea la fase delle release all'attacco (niente buchi o click al rilascio del tasto)");
     public static string SameLevelText => L.T("Stesso volume per tutti gli organi (ognuno misurato sul suo organo pieno, alzato o abbassato)");
@@ -125,7 +126,12 @@ public static class GeneralSettings
 
     public static AudioDriver DriverOf(string? tag) => Enum.TryParse<AudioDriver>(tag, out var d) ? d : AudioDriver.WasapiShared;
 
-    public static QualityMode QualityOf(string? tag) => tag == nameof(QualityMode.Performance) ? QualityMode.Performance : QualityMode.Automatic;
+    public static QualityMode QualityOf(string? tag) => tag switch
+    {
+        nameof(QualityMode.Performance) => QualityMode.Performance,
+        nameof(QualityMode.Maximum) => QualityMode.Maximum,
+        _ => QualityMode.Automatic,
+    };
 
     private static bool IsAsio(AudioDriver driver) => driver == AudioDriver.Asio && OperatingSystem.IsWindows();
 
@@ -144,7 +150,7 @@ public static class GeneralSettings
     }
 
     /// <summary>Where the saved device stands in <see cref="Devices"/> (0 = the default).</summary>
-    public static int DeviceIndex(IReadOnlyList<string> devices, string? saved) => saved == null ? 0 : Math.Max(0, devices.ToList().IndexOf(saved));
+    public static int DeviceIndex(IReadOnlyList<string> devices, string? saved) => saved == null ? 0 : Math.Max(0, PortAudioOut.IndexOf(devices, saved));
 
     /// <summary>The card in use, or its error, and the notice of the session.</summary>
     public static string AudioStatus(OrganSession session) =>
@@ -277,7 +283,9 @@ public static class GeneralSettings
             ? L.F("La scheda audio è ferma ({0}): premi «Applica e riavvia l'audio» o scegli un altro dispositivo.", session.AudioError)
             : highest > 0.0005f
                 ? L.T("L'organo ha prodotto suono.") + (session.AudioNotice != null ? L.F(" Attenzione: {0}.", session.AudioNotice) : "")
-                  + L.T(" Se non lo senti: controlla il dispositivo di uscita (prova l'altra voce dello stesso dispositivo) e il volume di Windows.")
+                  + (OperatingSystem.IsWindows()
+                      ? L.T(" Se non lo senti: controlla il dispositivo di uscita (prova l'altra voce dello stesso dispositivo) e il volume di Windows.")
+                      : L.T(" Se non lo senti: controlla il dispositivo di uscita (prova l'altra voce dello stesso dispositivo) e il volume del computer."))
                 : L.T("L'organo non ha prodotto suono: controlla che ci siano registri tirati su questa tastiera e che il volume non sia al minimo.");
     }
 
@@ -532,6 +540,7 @@ public static class GeneralSettings
         if (Directory.Exists(old)) AddOrganFolder(s, old, save: false);
         AddOrganFolder(s, folder, save: false);
         s.PackagesFolder = string.Equals(Path.GetFullPath(folder), Path.GetFullPath(PlayerSettings.DefaultPackagesFolder), StringComparison.OrdinalIgnoreCase) ? null : folder;
+        s.DefaultCachesChosen = s.PackagesFolder == null;
         s.Save();
         OrganSession.CacheFolder = s.CacheRoot;
         string free = Engine.Loading.Import.OrganImporter.FreeBytes(folder) / 1e9 is { } gb ? L.F(" Ci sono {0:0} GB liberi.", gb) : "";

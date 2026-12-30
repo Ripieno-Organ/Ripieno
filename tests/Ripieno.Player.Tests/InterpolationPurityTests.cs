@@ -20,7 +20,7 @@ public class InterpolationPurityTests
     }
 
     /// <summary>One second of the tone played by the engine at the card's rate, retuned by <paramref name="cents"/>.</summary>
-    private static float[] Play(int hz, int rate, float cents, bool fine = false)
+    private static float[] Play(int hz, int rate, float cents, bool fine = false, bool finest = false)
     {
         var organ = new OrganSound
         {
@@ -29,7 +29,7 @@ public class InterpolationPurityTests
             WindchestTremulants = [[]],
         };
         // A new engine never reduces (QualityMode.Exact), so it would take the fine filter by itself
-        var engine = new SoundEngine(Card) { MasterGain = 1f, RandomDetuneCents = 0, FineFilter = fine };
+        var engine = new SoundEngine(Card) { MasterGain = 1f, RandomDetuneCents = 0, FineFilter = fine || finest, FinestFilter = finest };
         engine.Wind.Enabled = false;
         engine.SetOrgan(organ);
         var buffer = new float[Card * 2];
@@ -39,8 +39,25 @@ public class InterpolationPurityTests
         return buffer;
     }
 
-    private static double Purity(int hz, int rate, float cents, bool fine = false) =>
-        TestWav.PurityDb(Play(hz, rate, cents, fine), hz * Math.Pow(2, cents / 1200.0), Card, Card / 10);
+    private static double Purity(int hz, int rate, float cents, bool fine = false, bool finest = false) =>
+        TestWav.PurityDb(Play(hz, rate, cents, fine, finest), hz * Math.Pow(2, cents / 1200.0), Card, Card / 10);
+
+    // The 64 taps with blended rows of «Massima qualità» (29 Dec 2026). Measured, fine -> finest, at 4, 8, 12, 16 kHz:
+    // a 48 kHz set retuned 87.4 -> 114.4, 82.5 -> 113.6, 79.1 -> 131.0, 76.5 -> 111.6; a 44.1 kHz set on the 48 kHz card
+    // 85.6, 81.4, 77.9, 75.8 -> 91.7 all four (there the 16-bit test tone itself is the floor).
+    [Theory]
+    [InlineData(44100, 0f)]
+    [InlineData(48000, 3f)]
+    [InlineData(48000, 454f)]
+    [InlineData(44100, -700f)]
+    public void The_finest_filter_is_cleaner_than_the_fine_one(int rate, float cents)
+    {
+        foreach (int hz in new[] { 4000, 8000, 12000, 16000 })
+        {
+            double fine = Purity(hz, rate, cents, fine: true), finest = Purity(hz, rate, cents, finest: true);
+            Assert.True(finest >= 90 && finest >= fine + 5, string.Create(CultureInfo.InvariantCulture, $"{hz} Hz, {rate} Hz set, {cents} cent: finest {finest:0.0} dB, fine {fine:0.0}"));
+        }
+    }
 
     // Measured 11 Nov 2026, a 44.1 kHz set on a 48 kHz card (every voice is resampled), tone over everything else in dB:
     //                      500 Hz  1 kHz  2 kHz  4 kHz  8 kHz  12 kHz  16 kHz

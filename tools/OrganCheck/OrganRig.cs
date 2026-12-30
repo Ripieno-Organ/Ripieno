@@ -11,7 +11,8 @@ namespace Ripieno.OrganCheck;
 /// </summary>
 internal sealed class OrganRig
 {
-    public const int Rate = 48000;
+    /// <summary>The rate of the card the checks stand for; `--hz` sets another (a set played at its own rate).</summary>
+    public static int Rate { get; set; } = 48000;
 
     private readonly CheckOptions _options;
 
@@ -107,6 +108,8 @@ internal sealed class OrganRig
             $"- Tastiere {loaded.Odf.Manuals.Count}, registri {loaded.Odf.Manuals.Sum(m => m.Stops.Count)}, ranghi {rig.Ranks.Ranks.Count}, canne con suono {pipes} di {rig.Ranks.TotalPipes}",
             mics == null ? "- Microfoni: set con un solo microfono" : "- Microfoni: " + string.Join(", ", mics.Select(m => $"{m.Key} ({m.Value})")),
             !loaded.Sound.OwnBlower ? "- Motore: il set non ne ha uno, c'è quello sintetico di Ripieno (suona se acceso in Impostazioni)" : "- Motore: quello del set",
+            loaded.Sound.Wind is { } ownWind ? "- Vento: quello dell'organo (i suoi compartimenti); " + ownWind.Describe()
+                : loaded.Odf.Wind != null ? "- Vento: classico; l'organo porta i suoi dati ma nessun compartimento che cala alimenta canne" : "- Vento: classico (l'organo non porta i suoi dati)",
             $"- File mancanti {loaded.MissingFiles.Count}, illeggibili {loaded.BrokenFiles.Count}, avvisi del file organo {loaded.Warnings.Count}",
             $"- Analisi del set: {loaded.Analysis?.ToString() ?? "non fatta"}",
             !rig.FullOrganLevel.Measured ? "- Livello: non misurato (nessun suono)"
@@ -163,9 +166,11 @@ internal sealed class OrganRig
         engine.Quality = quality;
         engine.Polyphase = _options.Filter > 4;
         engine.FineFilter = _options.Filter > 16;
+        engine.FinestFilter = _options.Filter > 32;
+        if (_options.StillWind) engine.Wind.Enabled = false;
         if (_options.VolumeDb is { } volume) engine.MasterGain = (float)Math.Pow(10, volume / 20);
         if (_options.Level) engine.OrganGain = (float)Math.Pow(10, LevelTrimDb / 20);
-        engine.SetTemperament(Temperaments.ByName(_options.Temperament).Cents);
+        engine.SetTemperament(Temperaments.ByName(_options.Temperament));
         engine.SetOrgan(Loaded.Sound);
         if (Loaded.MicrophoneSimulation != null) engine.SetMicrophoneSimulation(Loaded.Sound, Loaded.MicrophoneSimulation);
         if (_options.Reverb != null) engine.SetReverb(new ReverbSettings { Enabled = true, Kind = _options.Reverb });

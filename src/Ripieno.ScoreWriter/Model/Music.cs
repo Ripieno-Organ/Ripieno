@@ -191,15 +191,22 @@ public readonly record struct Pitch(int Step, int Alter, int Octave)
     public string ItalianName() => Written(Italian[Step]);
 
     /// <summary>The name shown: «Sol4», in English "G4".</summary>
-    public string Name() => Written(NoteName(Italian[Step]));
+    public string Name() => Alter is 1 or -1
+        ? NoteName(Italian[Step] + (Alter == 1 ? "♯" : "♭")) + Octave   // with its sharp or flat: the German B flat is one word
+        : Written(NoteName(Italian[Step]));
 
     string Written(string note) => note + Alter switch { 1 => "♯", 2 => "𝄪", -1 => "♭", -2 => "𝄫", _ => "" } + Octave;
 
-    /// <summary>An Italian note name with its accidental («Sol♯») in the language of the program ("G♯").</summary>
+    /// <summary>
+    /// An Italian note name with its accidental («Sol♯») in the language of the program: "G♯" in English, «Sol♯» in French
+    /// and Spanish. The names are the ones every language file gives for «Do», «Re»… (the same the other pages show):
+    /// the whole name first, since «Si♭» is «B» in German and Hungarian, where «Si» is «H».
+    /// </summary>
     public static string NoteName(string italian)
     {
+        if (L.TryTranslate(italian, out string whole)) return whole;
         string bare = italian.TrimEnd('♯', '♭');
-        return L.Pick(italian, Letters[Array.IndexOf(Italian, bare)] + italian[bare.Length..]);
+        return L.T(bare) + italian[bare.Length..];
     }
 }
 

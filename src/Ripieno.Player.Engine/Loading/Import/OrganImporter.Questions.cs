@@ -3,7 +3,14 @@ using Ripieno.Core.Io;
 namespace Ripieno.Player.Engine.Loading.Import;
 
 /// <summary>A question of the import to the user; the last answer is the one that changes nothing (also given by Esc).</summary>
-public sealed record ImportQuestion(string Title, string Text, IReadOnlyList<string> Answers);
+public sealed record ImportQuestion(string Title, string Text, IReadOnlyList<string> Answers)
+{
+    /// <summary>True when the last answer loses nothing: with nobody at the computer it is taken without asking, and the result says why.</summary>
+    public bool CanGoUnasked { get; init; }
+
+    /// <summary>True when one answer holds for every organ imported in the same go: who asks keeps the first and gives it again.</summary>
+    public bool SameForAll { get; init; }
+}
 
 /// <summary>
 /// What an import never decides alone (7 Dec 2026, user): a cache already there is replaced only for a patch or when the
@@ -17,11 +24,34 @@ public sealed partial class OrganImporter
     public Func<ImportQuestion, int>? Ask { get; init; }
 
     /// <summary>The answer's index (anything else = the last one); null when nobody can be asked.</summary>
-    private int? Answer(string title, string text, params string[] answers)
+    private int? Answer(string title, string text, params string[] answers) => Answer(new ImportQuestion(title, text, answers));
+
+    private int? Answer(ImportQuestion question)
     {
         if (Ask == null) return null;
-        int answer = Ask(new ImportQuestion(title, text, answers));
-        return answer >= 0 && answer < answers.Length ? answer : answers.Length - 1;
+        int answer = Ask(question);
+        return answer >= 0 && answer < question.Answers.Count ? answer : question.Answers.Count - 1;
+    }
+
+    /// <summary>
+    /// The user's word on the tuning a Hauptwerk organ starts with (28 Dec 2026, user: «se lo chiedessimo in fase di
+    /// installazione, spiegando il motivo?»): true = as recorded (<see cref="Sound.RecordedPitch"/>), false = equal
+    /// temperament as the conversion writes it (at the diapason the set declares, 440 Hz as a rule), null = not asked. Nothing of it goes into the package: who
+    /// imports sets the temperament the organ starts with.
+    /// </summary>
+    public bool? StartsAsRecorded { get; private set; }
+
+    /// <summary>
+    /// Asked once for an import, with the other questions before the work, and only for a Hauptwerk organ that brings its
+    /// samples (a patch has none: its organ was asked about when it came in).
+    /// </summary>
+    private void AskTuning(bool hauptwerk)
+    {
+        if (!hauptwerk || Ask == null || StartsAsRecorded != null) return;
+        // The last answer is the one that changes nothing: the organ as every import made it until now
+        StartsAsRecorded = Answer(new ImportQuestion(L.T("Accordatura dell'organo"),
+            L.T("Gli organi di Hauptwerk sono registrati con l'accordatura vera dello strumento, che spesso non è quella moderna. «Come registrato» lo fa suonare così com'è, alla sua altezza e nel suo temperamento, e il computer lavora meno. «Temperamento equabile» accorda ogni canna in temperamento equabile, di solito a 440 Hz: è la scelta per suonare con un coro o con altri strumenti. Si cambia quando si vuole in Impostazioni organo › Temperamento, senza importare di nuovo."),
+            [L.T(Sound.Temperaments.AsRecordedName), L.T(Sound.Temperaments.EqualTemperamentName)]) { SameForAll = true }) == 0;
     }
 
     /// <summary>The user's word on the cache already there: true = replaced, false = the new one gets another name, null = not asked.</summary>
@@ -138,7 +168,7 @@ public sealed partial class OrganImporter
         DiskFullException Full(long room, Exception? inner) => new(
             L.F("Il disco {0} è pieno: per aprire «{1}», un archivio che sta dentro l'archivio scelto, servono {2:0.0} GB liberi e ce ne sono {3:0.0}. "
                 + "Libera spazio, oppure scegli un'altra cartella per gli organi in Impostazioni → Cartelle, poi riprendi con «Carica nuovo organo»: quello che è già dentro resta.",
-                (Path.GetPathRoot(Path.GetFullPath(dir)) ?? dir).TrimEnd('\\'), name, need / 1e9, room / 1e9),
+                Disk.NameOf(dir), name, need / 1e9, room / 1e9),
             inner ?? new IOException("spazio libero " + room));
     }
 }

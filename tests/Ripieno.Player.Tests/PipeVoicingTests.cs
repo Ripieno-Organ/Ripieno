@@ -29,6 +29,78 @@ public sealed class PipeVoicingTests
         return organ;
     }
 
+    /// <summary>Pedal and two manuals with a rank each (0, 1, 2); the pedal also borrows the first manual's, and a noise has its own (3).</summary>
+    private static GoOrgan ThreeDivisions()
+    {
+        var organ = new GoOrgan { HasPedals = true };
+        foreach (string name in new[] { "Pedal", "Great", "Swell" })
+        {
+            var rank = new GoRank { Name = name, FirstMidiNoteNumber = 36 };
+            for (int p = 0; p < 4; p++) rank.Pipes.Add(new GoPipe { PipeNumber = p + 1, SamplePath = $"{name}{p}.wav" });
+            organ.Ranks.Add(rank);
+            var manual = new GoManual { Name = name, NumberOfLogicalKeys = 4, NumberOfAccessibleKeys = 4, FirstAccessibleKeyMIDINoteNumber = 36 };
+            var stop = new GoStop { Name = name + " 8", NumberOfAccessiblePipes = 4 };
+            stop.RankRefs.Add(new GoStopRankRef { RankNumber = organ.Ranks.Count });
+            manual.Stops.Add(stop);
+            organ.Manuals.Add(manual);
+        }
+        var borrowed = new GoStop { Name = "Great 8 (Ped.)", NumberOfAccessiblePipes = 4 };
+        borrowed.RankRefs.Add(new GoStopRankRef { RankNumber = 2 });
+        organ.Manuals[0].Stops.Add(borrowed);
+        var noise = new GoRank { Name = "Blower", FirstMidiNoteNumber = 36 };
+        noise.Pipes.Add(new GoPipe { PipeNumber = 1, SamplePath = "blower.wav" });
+        organ.Ranks.Add(noise);
+        var blower = new GoStop { Name = "Blower", NumberOfAccessiblePipes = 1, NoiseKind = GoNoiseKind.Blower };
+        blower.RankRefs.Add(new GoStopRankRef { RankNumber = 4 });
+        organ.Manuals[1].Stops.Add(blower);
+        return organ;
+    }
+
+    [Fact]
+    public void A_rank_belongs_to_the_division_it_stands_on_and_a_noise_to_none()
+    {
+        // 29 Dec 2026, the «Volumi» of the couplers' bar: the pedal borrowing the Great's rank does not make it the pedal's
+        var ranks = new OrganRanks(ThreeDivisions());
+        Assert.Equal([0, 1, 2, -1], ranks.DivisionOfRank);
+    }
+
+    [Fact]
+    public void A_divisions_volume_moves_all_its_pipes_and_only_them_under_their_own_voicing()
+    {
+        var ranks = new OrganRanks(ThreeDivisions());
+        var voicing = new PipeVoicing();
+        voicing.SetDivision(1, -6f);
+        Assert.False(voicing.IsEmpty);
+        var (gain, cents) = voicing.ToArrays(ranks);
+        Assert.Equal(13, gain.Length);
+        Assert.All(gain[..4], g => Assert.Equal(1f, g));
+        Assert.All(gain[4..8], g => Assert.Equal(MathF.Pow(10f, -6f / 20f), g, 5));
+        Assert.All(gain[8..], g => Assert.Equal(1f, g));
+        Assert.All(cents, c => Assert.Equal(0f, c));
+
+        // A rank and a pipe voiced by themselves add to it
+        voicing.SetRank(1, 2f, 0f);
+        voicing.SetPipe(1, 3, 1f, 5f);
+        (gain, cents) = voicing.ToArrays(ranks);
+        Assert.Equal(MathF.Pow(10f, -4f / 20f), gain[4], 5);
+        Assert.Equal(MathF.Pow(10f, -3f / 20f), gain[6], 5);
+        Assert.Equal(5f, cents[6]);
+
+        // Half-dB steps inside the slider's range; back at 0 it is gone, and what is saved comes back
+        voicing.SetDivision(2, 3.2f);
+        voicing.SetDivision(0, -40f);
+        Assert.Equal(3f, voicing.DivisionDb(2));
+        Assert.Equal(PipeVoicing.DivisionMinDb, voicing.DivisionDb(0));
+        var again = System.Text.Json.JsonSerializer.Deserialize<PipeVoicing>(System.Text.Json.JsonSerializer.Serialize(voicing))!;
+        Assert.Equal(-6f, again.DivisionDb(1));
+        voicing.SetDivision(0, 0f); voicing.SetDivision(1, 0f); voicing.SetDivision(2, 0f);
+        voicing.ResetRank(1);
+        Assert.True(voicing.IsEmpty);
+        Assert.Empty(voicing.ToArrays(ranks).Gain);
+        // A voicing file written before the divisions has none
+        Assert.Empty(System.Text.Json.JsonSerializer.Deserialize<PipeVoicing>("{\"Ranks\":{}}")!.Divisions);
+    }
+
     [Fact]
     public void RankAndPipeAdjustmentsAddUp_AndNothingVoicedGivesNoArrays()
     {

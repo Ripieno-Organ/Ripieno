@@ -434,6 +434,7 @@ impl Audio {
         self.out.held_frames = held;
         self.out.cut_releases = cut;
         self.out.active = active;
+        self.out.noises = (0..self.high).filter(|&s| self.alive[s] && self.meta[s].noise_kind != 0).count() as i32;
     }
 }
 

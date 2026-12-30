@@ -42,6 +42,59 @@ public static class FourierCache
         _ => "",
     };
 
+    /// <summary>
+    /// Where the Fourier cache of <paramref name="source"/> goes: beside its cache of samples. A composition (30 Dec 2026) has
+    /// no cache: its Fourier, the other sound of the same organ (<see cref="OrganVariants"/>), is named after it, beside the cache of its first source (a folder of organs).
+    /// </summary>
+    public static string PathFor(string source, CacheKind kind)
+    {
+        if (!OrganComposition.Is(source)) return OrganVariants.PathOf(source, kind);
+        var c = OrganComposition.Read(source);
+        if (c.Sources.Count == 0) throw new InvalidDataException(L.T("La composizione non si legge:") + " " + source);
+        string folder = Path.GetDirectoryName(Path.GetFullPath(c.Sources[0].Cache))!;
+        return Path.Combine(folder, OrganImporter.SafeName(c.Name.Length > 0 ? c.Name : Path.GetFileNameWithoutExtension(source)) + NameSuffix(kind) + WholeOrganPack.Extension);
+    }
+
+    /// <summary>
+    /// What would be lost by making the Fourier of <paramref name="source"/>, null = nothing (30 Dec 2026, review). For a composition: an organ of
+    /// its name, or a Fourier file it did not make, in any of the folders (the importer replaces one wherever it is). For an
+    /// organ: the composition that wrote its own Fourier under that name.
+    /// </summary>
+    public static string? NameTaken(string source, IEnumerable<string> organFolders)
+    {
+        string target = PathFor(source, CacheKind.FourierFaithful);
+        if (!OrganComposition.Is(source)) return File.Exists(target) ? OrganVariants.CompositionOf(target) : null;
+        string? own = OrganVariants.Of(source).Faithful;
+        return organFolders.Append(Path.GetDirectoryName(target)!).Select(f => Path.Combine(f, Path.GetFileName(target)))
+            .SelectMany(f => new[] { OrganVariants.SamplesOf(f), f })
+            .FirstOrDefault(f => File.Exists(f) && !string.Equals(Path.GetFullPath(f), own, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Writes in the composition that <paramref name="package"/> is its Fourier, made of it as it is now. The one before, under another name, goes.</summary>
+    public static void Claim(string composition, string package)
+    {
+        string? before = OrganVariants.Of(composition).Faithful;
+        var c = OrganComposition.Read(composition);
+        (c.FourierFile, c.FourierMark) = (Path.GetFullPath(package), c.SoundMark());
+        c.Write(composition);
+        Release(package, composition);
+        if (before != null && !string.Equals(before, c.FourierFile, StringComparison.OrdinalIgnoreCase)) TryDelete(before);
+    }
+
+    /// <summary>
+    /// The file <paramref name="fourier"/> is made new by somebody else: a composition whose own Fourier was there, since deleted, no
+    /// longer says it is its.
+    /// </summary>
+    public static void Release(string fourier, string? maker = null)
+    {
+        while (OrganVariants.CompositionOf(fourier, except: maker) is { } old)
+        {
+            var c = OrganComposition.Read(old);
+            (c.FourierFile, c.FourierMark) = (null, null);
+            c.Write(old);
+        }
+    }
+
     /// <summary>Ranks that are noises or effects: no pitch to follow, they keep their samples.</summary>
     private static readonly Regex NoiseName = new(
         @"rumor|noise|motor|blower|soffiant|ventilat|mantic|campan|bell|glock|carillon|timpan|timbal|tambur|drum|cymbel|zimbel|usignol|nightingale|vogel|uccell|tremol|action|azione|key\s*(on|off)|tasto",

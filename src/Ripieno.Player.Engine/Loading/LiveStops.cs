@@ -275,7 +275,7 @@ public static class LiveStops
         /// then moved, so a load closed halfway leaves no broken file; a table that cannot be read is made again.
         /// </summary>
         private static string CacheFile(string key, string name, string pipe) =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "TabelleVive", key, $"{TableFormat}-{name}-{pipe}-{FloorDb:0}.bin");
+            Path.Combine(Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "TabelleVive", key, $"{TableFormat}-{name}-{pipe}-{FloorDb:0}.bin");
 
         private static byte[]? TryReadCached(string key, string name, string pipe)
         {

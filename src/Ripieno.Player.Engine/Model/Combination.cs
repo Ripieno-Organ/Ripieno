@@ -170,6 +170,14 @@ internal sealed class Combination(IReadOnlyList<CombinationElement> template, bo
             if (States[i] == null && (Template[i].StoreUnconditional || Full)) States[i] = false;
     }
 
+    /// <summary>After a load from GrandOrgue's file, which cannot name the couplers Ripieno adds: its memory has them in (a scope leaves them).</summary>
+    public void PushInAddedCouplers()
+    {
+        if (HasScope) return;
+        for (int i = 0; i < Template.Count; i++)
+            if (Template[i] is { Kind: CombinationElementKind.Coupler, Index: >= OrganController.AddedCouplerIndex }) States[i] = false;
+    }
+
     /// <summary>GOCombination::SetStatesFromYaml: number and name agree, else the name wins, else the number.</summary>
     private int? Match(StoredElement s)
     {

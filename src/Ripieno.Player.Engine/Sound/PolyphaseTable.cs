@@ -27,27 +27,42 @@ internal static class PolyphaseTable
     public const int FineTaps = 32;
     private const double KaiserBeta = 8;
 
+    /// <summary>
+    /// The finest filter («Massima qualità», 29 Dec 2026): 64 taps, and the engine blends the two rows nearest to the
+    /// place, so the table has one row more than its phases (the whole frame after). Measured outside the engine on
+    /// 24-bit tones from 1 to 18 kHz: with a row taken as it is (the two tables above) what is not the tone is 75-93 dB
+    /// under it, with 16, 32 or 64 taps alike, because the place is cut to a 4096th of a frame; with the rows blended
+    /// 32 taps give 83-104 dB and 64 (Kaiser 10) give 109-131.
+    /// </summary>
+    public const int FinestTaps = 64, FinestPhases = 1 << 10;
+    private const double FinestKaiserBeta = 10;
+
     /// <summary>Coefficients, phase-major: <c>Coefs[phase * Taps + k]</c> multiplies frame i + k - <see cref="Before"/>.</summary>
     public static readonly float[] Coefs = Build(Taps);
 
     /// <summary>The same with <see cref="FineTaps"/> taps: <c>FineCoefs[phase * FineTaps + k]</c> multiplies frame i + k - (FineTaps / 2 - 1).</summary>
     public static readonly float[] FineCoefs = Build(FineTaps);
 
-    private static float[] Build(int taps)
+    /// <summary><see cref="FinestPhases"/> + 1 rows of <see cref="FinestTaps"/>: row p is the place p / FinestPhases of a frame.</summary>
+    public static readonly float[] FinestCoefs = Build(FinestTaps, FinestPhases, FinestPhases + 1, FinestKaiserBeta);
+
+    private static float[] Build(int taps) => Build(taps, Phases, Phases, KaiserBeta);
+
+    private static float[] Build(int taps, int phases, int rows, double beta)
     {
         int before = taps / 2 - 1;
-        var table = new float[Phases * taps];
+        var table = new float[rows * taps];
         var row = new double[taps];
-        double i0Beta = BesselI0(KaiserBeta);
-        for (int phase = 0; phase < Phases; phase++)
+        double i0Beta = BesselI0(beta);
+        for (int phase = 0; phase < rows; phase++)
         {
-            double t = phase / (double)Phases;
+            double t = phase / (double)phases;
             double sum = 0;
             for (int k = 0; k < taps; k++)
             {
                 double x = (k - before) - t;                 // distance from the output position, in input frames
                 double edge = x / (taps / 2);
-                double window = Math.Abs(edge) >= 1 ? 0 : BesselI0(KaiserBeta * Math.Sqrt(1 - edge * edge)) / i0Beta;
+                double window = Math.Abs(edge) >= 1 ? 0 : BesselI0(beta * Math.Sqrt(1 - edge * edge)) / i0Beta;
                 row[k] = Sinc(x) * window;
                 sum += row[k];
             }
@@ -59,7 +74,7 @@ internal static class PolyphaseTable
     private static double Sinc(double x) => x == 0 ? 1 : Math.Sin(Math.PI * x) / (Math.PI * x);
 
     /// <summary>Modified Bessel function of the first kind, order 0 (power series; exact enough for a window).</summary>
-    private static double BesselI0(double x)
+    internal static double BesselI0(double x)
     {
         double sum = 1, term = 1, half = x / 2;
         for (int n = 1; n < 40; n++)

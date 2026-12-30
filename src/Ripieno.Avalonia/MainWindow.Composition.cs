@@ -21,10 +21,7 @@ public sealed partial class MainWindow
             if (made == null) return;
             // 30 Nov 2026, user: the composition just made shows first, top left, with its picture (drawn again when changed)
             // the card says the composition's name (renamed on the page, the file keeps its first one)
-            string name = Path.GetFileNameWithoutExtension(made);
-            try { name = Ripieno.Player.Engine.Loading.Composition.OrganComposition.Read(made).Name; }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
-            _settings.TouchRecent(made, name);
+            _settings.TouchRecent(made, CompositionName(made));
             _settings.Save();
             _prefs.PutFirst(made);
             foreach (string picture in OrganPictureFiles.ForCard(made)) try { File.Delete(picture); } catch (IOException) { }
@@ -34,5 +31,12 @@ public sealed partial class MainWindow
         }, existing);
         _host.Child = page.View;
         _escBack = (page.View, () => ShowHome());
+    }
+
+    /// <summary>The name inside the composition's file, else the file's own.</summary>
+    private static string CompositionName(string file)
+    {
+        try { return Ripieno.Player.Engine.Loading.Composition.OrganComposition.Read(file).Name; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { return Path.GetFileNameWithoutExtension(file); }
     }
 }

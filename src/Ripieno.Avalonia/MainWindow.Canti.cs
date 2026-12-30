@@ -107,6 +107,6 @@ public sealed partial class MainWindow
     private void LogComputerKey(string text)
     {
         string reason = text;
-        if (_keysLogged.Count < 40 && _keysLogged.Add(reason)) AudioLoadLog.AppendError("tastiera del computer", text);
+        if (_keysLogged.Count < 40 && _keysLogged.Add(reason)) AudioLoadLog.AppendNote("tastiera del computer", text);
     }
 }

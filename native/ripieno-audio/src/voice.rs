@@ -4,7 +4,7 @@
 
 use crate::stretch::{self, CHUNK, Where};
 use crate::synth::{PipeTable, SynthVoice};
-use crate::{FINE_TAPS, PHASES, TAPS, fine_table, table};
+use crate::{FINE_TAPS, FINEST_PHASES, FINEST_TAPS, PHASES, TAPS, fine_table, finest_table, table};
 
 /// The state of a voice, owned by the caller. Same layout as NativeVoice in C# (8-byte fields first, then 4-byte
 /// ones, an even number of them): change both together and raise ABI_VERSION.
@@ -48,7 +48,7 @@ pub struct Voice {
     /// Loop smoothing: frames before loop_end that fade into those before loop_start; 0 = none.
     pub loop_crossfade: i32,
     pub smooth_loop: i32,
-    /// 2 = 32-tap windowed sinc (fine), 1 = 16-tap, 0 = 4-point Hermite.
+    /// 3 = 64 taps, two rows blended (finest), 2 = 32-tap windowed sinc (fine), 1 = 16-tap, 0 = 4-point Hermite.
     pub polyphase: i32,
     pub ext_active: i32,
     pub direction: i32,
@@ -104,6 +104,17 @@ pub struct Voice {
     pub gain: f32,
     pub pad_f: f32,
 }
+
+/// How the frames of the voices were made, counted only while someone asks (RipienoCheck `perf`): for attacks and for
+/// releases apart, the frames copied, those filtered in stretches, those worked out one by one, and the frames in
+/// stretches whose level stood still; then the nanoseconds of the blocks and those of them spent on the voices (engine.rs).
+/// Says where the cost of a block goes before anything is changed (29 Dec 2026).
+pub(crate) struct Tally {
+    pub on: std::sync::atomic::AtomicBool,
+    pub frames: [std::sync::atomic::AtomicU64; 10],
+}
+
+pub(crate) static TALLY: Tally = Tally { on: std::sync::atomic::AtomicBool::new(false), frames: [const { std::sync::atomic::AtomicU64::new(0) }; 10] };
 
 /// A voice on a start whose rest is late fades over this many frames (about 5 ms); a release over about 85 ms.
 const DEMAND_FADE_FRAMES: i32 = 256;
@@ -230,6 +241,19 @@ impl Source<'_> {
     }
 }
 
+/// The row of the finest filter for a place between two frames: rows `p` and `p + 1` of its table, `t` of the way from
+/// one to the other. The one owner of that blend: the stretches and the frames one by one both take their rows here.
+/// # Safety
+/// `to` holds `FINEST_TAPS` floats.
+#[inline(always)]
+unsafe fn blend(h: &[f32], p: usize, t: f32, to: *mut f32) {
+    let (a, b) = (&h[p * FINEST_TAPS..(p + 1) * FINEST_TAPS], &h[(p + 1) * FINEST_TAPS..(p + 2) * FINEST_TAPS]);
+    let to = unsafe { std::slice::from_raw_parts_mut(to, FINEST_TAPS) };
+    for ((y, a), b) in to.iter_mut().zip(a).zip(b) {
+        *y = a + (b - a) * t;
+    }
+}
+
 #[inline(always)]
 fn hermite(xm1: f32, x0: f32, x1: f32, x2: f32, t: f32) -> f32 {
     let c = (x1 - xm1) * 0.5;
@@ -274,8 +298,14 @@ impl Voice {
         let mut alive = true;
         let poly = self.polyphase != 0;
         // The fine filter only when its table was given: a voice asking for it without one plays with the 16 taps
-        let fine = self.polyphase == 2 && !fine_table().is_empty();
-        let (h, taps) = if fine { (fine_table(), FINE_TAPS) } else { (table(), TAPS) };
+        // The finest likewise: without its table the 32 taps
+        let finest = self.polyphase == 3 && !finest_table().is_empty();
+        let fine = (self.polyphase == 2 || self.polyphase == 3 && !finest) && !fine_table().is_empty();
+        let (h, taps) = if finest { (finest_table(), FINEST_TAPS) } else if fine { (fine_table(), FINE_TAPS) } else { (table(), TAPS) };
+        // The rows of the finest filter are made for each frame (`blend`): those of a stretch, and that of one frame
+        let mut blended = std::mem::MaybeUninit::<[f32; CHUNK * FINEST_TAPS]>::uninit();
+        let rows = blended.as_mut_ptr() as *mut f32;
+        let mut own = [0.0f32; FINEST_TAPS];
         let (before, after) = if poly { ((taps / 2 - 1) as i32, (taps / 2) as i32) } else { (1, 2) }; // taps needed around frame i
         let channels = self.channels;
         let samples = ((self.read_end - self.offset).max(0) * channels) as usize;
@@ -321,14 +351,24 @@ impl Voice {
 
         // Where nothing happens (no loop end, crossfade, hold, extension) the frames are worked out in stretches: half the
         // cost of one by one, the same bits. Any other frame goes the long way below, which stays the owner of the rules
+        let fastest = step * self.last_pitch.max(target_pitch) * (1.0 + 1e-6);
         let end_of_plain = {
             let last = (limit.min(read_end) - after - 1) as f64;
-            if crossfade > 0 { last.min(fade_from - 1.0) } else { last }
+            let last = if crossfade > 0 { last.min(fade_from - 1.0) } else { last };
+            // A sample whose rest is on its way: in stretches too while it is far from the end of what is in memory, where
+            // nothing fades and nothing turns back yet (29 Dec 2026: until then one frame at a time, twice the cost)
+            if pending { last - (demand_fade + 1) as f64 * fastest - (HOLD_MARGIN + 64) as f64 } else { last }
         };
-        let fastest = step * self.last_pitch.max(target_pitch) * (1.0 + 1e-6);
-        let plain_voice = STRETCHES && !pending && !h.is_empty() && step > 0.0 && self.last_pitch > 0.0 && target_pitch > 0.0 && (channels == 1 || channels == 2);
+        let plain_voice = STRETCHES && !h.is_empty() && step > 0.0 && self.last_pitch > 0.0 && target_pitch > 0.0 && (channels == 1 || channels == 2);
+        // Every frame it sounds is a frame of the sample (the pitch written in the sample, or a set played as recorded, and
+        // the wind still): on a whole position there is nothing to work out, the frame is copied. A filter would give the
+        // same value (its row for a whole position is the frame itself, but for crumbs 300 dB down).
+        let whole = step == 1.0 && self.last_pitch == 1.0 && target_pitch == 1.0;
         let mut at = Where { first: [0; CHUNK], row: [0; CHUNK], t: [0.0; CHUNK] };
         let mut raw = [0.0f32; 2 * CHUNK];
+        let mut level = [0.0f32; CHUNK];
+        let mut sides = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        let (mut copied, mut filtered, mut still) = (0usize, 0usize, 0usize);
         let mut f = 0;
         while f < frames {
             if plain_voice && direction > 0 && hold_low < 0.0 && !ext_active && demand_gain >= 1.0 && pos >= (off + before) as f64 && pos < end_of_plain {
@@ -342,49 +382,86 @@ impl Voice {
                 }
                 if n >= 4 {
                     let lead = before * channels;
+                    // How many frames of the stretch are still far from the end (see `ENVELOPE_REACH`)
+                    let mut far = n;
+                    if whole && pos == pos as i32 as f64 {
+                        if !looping {
+                            far = ((limit as f64 - ENVELOPE_REACH - pos).ceil().max(0.0) as usize).min(n);
+                        }
+                        // SAFETY: the frames of the stretch lie between `off` and `limit.min(read_end)`
+                        unsafe { stretch::copy(self.data, self.low, ((pos as i32 - off) * channels) as usize, channels, n, &mut raw) };
+                        pos += n as f64;
+                        copied += n;
+                    } else {
+                    filtered += n;
                     for k in 0..n {
+                        if far == n && !looping && limit as f64 - pos <= ENVELOPE_REACH {
+                            far = k;
+                        }
                         let i = pos as i32;
                         let part = pos - i as f64;
                         at.first[k] = ((i - off) * channels - lead) as u32;
-                        at.row[k] = (part * PHASES as f64) as i32 as u32 * taps as u32;
+                        if finest {
+                            let place = part * FINEST_PHASES as f64;
+                            let p = place as i32 as usize;
+                            // SAFETY: `rows` holds a row for each of the CHUNK frames of a stretch
+                            unsafe { blend(h, p, (place - p as f64) as f32, rows.add(k * FINEST_TAPS)) };
+                            at.row[k] = (k * FINEST_TAPS) as u32;
+                        } else {
+                            at.row[k] = (part * PHASES as f64) as i32 as u32 * taps as u32;
+                        }
                         at.t[k] = part as f32;
                         debug_assert!(i - before >= off && i + after < limit.min(read_end) && pos < end_of_plain, "a stretch reads past what it may");
                         debug_assert!(at.first[k] as usize + (before + after + 1) as usize * channels as usize <= samples);
-                        debug_assert!(!poly || at.row[k] as usize + taps <= h.len());
+                        debug_assert!(!poly || finest || at.row[k] as usize + taps <= h.len());
                         pos += step * pitch;
                         pitch += pitch_step;
                     }
                     // SAFETY: the taps of every frame of the stretch lie between `off` and `limit.min(read_end)`
-                    unsafe { stretch::taps(self.data, self.low, h.as_ptr(), if poly { taps } else { 4 }, channels, &at, n, &mut raw) };
-                    for y in raw[..2 * n].chunks_exact_mut(2) {
-                        let k = gain * fade * decay * (1.0 / 32768.0) * stretch::SCALE;
-                        y[0] *= k;
-                        y[1] *= k;
-                        gain += gain_step;
-                        fade += fade_delta;
-                        decay += decay_delta;
+                    unsafe { stretch::taps(self.data, self.low, if finest { rows as *const f32 } else { h.as_ptr() }, if poly { taps } else { 4 }, channels, &at, n, &mut raw) };
+                    }
+                    // The level of every frame: the same products and the same sums one after the other as frame by frame
+                    if gain_step == 0.0 && fade_delta == 0.0 && decay_delta == 0.0 && gain > 0.0 && fade > 0.0 && decay > 0.0 {
+                        level[..n].fill(gain * fade * decay * (1.0 / 32768.0) * stretch::SCALE);
+                        still += n;
+                    } else {
+                        for k in level[..n].iter_mut() {
+                            *k = gain * fade * decay * (1.0 / 32768.0) * stretch::SCALE;
+                            gain += gain_step;
+                            fade += fade_delta;
+                            decay += decay_delta;
+                        }
                     }
                     if shade.on {
-                        for y in raw[..2 * n].chunks_exact_mut(2) {
-                            let (mut l, mut r) = (y[0], y[1]);
+                        for (y, k) in raw[..2 * n].chunks_exact_mut(2).zip(&level) {
+                            let (mut l, mut r) = (y[0] * k, y[1] * k);
                             shade.apply(&mut l, &mut r);
+                            if channels == 1 {
+                                pan.apply(&mut l, &mut r);
+                            }
                             (y[0], y[1]) = (l, r);
                         }
-                    }
-                    if channels == 1 {
-                        for y in raw[..2 * n].chunks_exact_mut(2) {
-                            let (mut l, mut r) = (y[0], y[1]);
-                            pan.apply(&mut l, &mut r);
-                            (y[0], y[1]) = (l, r);
+                        for (s, y) in stereo[2 * f..2 * (f + n)].iter_mut().zip(&raw) {
+                            *s += *y;
                         }
+                        for y in raw[..2 * n].chunks_exact(2) {
+                            peak = peak.max(y[0].abs().max(y[1].abs()));
+                        }
+                    } else {
+                        if channels == 1 {
+                            for k in 0..n {
+                                (sides.0[k], sides.1[k]) = (pan.l, pan.r);
+                                pan.l += pan.step_l;
+                                pan.r += pan.step_r;
+                            }
+                        }
+                        // Level, pan, into the block and the peak in one go, four frames at a time
+                        // SAFETY: `n` frames of `raw`, `level`, `sides` and of the block from frame `f`
+                        peak = unsafe { stretch::finish(&mut raw, &level, if channels == 1 { Some(&sides) } else { None }, stereo.as_mut_ptr().add(2 * f), n, peak) };
                     }
-                    for (s, y) in stereo[2 * f..2 * (f + n)].iter_mut().zip(&raw) {
-                        *s += *y;
-                    }
-                    for y in raw[..2 * n].chunks_exact(2) {
-                        let level = y[0].abs().max(y[1].abs());
-                        peak = peak.max(level);
-                        envelope = level.max(envelope * ENVELOPE_FALL);
+                    // The envelope only where it is read: near the end of a sample that plays once (`ENVELOPE_REACH`)
+                    for y in raw[2 * far.min(n)..2 * n].chunks_exact(2) {
+                        envelope = y[0].abs().max(y[1].abs()).max(envelope * ENVELOPE_FALL);
                     }
                     f += n;
                     continue;
@@ -422,8 +499,16 @@ impl Voice {
             let i = pos as i32;
             let t = (pos - i as f64) as f32;
             // Phase from the double: (pos - i) as f32 can round up to 1.0 and overrun the table
-            let c = ((pos - i as f64) * PHASES as f64) as i32 as usize * taps;
-            let hc = &h[c..c + taps];
+            let hc: &[f32] = if finest {
+                let place = (pos - i as f64) * FINEST_PHASES as f64;
+                let p = place as i32 as usize;
+                // SAFETY: `own` is one row
+                unsafe { blend(h, p, (place - p as f64) as f32, own.as_mut_ptr()) };
+                &own
+            } else {
+                let c = ((pos - i as f64) * PHASES as f64) as i32 as usize * taps;
+                &h[c..c + taps]
+            };
             let mut g = gain * fade * decay;
             if pending {
                 if !holding || pos > hold_high {
@@ -442,16 +527,26 @@ impl Voice {
                 g *= ext_gain * (-ext_decay * ((limit - 1) as f64 - pos) as f32).exp();
             }
             let (mut l, mut r);
-            if i - before >= off && i + after < limit && i + after < read_end {
+            if whole && pos == i as f64 {
+                // The frame itself (see `whole`): the owner of what `stretch::copy` plays
+                l = src.fetch(i, 0) * g;
+                r = if channels == 1 { l } else { src.fetch(i, 1) * g };
+            } else if i - before >= off && i + after < limit && i + after < read_end {
                 // Fast path: the whole tap window lies inside the data, no wrapping or bounds to check
                 let ii = (i - off) as usize;
                 let k = g * (1.0 / 32768.0);
                 if poly {
                     if channels == 1 {
-                        l = (if fine { src.poly_mono::<FINE_TAPS>(hc, ii) } else { src.poly_mono::<TAPS>(hc, ii) }) * k;
+                        l = (if finest { src.poly_mono::<FINEST_TAPS>(hc, ii) } else if fine { src.poly_mono::<FINE_TAPS>(hc, ii) } else { src.poly_mono::<TAPS>(hc, ii) }) * k;
                         r = l;
                     } else {
-                        let (bl, br) = if fine { src.poly_stereo::<FINE_TAPS>(hc, 2 * ii) } else { src.poly_stereo::<TAPS>(hc, 2 * ii) };
+                        let (bl, br) = if finest {
+                            src.poly_stereo::<FINEST_TAPS>(hc, 2 * ii)
+                        } else if fine {
+                            src.poly_stereo::<FINE_TAPS>(hc, 2 * ii)
+                        } else {
+                            src.poly_stereo::<TAPS>(hc, 2 * ii)
+                        };
                         l = bl * k;
                         r = br * k;
                     }
@@ -472,8 +567,9 @@ impl Voice {
                 // The same point one loop earlier, before loop_start: at the jump the two are one
                 let w = ((pos - fade_from) / crossfade as f64) as f32;
                 let j = i - loop_len;
-                let l2 = (if poly { src.poly_slow(hc, j, 0) } else { src.hermite_slow(j, 0, t) }) * g;
-                let r2 = if channels == 1 { l2 } else { (if poly { src.poly_slow(hc, j, 1) } else { src.hermite_slow(j, 1, t) }) * g };
+                let exact = whole && pos == i as f64;
+                let l2 = (if exact { src.fetch(j, 0) } else if poly { src.poly_slow(hc, j, 0) } else { src.hermite_slow(j, 0, t) }) * g;
+                let r2 = if channels == 1 { l2 } else { (if exact { src.fetch(j, 1) } else if poly { src.poly_slow(hc, j, 1) } else { src.hermite_slow(j, 1, t) }) * g };
                 l += (l2 - l) * w;
                 r += (r2 - r) * w;
             }
@@ -485,7 +581,11 @@ impl Voice {
             stereo[2 * f + 1] += r;
             let level = l.abs().max(r.abs());
             peak = peak.max(level);
-            envelope = level.max(envelope * ENVELOPE_FALL);
+            if looping || limit as f64 - pos > ENVELOPE_REACH {
+                // Far from an end: nobody reads the envelope there (`ENVELOPE_REACH`)
+            } else {
+                envelope = level.max(envelope * ENVELOPE_FALL);
+            }
 
             pos += direction as f64 * step * pitch;
             pitch += pitch_step;
@@ -518,6 +618,12 @@ impl Voice {
             f += 1;
         }
 
+        if TALLY.on.load(std::sync::atomic::Ordering::Relaxed) {
+            let at = if self.is_release != 0 { 4 } else { 0 };
+            for (k, n) in [copied, filtered, f - copied - filtered, still].into_iter().enumerate() {
+                TALLY.frames[at + k].fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         if pending && pos >= read_end as f64 {
             if leaving {
                 // A release (or an attack already fading away) whose rest did not come in time has died away over
@@ -656,6 +762,12 @@ const SYNTH_CHUNK: usize = 1024;
 
 /// How fast the envelope the governor reads falls: about 1.5 ms at 48 kHz, half a period of a 32' C.
 const ENVELOPE_FALL: f32 = 0.986;
+/// The envelope is read in one place only: where a sample that plays once runs out (`end_level`, the abrupt ends told to
+/// the control side). So it is followed over the last frames of such a sample alone, this many of the sample's own: what
+/// came before has fallen by then to less than a millionth (0.986 to the 1000th and more), far under any threshold. A voice
+/// that loops, or one still far from its end, leaves it as it was: following it frame by frame was a third of the cost
+/// of a voice that copies (29 Dec 2026).
+const ENVELOPE_REACH: f64 = 4096.0;
 
 /// The swell box on one voice, sample or synthetic: each channel leans on its own low-passed copy, the more the
 /// shutters are closed, gliding to the block's target.

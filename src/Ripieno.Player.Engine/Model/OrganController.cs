@@ -56,6 +56,7 @@ public sealed partial class OrganController
             foreach (int t in m.TremulantRefs) if (t >= 1 && t <= Tremulants.Count) manual.Tremulants.Add(Tremulants[t - 1]);
             foreach (int s in m.SwitchRefs) if (s >= 1 && s <= Switches.Count) manual.Switches.Add(Switches[s - 1]);
         }
+        BuildAddedCouplers();
         _console.Complete();
 
         WireSwitchRefs(Switches, odf.Switches.Select(s => s.SwitchRefs));
@@ -68,6 +69,8 @@ public sealed partial class OrganController
             WireSwitchRefs(Manuals[mi].Stops, odf.Manuals[mi].Stops.Select(s => s.SwitchRefs));
             WireSwitchRefs(Manuals[mi].Couplers, odf.Manuals[mi].Couplers.Select(c => c.SwitchRefs));
         }
+
+        ChooseCouplers();
 
         _enclosureValues = new int[odf.Enclosures.Count];
         Array.Fill(_enclosureValues, 127);
@@ -287,7 +290,7 @@ public sealed partial class OrganController
         _history.Track(() =>
         {
             _history.LastPushed = null;
-            foreach (var d in AllDrawstops)
+            foreach (var d in EveryDrawstop)
                 if (d.GcState == 0) d.ClearAllStates();
                 else if (d.GcState == 1) d.Set(true);
         });

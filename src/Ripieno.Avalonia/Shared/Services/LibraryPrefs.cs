@@ -37,8 +37,7 @@ public sealed class LibraryPrefs
     {
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<LibraryPrefs>(File.ReadAllText(FilePath), Json) ?? new LibraryPrefs();
+            return Ripieno.Core.Io.SafeFile.Read(FilePath, text => JsonSerializer.Deserialize<LibraryPrefs>(text, Json)) ?? new LibraryPrefs();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -75,6 +74,12 @@ public sealed class LibraryPrefs
     }
 
     public bool IsHidden(string path) => Hidden.Contains(path, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether the home page shows the organ file <paramref name="path"/>: a cache or a composition whenever it is on the disk, as the
+    /// bin deletes them for good (30 Dec 2026: a composition made again under the name of one binned stayed hidden); a .organ unless taken off the list.
+    /// </summary>
+    public bool Shows(string path) => OrganRemoval.IsCache(path) || Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(path) || !IsHidden(path);
 
     public void Hide(string path)
     {
@@ -155,7 +160,7 @@ public sealed class LibraryPrefs
         TryDelete(OrganPictureFiles.PathFor(organPath, original: true));
     }
 
-    private static void TryDelete(string file)
+    internal static void TryDelete(string file)
     {
         try
         {

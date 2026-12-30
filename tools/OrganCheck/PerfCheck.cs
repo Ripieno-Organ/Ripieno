@@ -26,6 +26,7 @@ internal static class PerfCheck
             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
         };
         var runs = new List<object>();
+        var costs = new List<string> { VoiceCost.Header, "|---|---|---|---|---|---|---|---|" };
         // Samples read on demand: the perf test plays in real time, so the decoders work as in the player
         bool offline = Ripieno.Player.Engine.Loading.DemandSamples.Offline;
         Ripieno.Player.Engine.Loading.DemandSamples.Offline = false;
@@ -35,16 +36,36 @@ internal static class PerfCheck
         // This thread stands for the card's: in the player that one is above everything (13 Nov 2026: at normal priority
         // it was below the decoders of the samples read on demand, and lost its core to them for a tenth of a second)
         var oldPriority = Thread.CurrentThread.Priority;
-        Thread.CurrentThread.Priority = ThreadPriority.Highest;
+        // Linux refuses to raise a running thread without a permission (27 Dec 2026, the test stopped here): it goes on, and says so
+        bool raised = false;
+        try { Thread.CurrentThread.Priority = ThreadPriority.Highest; raised = true; }
+        catch (ThreadStateException) { Console.WriteLine("Il sistema non lascia alzare la priorita' della prova: i blocchi in ritardo possono essere piu' che nel programma"); }
         try
         {
             foreach (int frames in o.Frames)
             {
+                SoundEngine.LaneCounts(true);
                 var r = RunOne(rig, o, frames);
+                var lanes = SoundEngine.LaneCounts(false);
                 runs.Add(r);
                 lines.Add(string.Format(inv, "| {0} | {1:0.0} | {2}/{3} | {4:0} | {5:0} | {6:0} | {7:P0} | {8} ({9:P2}) | {10:P0} | {11} | {12} | {13:0.000} | {14:0.000} | {15:0.0} |",
                     frames, r.PeriodMs, r.VoicesMean, r.VoicesMax, r.MeanUs, r.P99Us, r.MaxUs, r.P99Load, r.Late, r.LateFraction, r.Reduced, r.Stolen, r.GcCount,
                     r.RenderMBps, r.ProcessMBps, r.MaxPauseMs));
+                costs.Add(VoiceCost.Row(frames, r.Cost));
+                Console.WriteLine(string.Format(inv, "  costo di una voce: {0:0.0} ns per voce e campione di processore ({1:0.0} sulla durata del blocco), {2:0} % di un processore con {3:0} voci ({6:0} senza i rumori), {4} fili{5}",
+                    r.Cost.ProcessorNs, r.Cost.BlockNs, r.Cost.CoresUsed * 100, r.Cost.VoicesMean, r.Cost.Threads,
+                    (r.Cost.ClockMean == 0 ? "" : string.Format(inv, "; processore a {0}/{1}/{2} MHz su {3}", r.Cost.ClockMin, r.Cost.ClockMean, r.Cost.ClockMax, r.Cost.ClockTop))
+                    + (r.Cost.Cycles <= 0 ? "" : string.Format(inv, "; {0:0} cicli per voce e campione", r.Cost.Cycles)),
+                    r.Cost.NotesMean));
+                if (lanes is { } c && c[0] + c[1] + c[2] + c[4] + c[5] + c[6] > 0)
+                {
+                    // Where the frames of the voices went: what copies is cheap, what is filtered costs several times as much
+                    double all = c[0] + c[1] + c[2] + c[4] + c[5] + c[6];
+                    string Part(int at) => string.Format(inv, "copiati {0:P1}, filtrati {1:P1}, uno per uno {2:P1} (livello fermo {3:P1})", c[at] / all, c[at + 1] / all, c[at + 2] / all, c[at + 3] / all);
+                    string line = string.Format(inv, "  campioni delle voci: attacchi {0:P1} = {1}; code {2:P1} = {3}", (c[0] + c[1] + c[2]) / all, Part(0), (c[4] + c[5] + c[6]) / all, Part(4));
+                    Console.WriteLine(line);
+                    Console.WriteLine(string.Format(inv, "  tempo dei blocchi nel motore: {0:0.00} ns per voce e campione, di cui le voci {1:0.00} e il resto (vento, tasti, regolatore, riverbero, limitatore) {2:0.00}", c[8] / all, c[9] / all, (c[8] - c[9]) / all));
+                }
                 if (r.LateFraction > 0.005)
                     report.Add(Verdict.Fail, "prestazioni", $"buffer {frames}: {r.Late} blocchi in ritardo su {r.Blocks} ({r.LateFraction:P1}), crepitii sicuri");
                 else if (r.Late > 0)
@@ -57,7 +78,7 @@ internal static class PerfCheck
         }
         finally
         {
-            Thread.CurrentThread.Priority = oldPriority;
+            if (raised) Thread.CurrentThread.Priority = oldPriority;
             Ripieno.Player.Engine.Loading.DemandSamples.Offline = offline;
             if (rig.Loaded.Demand != null)
             {
@@ -83,11 +104,12 @@ internal static class PerfCheck
         }
         report.Section("perf", new { cpu = Environment.ProcessorCount, threads = o.Threads, quality = o.Quality.ToString(), seconds = o.Seconds, runs });
         report.Text($"Prestazioni (tutto l'organo, accordi di 9 tasti ogni {o.ChordMs} ms, {o.Seconds:0} s a prova, qualità {o.Quality})", lines);
+        report.Text("Costo di una voce", costs.Concat(VoiceCost.Notes).ToList());
     }
 
     private sealed record Measured(int Frames, double PeriodMs, int Blocks, long VoicesMean, int VoicesMax, double MeanUs, double P99Us, double MaxUs,
         double P99Load, int Late, double LateFraction, double Reduced, long Stolen, string GcCount,
-        double RenderMBps, double ProcessMBps, double MaxPauseMs);
+        double RenderMBps, double ProcessMBps, double MaxPauseMs, VoiceCost.Result Cost);
 
     private static Measured RunOne(OrganRig rig, CheckOptions o, int frames)
     {
@@ -112,7 +134,8 @@ internal static class PerfCheck
         var pedal = pedals && organ.Manuals.Count > 1 ? organ.Manuals[0] : null;
 
         var block = new float[frames * 2];
-        double period = (double)frames / OrganRig.Rate;
+        // `frames` is the card's buffer: at its own rate when that is not the engine's (--scheda-hz)
+        double period = (double)frames / (o.CardRate > 0 ? o.CardRate : OrganRig.Rate);
         var rnd = new Random(7);
         var held = new List<int>();
         int bass = -1;
@@ -148,7 +171,7 @@ internal static class PerfCheck
 
         int blocks = (int)(o.Seconds / period);
         var times = new double[blocks];
-        long voiceSum = 0, stolen0 = engine.StolenVoices;
+        long voiceSum = 0, stolen0 = engine.StolenVoices, taken0 = engine.VoicesTakenForTime;
         int voiceMax = 0, late = 0, reduced = 0;
         var atLevel = new int[LoadGovernor.MaxLevel + 1];
         // Collections of generation 0 count every collection (one of generation 2 is also one of 1 and of 0): until 17 Nov
@@ -180,28 +203,43 @@ internal static class PerfCheck
         double maxPause = 0;
         long lastGc = GC.GetGCMemoryInfo(GCKind.Any).Index;
         int seenGc = gc0;
+        var cost = new VoiceCost();
         long start = Stopwatch.GetTimestamp();
         // As the program plays with the native engine: the blocks are asked from native code at the card's pace, on a
         // thread that never enters .NET; this one only presses the keys and looks at how it goes
-        using var card = o.NativeCard ? engine.Detach(frames) : null;
+        using var card = o.NativeCard ? engine.Detach(frames, 2, o.CardRate) : null;
         if (o.NativeCard && card == null) throw new InvalidOperationException("--scheda-nativa: ripieno_audio.dll non c'e' accanto al programma");
         if (card != null)
         {
             long late0 = engine.NativeLateBlocks;
             var player = new Thread(() => card.Run(default, frames, blocks, (int)Math.Round(period * 1e6))) { Priority = ThreadPriority.Highest, Name = "scheda" };
+            long played = engine.FramesPlayed;
+            void Look()
+            {
+                long now = engine.FramesPlayed;
+                cost.Look(engine.ActiveVoices, engine.NotesSounding, engine.MixThreadsUsed, now - played, engine.Load * period * 1e6);
+                played = now;
+            }
             player.Start();
-            for (int b = 0; b < blocks; b++)
+            // Past the time of the test when the blocks are late: the card plays every one of them, and the keys go on
+            // as before until it has (the table's own figures stay those of the time of the test)
+            for (int b = 0; b < blocks || player.IsAlive; b++)
             {
                 Advance(1 + b * period);
-                times[b] = engine.Load * period * 1e6;
-                voiceSum += engine.ActiveVoices;
-                voiceMax = Math.Max(voiceMax, engine.ActiveVoices);
-                if (engine.QualityLevel > 0) reduced++;
-                atLevel[Math.Clamp(engine.QualityLevel, 0, atLevel.Length - 1)]++;
+                Look();
+                if (b < blocks)
+                {
+                    times[b] = engine.Load * period * 1e6;
+                    voiceSum += engine.ActiveVoices;
+                    voiceMax = Math.Max(voiceMax, engine.ActiveVoices);
+                    if (engine.QualityLevel > 0) reduced++;
+                    atLevel[Math.Clamp(engine.QualityLevel, 0, atLevel.Length - 1)]++;
+                }
                 double due = start + (b + 1) * period * Stopwatch.Frequency;
                 while (Stopwatch.GetTimestamp() < due) Thread.Sleep(1);
             }
             player.Join();
+            Look();
             late = (int)(engine.NativeLateBlocks - late0);
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "  scheda nativa: blocco piu' lungo {0:0.00} ms su {1:0.00}; pause del programma scavalcate {2} (la piu' lunga {3} ms), tasti arrivati in una pausa {4}",
@@ -228,14 +266,19 @@ internal static class PerfCheck
             times[b] = us;
             voiceSum += engine.ActiveVoices;
             voiceMax = Math.Max(voiceMax, engine.ActiveVoices);
+            cost.Look(engine.ActiveVoices, engine.NotesSounding, engine.MixThreadsUsed, frames, us);
             if (us > period * 1e6) late++;
             if (engine.QualityLevel > 0) reduced++;
             atLevel[Math.Clamp(engine.QualityLevel, 0, atLevel.Length - 1)]++;
             // Like a card: the next block is asked for one period after the previous one
             double due = start + (b + 1) * period * Stopwatch.Frequency;
             while (Stopwatch.GetTimestamp() < due - 0.0015 * Stopwatch.Frequency) Thread.Sleep(1);
+            long spin = Stopwatch.GetTimestamp();
             while (Stopwatch.GetTimestamp() < due) Thread.SpinWait(20);
+            cost.Spun(Stopwatch.GetTimestamp() - spin);
         }
+        // A card at another rate asks the engine for more or fewer frames than its own buffer has
+        var voiceCost = cost.Stop(o.CardRate > 0 ? (double)frames * OrganRig.Rate / o.CardRate : frames);
         stopGarbage.Cancel();
         garbage?.Join();
         double seconds = (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency;
@@ -248,6 +291,9 @@ internal static class PerfCheck
         }
         Console.WriteLine("  lato di controllo del motore nativo: " + engine.NativeControlCost);
         Console.WriteLine("  blocchi per livello del regolatore (0-" + LoadGovernor.MaxLevel + "): " + string.Join(" / ", atLevel));
+        if (engine.RealWind) Console.WriteLine("  vento: quello dell'organo (i suoi compartimenti)");
+        Console.WriteLine("  voci tolte per mancanza di tempo: " + (engine.VoicesTakenForTime - taken0) + "; altezza del vento " + (engine.WindPitchHeld ? "FERMA" : "libera")
+            + (engine.WindPitchHeldByLoad ? " (fermata perché il PC non teneva il passo)" : ""));
         // What the engine saw of its late blocks (the last 128): a collection, a pause of the system
         var seen = new LateBlock[128];
         long cursor = 0;
@@ -263,7 +309,7 @@ internal static class PerfCheck
         return new Measured(frames, period * 1000, blocks, voiceSum / blocks, voiceMax, times.Average(), p99, sorted[^1], p99 / (period * 1e6),
             late, (double)late / blocks, (double)reduced / blocks, engine.StolenVoices - stolen0,
             string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{GC.CollectionCount(0) - gc0} (gen1 {GC.CollectionCount(1) - gc1}, gen2 {GC.CollectionCount(2) - gc2})"),
-            renderAlloc / 1048576.0 / seconds, processAlloc / 1048576.0 / seconds, maxPause);
+            renderAlloc / 1048576.0 / seconds, processAlloc / 1048576.0 / seconds, maxPause, voiceCost);
     }
 
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);

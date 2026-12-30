@@ -28,6 +28,8 @@ internal sealed record PickRequest(string Title, PickMode Mode, IReadOnlyCollect
     public bool AllInArchive { get; init; }
     public string? Name { get; init; }
     public string? Hint { get; init; }
+    /// <summary>The hint while the folder open is <see cref="Root"/> or inside it; elsewhere it would not be true.</summary>
+    public string? RootHint { get; init; }
     public PlayerSettings? Favourites { get; init; }
 }
 
@@ -38,6 +40,8 @@ internal sealed record PickRequest(string Title, PickMode Mode, IReadOnlyCollect
 /// they hold), then the files of the kinds asked; «‹ Indietro» goes up, «Cartelle del PC» reaches the disks and the usual
 /// folders, «Archivio dei canti» its moments in the order of the Mass. What it reads is <see cref="PieceFolders"/>;
 /// nothing can be moved, renamed or deleted from here (a new folder can be made when choosing a folder or saving).
+/// Not here: the organs to import and the standard folders (caches, organs, recordings) are chosen in the system's window
+/// (<see cref="SystemFilePicker"/>).
 /// </summary>
 internal static class TouchFilePicker
 {
@@ -122,7 +126,7 @@ internal static class TouchFilePicker
         pc.Margin = new Thickness(14, 0, 0, 0);
         DockPanel.SetDock(pc, Dock.Right);
         head.Children.Add(pc);
-        if (folder == null)
+        if (folder == null && OperatingSystem.IsWindows())   // elsewhere a share is a mounted folder, found among the PC's
         {
             var network = Big(L.T("🌐  Cartella di rete…"), () => _ = OpenNetwork(st), 200);
             ToolTip.SetTip(network, L.T("Scrivi l'indirizzo di una cartella condivisa (\\\\SERVER\\Cartella) o di un server (\\\\SERVER)"));
@@ -195,7 +199,7 @@ internal static class TouchFilePicker
             Children =
             {
                 new TextBlock { Text = request.Title, FontSize = 26, FontFamily = Look.Display, Foreground = Look.Ink, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = request.Hint ?? HintOf(request.Mode), FontSize = 14, Foreground = Look.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 16) },
+                new TextBlock { Text = (folder != null && folders.InRoot(folder) ? request.RootHint : null) ?? request.Hint ?? HintOf(request.Mode), FontSize = 14, Foreground = Look.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 16) },
                 head,
                 options,
             },
@@ -452,11 +456,11 @@ internal static class TouchFilePicker
         if (!folders.FoldersOnly && PieceFolders.Counted(path))
             _ = Task.Run(() => folders.Count(path)).ContinueWith(t =>
             {
-                if (t.Status != TaskStatus.RanToCompletion) return;
+                if (t.Status != TaskStatus.RanToCompletion || t.Result is not { } count) return;   // not read whole: no «0 brani»
                 Dispatcher.UIThread.Post(() =>
                 {
-                    text.Text = folders.FolderText(name, t.Result);
-                    if (t.Result.Count > 0) return;
+                    text.Text = folders.FolderText(name, count);
+                    if (count.Count > 0) return;
                     // Empty folder: switched off, dark grey, so it does not catch the eye (or gone with the filter)
                     if (onlyWithPieces) { tiles.Children.Remove(button); return; }
                     text.Foreground = Brushes.DimGray;

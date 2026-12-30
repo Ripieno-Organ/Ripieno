@@ -73,7 +73,8 @@ public class LoadHwOdfStep : IConversionStep
         }
 
         // Add header comment
-        context.GoOrgan.HeaderComments.Add($"; Converted from Hauptwerk by Ripieno");
+        // (with the converter's level: an organ imported before a later fix is told «da importare di nuovo»)
+        context.GoOrgan.HeaderComments.AddRange(Ripieno.Core.Models.Go.HwConversionLevel.Header());
         context.GoOrgan.HeaderComments.Add($"; Source: {Path.GetFileName(context.Options.HwOdfPath)}");
         // No timestamp: GrandOrgue hashes the whole file and asks to re-import the .cmb whenever
         // it changes, so converting the same organ twice must give the same bytes.

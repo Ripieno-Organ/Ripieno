@@ -75,6 +75,9 @@ internal static class PipeCheck
         var whole = AudioMeasures.Measure(all, OrganRig.Rate);
         var sustain = AudioMeasures.Measure(all[sustainStart..releaseStart], OrganRig.Rate);
         var release = AudioMeasures.Measure(all[(releaseStart + OrganRig.Rate / 10 * 2)..], OrganRig.Rate);
+        // The knock of a drawstop or of a key is over before the sustain is measured: it did sound (29 Dec 2026, Pekela: 17 «canne mute»)
+        if (sustain.RmsDb < -90 && whole.PeakDb > -90 && rig.Loaded.Sound.Pipes[global]!.NoiseKind != Ripieno.Core.Models.Go.GoNoiseKind.None)
+            return Result("rumore", sustain: sustain.RmsDb, peak: whole.PeakDb, release: release.RmsDb, clicks: whole.Clicks);
         if (sustain.RmsDb < -90) return Result(SilentInFile(rig.Loaded.Sound.Pipes[global]!) ? "muta nel set" : "muta", sustain: sustain.RmsDb, peak: whole.PeakDb, release: release.RmsDb, clicks: whole.Clicks);
 
         // The stated footage first, then the octaves and the usual mutations, each in a narrow window

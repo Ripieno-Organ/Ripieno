@@ -65,12 +65,19 @@ public sealed record StopLabel(string Name, string Footage)
         return counts.Where(c => c.Value >= 2 || names.Count == 1).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>The name without the division mark in front (<see cref="DivisionMarks"/>), the rest untouched.</summary>
+    /// <summary>
+    /// The name without the division mark in front (<see cref="DivisionMarks"/>), the rest untouched. The separator after
+    /// the mark goes with it (28 Dec 2026, NEOCLASSIC: «P - UNTERSATZ 32» was engraved «- Untersatz 32'»).
+    /// </summary>
     public static string WithoutMark(string raw, IReadOnlySet<string> marks)
     {
         string name = raw.Trim();
         int space = name.IndexOf(' ');
-        return space > 0 && marks.Contains(name[..space]) ? name[(space + 1)..].TrimStart() : name;
+        if (space <= 0 || !marks.Contains(name[..space])) return name;
+        string rest = name[(space + 1)..].TrimStart();
+        string bare = rest.TrimStart('-', '–', ':').TrimStart();
+        // (only a separator standing alone: «P -Flöte» is not one, and a name made of the separator alone stays)
+        return bare.Length > 0 && rest.Length > bare.Length && char.IsWhiteSpace(rest[rest.Length - bare.Length - 1]) ? bare : rest;
     }
 
     public static StopLabel Parse(string raw)
@@ -111,6 +118,8 @@ public sealed record StopLabel(string Name, string Footage)
 
     private static string BreakWord(string word)
     {
+        // (not between two numbers: «Ripieno 3-4 file» is a count, never «3-» over «4»)
+        if (Regex.IsMatch(word, @"^\d+-\d+$")) return word;
         if (word.Contains('-'))
         {
             var parts = word.Split('-', StringSplitOptions.RemoveEmptyEntries);
@@ -127,7 +136,9 @@ public sealed record StopLabel(string Name, string Footage)
                     break;
                 }
         if (best < 0) best = mid;
-        else if (word[best] == word[best + 1]) best++; // a double consonant splits between its two letters
+        // a double consonant splits between its two letters, and so do «l», «r», «m», «n» before another consonant:
+        // «Sesquial-tera», never «Sesquia-ltera» (29 Dec 2026)
+        else if (word[best] == word[best + 1] || ("lrmn".Contains(char.ToLowerInvariant(word[best])) && !vowels.Contains(char.ToLowerInvariant(word[best + 1])))) best++;
         return word[..best] + "-\n" + word[best..];
     }
 
@@ -135,7 +146,7 @@ public sealed record StopLabel(string Name, string Footage)
     private static bool Shouting(string text)
     {
         var letters = text.Where(char.IsLetter).ToList();
-        return letters.Count > 0 && letters.All(char.IsUpper) && !Regex.IsMatch(text, @"^[IVX/\s]+$");
+        return letters.Count > 0 && letters.All(char.IsUpper) && !Regex.IsMatch(text, @"^[IVX/\s-]+$");
     }
 
     private static string TitleCase(string text)
@@ -144,7 +155,8 @@ public sealed record StopLabel(string Name, string Footage)
         for (int i = 0; i < words.Length; i++)
         {
             string w = words[i];
-            if (w.Length == 0 || Regex.IsMatch(w, @"^[IVX]+$|^[IVX]+/(?:[IVX]+|P|PED)$")) continue;
+            // (a coupler written with a stroke keeps its capitals whatever the divisions are called: «RP/P», «HW/P»)
+            if (w.Length == 0 || w.Contains('/') || Regex.IsMatch(w, @"^[IVX]+$|^[IVX]+-(?:[IVX]+|P|PED)$")) continue;
             string lower = w.ToLower(CultureInfo.InvariantCulture);
             words[i] = i > 0 && Particles.Contains(lower) ? lower : char.ToUpper(lower[0], CultureInfo.InvariantCulture) + lower[1..];
         }

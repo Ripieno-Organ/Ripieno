@@ -145,8 +145,20 @@ internal sealed partial class ScoreWriterPage
         Closed?.Invoke();
     }
 
+    /// <summary>
+    /// On a canto's own music no other score is made or opened: «Salva» and «Fatto ›» would put it in the canto (30 Dec 2026).
+    /// True = refused, and said.
+    /// </summary>
+    private async Task<bool> OnlyTheCanto()
+    {
+        if (!ForCanto) return false;
+        await TouchChoice.Tell(Owner, L.T("Editor partiture"), L.T("Stai correggendo la musica di un canto: finisci con «Fatto › torna al canto», poi apri o scrivi un'altra partitura da «Editor partiture»."));
+        return true;
+    }
+
     private async Task<bool> ConfirmDiscard()
     {
+        KeepTypedWords();
         if (!_ed.Dirty) return true;
         int answer = await TouchChoice.Ask(Owner, L.T("Modifiche non salvate"), L.T("Ci sono modifiche non salvate. Vuoi salvarle?"),
             L.T("Salva"), L.T("Non salvare"), L.T("Annulla"));
@@ -196,6 +208,7 @@ internal sealed partial class ScoreWriterPage
 
     private async Task New()
     {
+        if (await OnlyTheCanto()) return;
         if (!await ConfirmDiscard()) return;
         StopPlaying();
         var d = new ScoreForm(L.T("Nuova partitura"));
@@ -217,6 +230,7 @@ internal sealed partial class ScoreWriterPage
 
     private async Task Open()
     {
+        if (await OnlyTheCanto()) return;
         if (!await ConfirmDiscard()) return;
         Directory.CreateDirectory(ScoresFolder);
         // The Canti's way (5 Dec 2026): the archive's moments, entered as folders, confirmed cantos and loose scores alike
@@ -255,35 +269,54 @@ internal sealed partial class ScoreWriterPage
             bool mxl = path.EndsWith(".mxl", StringComparison.OrdinalIgnoreCase);
             _ed.Load(sc, mxl ? null : path);
             Remember(path);
+            _opened = true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidDataException or FormatException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidDataException or FormatException or ArgumentException or InvalidOperationException)
         {
             await TouchChoice.Tell(Owner, L.T("Impossibile aprire il file"), ex.Message);
         }
     }
 
-    private async Task<bool> Save() => _ed.FilePath != null ? await WriteTo(_ed.FilePath)
-        : _saveFolder != null ? await WriteTo(NewFileIn(_saveFolder)) : await PutInCanti();
+    /// <summary>The canto's music has been opened: until then what the page shows is an empty sheet, never written into the canto.</summary>
+    private bool _opened;
+
+    private async Task<bool> Save()
+    {
+        KeepTypedWords();
+        if (ForCanto && !_opened)
+        {
+            await TouchChoice.Tell(Owner, L.T("Impossibile aprire il file"), L.T("La musica di questo canto non si è aperta: non salvo niente, il canto resta com'è. Torna ai Canti con File › Chiudi partitura."));
+            return false;
+        }
+        return _ed.FilePath is { } file ? await WriteTo(() => file)
+            : _saveFolder != null ? await WriteTo(() => NewFileIn(_saveFolder)) : await PutInCanti();
+    }
 
     /// <summary>«Salva con nome…»: on the Canti's moments; a canto's own music (or the Canti's own folder): a copy anywhere, from where it is.</summary>
     private async Task<bool> SaveAs() => _saveFolder != null || ForCanto
-        ? await AskSavePath(L.T("Salva partitura"), _ed.FilePath != null ? Path.GetDirectoryName(_ed.FilePath)! : ScoresFolder) is string path && await WriteTo(path)
+        ? await AskSavePath(L.T("Salva partitura"), _ed.FilePath != null ? Path.GetDirectoryName(_ed.FilePath)! : ScoresFolder) is string path && await WriteTo(() => path)
         : await PutInCanti();
 
-    private async Task<bool> WriteTo(string path)
+    /// <param name="where">The file; found here, so that a folder no longer there (a share gone) is said as every other error.</param>
+    private async Task<bool> WriteTo(Func<string> where)
     {
         try
         {
+            KeepTypedWords();
+            string path = where();
             MusicXmlWriter.Save(_ed.Score, path);
             _ed.FilePath = path;
+            // The canto first: when it could not take the music the work is not saved, and the page is not left
+            if (_saved != null && await _saved(path) is { } why)
+            {
+                _ed.Dirty = true;
+                await TouchChoice.Tell(Owner, L.T("Salvataggio non riuscito"), L.F("Il canto non ha preso le modifiche: {0}\n\nRestano qui: riprova, oppure «Salva con nome…» su questo PC.", why));
+                return false;
+            }
             _ed.Dirty = false;
             Remember(path);
             UpdateChrome();
-            if (_saved != null)
-            {
-                await _saved(path);
-                _status.Text = L.T("Salvato anche nel canto");
-            }
+            if (_saved != null) _status.Text = L.T("Salvato anche nel canto");
             return true;
         }
         // (ArgumentException, XmlException: a character XML refuses, pasted into a title or the words)

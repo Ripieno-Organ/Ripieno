@@ -167,6 +167,8 @@ internal static partial class Shots
         Press(Help("+"));
         Check("una tastiera: + lo riporta a 59", session.OneKeyboard.Point == 59, session.OneKeyboard.Point.ToString());
 
+        await CouplerBarWorks(session, Press);
+
         // The row as the organ page shows it, «Altro…» and «Una tastiera», drawn where RIPIENO_SCATTI_BARRA says (or the temporary folder)
         string shots = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_BARRA") is { Length: > 0 } s ? s : Path.Combine(Path.GetTempPath(), "ripieno-barra");
         Directory.CreateDirectory(shots);

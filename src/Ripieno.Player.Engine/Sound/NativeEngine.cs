@@ -73,7 +73,7 @@ internal unsafe struct NativePlanHeader
     public int Threads;
     /// <summary>Stereo pairs mixed apart when the card has more than two channels (<see cref="SurroundRouting"/>); 0 or 1 = one.</summary>
     public int Buses;
-    /// <summary>1 = the wind model is on (<see cref="WindSettings"/>; the model itself is wind.rs).</summary>
+    /// <summary>Bit 0 = the wind model is on (<see cref="WindSettings"/>; the model itself is wind.rs); <see cref="NativeEngine.WindStill"/> = its pitch held still.</summary>
     public int WindOn;
     /// <summary>The bus what the simulated microphones add goes to; 0 = on top of their source.</summary>
     public int WetBus;
@@ -177,6 +177,8 @@ internal struct NativePublished
     public uint CutReleases;
     /// <summary>Events, and pipes short of states, that found their list full (back.rs): this side then looks at every voice, at every pipe, once.</summary>
     public uint EventsLost, LowLost;
+    /// <summary>Of the <see cref="Active"/> voices, those of a noise (blower, stops, keys).</summary>
+    public int Noises;
 }
 
 /// <summary>Same as <c>Event</c> in back.rs: something the block tells this side.</summary>
@@ -209,6 +211,9 @@ internal sealed unsafe class NativeEngine : IDisposable
 {
     /// <summary>The kinds of <see cref="Key"/> (keys.rs).</summary>
     public const int PipeOn = 0, PipeOff = 1, AllOff = 2, Install = 3, SetPipe = 4, Tremulant = 5;
+
+    /// <summary>In the plan's WindOn: the wind's pitch held still (WIND_STILL in engine.rs).</summary>
+    public const int WindStill = 2;
 
     private nint _engine;
     private readonly int _capacity;
@@ -252,6 +257,38 @@ internal sealed unsafe class NativeEngine : IDisposable
     {
         nint engine = _engine;
         return engine != 0 && NativeAudio.ripieno_engine_key(engine, kind, index, pointer) != 0;
+    }
+
+    /// <summary>The card holds that many frames of sound beyond the block it asks for; 0 = none known.</summary>
+    public void Reserve(int frames) { if (_engine != 0) NativeAudio.ripieno_engine_reserve(_engine, frames); }
+
+    private bool _noTaken;
+
+    /// <summary>
+    /// Voices the governor has taken for lack of time since the engine was made: not those nobody could hear. 0 with a
+    /// library older than 29 Dec 2026, which does not say.
+    /// </summary>
+    public long TakenForTime()
+    {
+        if (_engine == 0 || _noTaken) return 0;
+        try { return (long)NativeAudio.ripieno_engine_taken(_engine); }
+        catch (EntryPointNotFoundException) { _noTaken = true; return 0; }
+    }
+
+    /// <summary>Frames rendered since the engine was made.</summary>
+    public long Clock => _engine != 0 ? NativeAudio.ripieno_engine_clock(_engine) : 0;
+
+    /// <summary>The keys from now on are due at that frame of <see cref="Clock"/>; 0 = at the next block.</summary>
+    public void KeysDue(long frame, bool obey) { if (_engine != 0) NativeAudio.ripieno_engine_keys_due(_engine, frame, obey ? 1 : 0); }
+
+    /// <summary>The last keys that had a time: which pipe, on or off, the frame it was due at and the frame it was taken at.</summary>
+    public (int Pipe, bool On, long Due, long Taken)[] KeyTimes()
+    {
+        if (_engine == 0) return [];
+        var raw = new long[3 * 8192];
+        int count;
+        fixed (long* p = raw) count = NativeAudio.ripieno_engine_key_times(_engine, p, raw.Length);
+        return Enumerable.Range(0, count).Select(i => ((int)(raw[3 * i] >> 1), (raw[3 * i] & 1) != 0, raw[3 * i + 1], raw[3 * i + 2])).ToArray();
     }
 
     /// <summary>Keys pushed that no block has taken yet.</summary>

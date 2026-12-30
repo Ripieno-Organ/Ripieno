@@ -18,6 +18,16 @@ public sealed class SongFoldersTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Fact]
+    public void The_system_mounts_of_Linux_are_no_disks()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Assert.True(Ripieno.Player.Views.PieceFolders.IsUsersDisk("/"));
+        Assert.True(Ripieno.Player.Views.PieceFolders.IsUsersDisk("/media/anna/CHIAVETTA"));
+        Assert.False(Ripieno.Player.Views.PieceFolders.IsUsersDisk("/proc"));
+        Assert.False(Ripieno.Player.Views.PieceFolders.IsUsersDisk("/snap/core22/1"));
+    }
+
+    [Fact]
     public void A_moment_opens_its_own_folder_whatever_the_case()
     {
         var s = new PlayerSettings { SongsFolder = _root };

@@ -776,7 +776,14 @@ public sealed partial class CantoEditing
         }
         try
         {
-            if (CantoPackage.IsPackage(Path)) Canto.Save(Path);
+            if (CantoPackage.IsPackage(Path))
+            {
+                // The stops other organs' PCs have written since this one opened it stay (30 Dec 2026: the last «Salva» took them away)
+                if (CantoPackage.ReadCanto(Path) is { } stored)
+                    foreach (var (organ, stops) in stored.Registrations)
+                        if (!string.Equals(organ, Session.OrganName, StringComparison.OrdinalIgnoreCase)) Canto.Registrations[organ] = stops;
+                Canto.Save(Path);
+            }
             else
             {
                 // A loose MIDI/MusicXML becomes one file with its music and this canto (the PDF stays beside it); the loose

@@ -35,6 +35,20 @@ public static class CombinationStore
     }
 
     /// <summary>
+    /// The organ opened at <paramref name="old"/> is now at <paramref name="now"/> (its folder moved): the files named by that
+    /// path, memories and voicing, take the new name. One already there is the organ's own by now, and stays.
+    /// </summary>
+    public static void Follow(string settingsFolder, string old, string now)
+    {
+        foreach (string kind in new[] { "Combinations", "Intonazione" })
+        {
+            string from = FileIn(Path.Combine(settingsFolder, kind), old), to = FileIn(Path.Combine(settingsFolder, kind), now);
+            try { if (File.Exists(from) && !File.Exists(to)) File.Move(from, to); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AudioLoadLog.AppendError("memorie non spostate " + from, ex); }
+        }
+    }
+
+    /// <summary>
     /// Puts back what was stored for this organ and saves again after every store.
     /// Call once after building the controller.
     /// </summary>
@@ -51,7 +65,7 @@ public static class CombinationStore
     {
         try
         {
-            return File.Exists(file) ? JsonSerializer.Deserialize<CombinationSnapshot>(File.ReadAllText(file), Json) : null;
+            return Ripieno.Core.Io.SafeFile.Read(file, text => JsonSerializer.Deserialize<CombinationSnapshot>(text, Json));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {

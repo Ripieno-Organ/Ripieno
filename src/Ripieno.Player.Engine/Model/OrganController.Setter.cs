@@ -23,7 +23,7 @@ public sealed partial class OrganController
 
     private void InitSetter()
     {
-        _history = new RegistrationHistory(AllDrawstops.Where(d => !d.IsReadOnly).ToList());
+        _history = new RegistrationHistory(EveryDrawstop.Where(d => !d.IsReadOnly).ToList());
         Sequencer = new CombinationSequencer(this, _combinations.Frames);
         SetterGenerals = new SetterGenerals(this, _combinations.SetterGenerals);
         Crescendo = new CrescendoControl(this, _combinations);
@@ -65,9 +65,30 @@ public sealed partial class OrganController
         {
             if (_tutti == value) return;
             _tutti = value;
-            foreach (var d in TuttiDrawstops()) d.SetLayer(DrawstopLayers.Tutti, value);
+            if (value) _tuttiHeld = TuttiControls();
+            foreach (var d in _tuttiHeld) d.SetLayer(DrawstopLayers.Tutti, value);
             SetterChanged?.Invoke();
         }
+    }
+
+    private List<Drawstop> _tuttiHeld = [];
+
+    /// <summary>
+    /// What the Tutti holds on: what the hand would move for each stop and coupler (<see cref="Drawstop.Hand"/>), so on the
+    /// organs whose knobs are switches it plays too (27 Dec 2026, user on Azzio: «Tutti» lit and nothing came on). Of two
+    /// positions of one lever only one: the one already drawn, else the last (the fuller: «both ranks» after «first rank only»).
+    /// </summary>
+    private List<Drawstop> TuttiControls()
+    {
+        var held = new List<Drawstop>();
+        foreach (var (control, _) in TuttiDrawstops().SelectMany(d => d.Hand(true)))
+        {
+            if (held.Contains(control)) continue;
+            int lever = held.FindIndex(control.SameLeverAs);
+            if (lever < 0) held.Add(control);
+            else if (!held[lever].IsEngaged) held[lever] = control;
+        }
+        return held;
     }
 
     private IEnumerable<Drawstop> TuttiDrawstops()

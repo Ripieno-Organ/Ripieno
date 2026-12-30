@@ -25,7 +25,17 @@ public enum ImportOutcome { Done, Incomplete, Failed }
 
 /// <param name="Package">The organ's package (Done), or the half-made one (Incomplete).</param>
 /// <param name="Missing">What is still missing (Incomplete): one line per Hauptwerk package or file.</param>
-public sealed record ImportResult(ImportOutcome Outcome, string? Package, string Message, IReadOnlyList<string> Missing);
+public sealed record ImportResult(ImportOutcome Outcome, string? Package, string Message, IReadOnlyList<string> Missing)
+{
+    /// <summary>False for an organ that is in (Done) with samples that cannot be read: the message says how many.</summary>
+    public bool Whole { get; init; } = true;
+
+    /// <summary>The folder whose disk filled up and stopped the import, null for any other end: the half-made cache is in it.</summary>
+    public string? FullFolder { get; init; }
+
+    /// <summary>The names of the organs made, when one set gave more than one.</summary>
+    public IReadOnlyList<string>? Organs { get; init; }
+}
 
 /// <summary>
 /// «Carica nuovo organo» (7 Nov 2026, user's design): any organ the user has — a .organ (plain or compressed), a GrandOrgue
@@ -60,12 +70,18 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
 
     /// <summary>Where a synthesized organ (<see cref="Ripieno.Core.Synthesis.SynthesizedOrgan"/>) is unpacked; the player sets its work folder.</summary>
     public static string SynthesisFolder { get; set; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "Sintesi");
+        Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "Sintesi");
 
     private static readonly HashSet<string> SampleExtensions =new(StringComparer.OrdinalIgnoreCase) { ".wav", ".wv", ".hbw" };
 
     /// <summary>The choice among several organs found (labels); null = cancel. Called on the import's thread.</summary>
     public Func<IReadOnlyList<string>, int?>? Choose { get; init; }
+
+    /// <summary>
+    /// Awaited once every question that comes before the work is answered, with the files open and nothing written yet (27 Dec 2026):
+    /// a row of imports asks everything first, then works with nobody at the computer. Null = the work starts at once.
+    /// </summary>
+    public Func<Task>? BeforeWork { get; init; }
 
     /// <summary>
     /// Where the half-made package of an import is written: straight in the folder of the packages (11 Nov 2026, user: «deve fare
@@ -93,6 +109,15 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
     public string? Destination { get; init; }
 
     /// <summary>
+    /// The very file to make (a Fourier cache beside its organ): written over that one alone, from the start, whatever other
+    /// cache has the same church name inside (30 Dec 2026: the Fourier of «X (2)» took the place of the one of «X»). Null = as an import.
+    /// </summary>
+    public string? Target { get; init; }
+
+    /// <summary>The half-made file of <see cref="Target"/>.</summary>
+    public static string PartialOf(string target) => Path.Combine(Path.GetDirectoryName(target)!, Path.GetFileNameWithoutExtension(target) + PartialExtension);
+
+    /// <summary>
     /// The other organ folders of the library (11 Nov 2026: Litomysl, re-imported, was made again on C: while its package sat in
     /// E:\Organi Ripieno): an organ imported again replaces its package wherever it is, in that same folder.
     /// </summary>
@@ -111,6 +136,34 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
             path = Path.Combine(folder, $"{baseName} ({SafeName(StemOf(organFile))}){WholeOrganPack.Extension}");
         return path;
     }
+
+    /// <summary>Stands between an organ's name and its version in the name of the cache, «Rötha – Original».</summary>
+    public const string VersionMark = " – ";
+
+    /// <summary>
+    /// What tells one organ of a set from the others, read in the names of their files (27 Dec 2026, user: the three of Rötha had
+    /// almost the same name on the home page): «Rotha - Original» beside «Rotha - Divided» = «Original». Empty for the plain
+    /// one («Foo» beside «Foo extended»), and when the files have no beginning in common: those are named apart already.
+    /// </summary>
+    internal static string VersionOf(string organ, IReadOnlyCollection<string> set)
+    {
+        int same = organ.Length;
+        foreach (string other in set)
+        {
+            int n = 0;
+            while (n < Math.Min(same, other.Length) && char.ToUpperInvariant(organ[n]) == char.ToUpperInvariant(other[n])) n++;
+            same = n;
+        }
+        // back to the start of a word: «Doubled» and «Divided» share a D that says nothing
+        while (same > 0 && set.Append(organ).Any(s => s.Length > same && char.IsLetterOrDigit(s[same]) && char.IsLetterOrDigit(s[same - 1]))) same--;
+        return same == 0 || same == organ.Length ? "" : organ[same..].Trim(' ', '-', '_', '.', '(', ')', '[', ']', '–', ',');
+    }
+
+    /// <summary>The version of the organ being imported, when its files hold more than one.</summary>
+    private string _version = "";
+
+    private static string VersionOf(Candidate organ, List<Candidate> set) =>
+        set.Count < 2 ? "" : VersionOf(StemOf(organ.Entry.Path), set.Select(c => StemOf(c.Entry.Path)).ToList());
 
     /// <summary>Imports waiting for more archives.</summary>
     public IReadOnlyList<string> Pending() =>
@@ -163,6 +216,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         var temp = NewTemp(Folder);
         string firstTemp = temp;
         _replace = null;
+        _version = "";
         try
         {
             SweepTemps();
@@ -170,8 +224,15 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
             foreach (string file in files.Where(f => !ImportSource.IsLaterVolume(f)))
             {
                 cancel.ThrowIfCancellationRequested();
-                var source = OpenFile(file, Listing(progress, file), cancel);
-                if (source == null) return Failed(L.F("Non so aprire «{0}»: non è un organo, un archivio zip, RAR o 7z.", Path.GetFileName(file)));
+                ImportSource? source;
+                try { source = OpenFile(file, Listing(progress, file), cancel); }
+                // A file cut short: the end of a RAR, or the list at the end of a zip, is not there
+                catch (Exception ex) when (ex is EndOfStreamException || (ex is InvalidDataException && StartsWithZip(file)))
+                {
+                    EngineLog.Report("archivio incompleto", ex);
+                    source = null;
+                }
+                if (source == null) return Failed(ImportSource.WhyNotOpened(file));
                 sources.Add(source);
             }
             // Archives inside the archives are NOT extracted now: each is taken out, put in the package and deleted in its turn
@@ -207,8 +268,10 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
                 if (known.Count > 0) candidates = known;
             }
             // Several organs in files that carry the samples are the same set (user, 8 Nov 2026: «sicuramente sono uniti»): all of
-            // them are imported, with ONE package of sounds that each organ reads
-            if (candidates.Count > 1 && resume == null && NoPending() && CarriesSamples(sources))
+            // them are imported, with ONE package of sounds that each organ reads. A half-made cache of another organ changes
+            // nothing (27 Dec 2026: Rötha asked «Quale organo?» only because Prudhoe had stayed half-made before it)
+            if (candidates.Count > 1 && resume == null && CarriesSamples(sources)
+                && candidates.All(c => StartedPartial(SafeName(StemOf(c.Entry.Path)) + PartialExtension) == null))
                 return await ImportSharedAsync(candidates, sources, nested, files, temp, progress, cancel);
             string partial;
             Candidate? organ = null;
@@ -221,10 +284,11 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
                     pick = chosen;
                 }
                 organ = candidates[pick];
+                _version = VersionOf(organ, candidates);
                 string partialName = SafeName(StemOf(organ.Entry.Path)) + PartialExtension;
                 // A half-made package of this organ, in any organ folder, goes on where it is (or is thrown away, as the
                 // user says); else the user says where
-                string? started = StartedPartial(partialName);
+                string? started = Target != null ? null : StartedPartial(partialName);
                 if (started != null)
                     switch (Answer(L.T("Cache lasciata a metà"),
                         L.F("C'è una cache di «{0}» lasciata a metà. Continuo da lì, con quello che è già dentro, o ricomincio da capo?", StemOf(organ.Entry.Path)),
@@ -237,6 +301,12 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
                 {
                     partial = started;
                     ContinueIn(started);
+                }
+                else if (Target != null)
+                {
+                    if (!PickFolder(StemOf(organ.Entry.Path), null, sources)) return Failed(L.T("Importazione annullata."));
+                    partial = PartialOf(Target);
+                    TryDelete(partial);
                 }
                 else
                 {
@@ -263,6 +333,9 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
                 partial = pending[pick];
                 ContinueIn(partial);
             }
+            // (the samples may sit in archives inside the archives, taken out of the sources above until their turn)
+            AskTuning(organ is { Hauptwerk: true } && (CarriesSamples(sources) || nested.Count > 0));
+            if (BeforeWork != null) await BeforeWork();
             // Archives inside archives are opened beside the package, on its disk
             if (!string.Equals(Path.GetDirectoryName(temp), Folder, StringComparison.OrdinalIgnoreCase))
                 temp = NewTemp(Folder);
@@ -296,7 +369,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         }
         catch (DiskFullException ex)
         {
-            return new(ImportOutcome.Incomplete, null, ex.Message, []);
+            return new(ImportOutcome.Incomplete, null, ex.Message, []) { FullFolder = Folder };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
         {
@@ -336,19 +409,15 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
 
     internal static string DiskFullMessage(string packagePath, long bytesLeft)
     {
-        string drive = Path.GetPathRoot(Path.GetFullPath(packagePath)) ?? packagePath;
+        string drive = Disk.NameOf(packagePath);
         double needGb = Math.Max(0.1, bytesLeft * PackageShare / 1e9);
         return L.F("Il disco {0} è pieno: la cache non ci sta. Servono ancora circa {1:0.0} GB. " +
                "Quello che è già dentro resta: libera spazio, oppure scegli un'altra cartella per gli organi in Impostazioni → Cartelle, " +
-               "poi riprendi con «Carica nuovo organo».", drive.TrimEnd('\\'), needGb);
+               "poi riprendi con «Carica nuovo organo».", drive, needGb);
     }
 
-    /// <summary>Free bytes on the disk of <paramref name="path"/>; null when it cannot be told (a network share without quota).</summary>
-    public static long? FreeBytes(string path)
-    {
-        try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace; }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
-    }
+    /// <summary>Free bytes on the disk of <paramref name="path"/>: <see cref="Disk.FreeBytes"/> is the owner.</summary>
+    public static long? FreeBytes(string path) => Disk.FreeBytes(path);
 
     /// <summary>
     /// Every organ of the files, on the samples they share (8 Nov 2026): the samples go into one package of sounds
@@ -363,14 +432,18 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         string soundsName = setName + WholeOrganPack.SoundsExtension;
         if (AllFolders.Select(f => Path.Combine(f, soundsName)).FirstOrDefault(File.Exists) is { } known) _chosen = Path.GetDirectoryName(known);
         else if (!PickFolder(setName, null, sources)) return Failed(L.T("Importazione annullata."));
+        AskTuning(organs.Any(o => o.Hauptwerk));
+        if (BeforeWork != null) await BeforeWork();
         string sounds = Path.Combine(Folder, soundsName);
         Directory.CreateDirectory(Path.GetDirectoryName(sounds)!);
         var names = new List<string>();
+        var notWhole = new List<string>();
         string? first = null;
         for (int i = 0; i < organs.Count; i++)
         {
             cancel.ThrowIfCancellationRequested();
             var organ = organs[i];
+            _version = VersionOf(organ, organs);
             progress?.Report(new(L.F("Organo {0} di {1}…", i + 1, organs.Count), 0, Path.GetFileName(organ.Entry.Path)));
             string stage = StageFor(SafeName(StemOf(organ.Entry.Path)));
             // (the sounds first: when they do not open, no empty half-made cache of the organ is left behind)
@@ -389,8 +462,9 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
             TryDelete(stage);
             first ??= result.Package;
             names.Add(Path.GetFileNameWithoutExtension(result.Package!));
+            if (!result.Whole) notWhole.Add(result.Message);
         }
-        return new(ImportOutcome.Done, first, DoneMessage(names), []);
+        return new(ImportOutcome.Done, first, string.Join("\n", notWhole.Prepend(DoneMessage(names))), []) { Whole = notWhole.Count == 0, Organs = names };
     }
 
     /// <summary>A half-made light package opened again (an import resumed with another archive): its samples go to the package that holds them.</summary>
@@ -571,7 +645,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         return HwSuffix(name) is { } suffix ? name[..^suffix.Length] : Path.GetFileNameWithoutExtension(name);
     }
 
-    private static string SafeName(string name)
+    internal static string SafeName(string name)
     {
         foreach (char c in Ripieno.Core.Io.FileNames.Invalid) name = name.Replace(c, '_');
         return name.Trim().TrimEnd('.');
@@ -665,6 +739,16 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         // Numbers in order: Organ_2 before Organ_10
         return found.OrderBy(f => Regex.Replace(Path.GetFileName(f), @"\d+", m => m.Value.PadLeft(8, '0')), StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>
+    /// The files chosen together, one group per organ (27 Dec 2026: several organs imported in one go): the volumes and the
+    /// numbered parts of one set, in one folder, stay together (the rule of <see cref="Siblings"/>); any other file is an
+    /// organ of its own. A set in archives of unrelated names cannot be told from the names: the user joins those.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> SetsOf(IReadOnlyList<string> files) =>
+        files.Distinct(StringComparer.OrdinalIgnoreCase)
+            .GroupBy(f => IsArchiveName(f) && SetStem(f) is { Length: > 0 } stem ? Path.GetDirectoryName(Path.GetFullPath(f)) + "|" + stem : f, StringComparer.OrdinalIgnoreCase)
+            .Select(IReadOnlyList<string> (g) => g.ToList()).ToList();
 
     /// <summary>«Nordheim_Part2.rar» -> «nordheim»: the set an archive belongs to, whatever its part number.</summary>
     private static string SetStem(string path)
@@ -963,6 +1047,14 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
             TryDelete(builder.FilePath);
             return Failed(L.T("Organo protetto da Hauptwerk: i suoi campioni sono cifrati e solo Hauptwerk può leggerli, Ripieno non lo può importare."));
         }
+        // The noises of Hauptwerk's own organ: nobody can add them, so they are silent and the organ plays
+        if (hauptwerk)
+            foreach (string noise in required.Where(r => IsHauptwerkOwnNoise(r) && !builder.HasSample(r)).ToList())
+            {
+                byte[] silence = SilentWav();
+                builder.AddSample(noise, new FileStamp(silence.Length, 0), silence);
+                EngineLog.Report("rumore del programma Hauptwerk, lasciato muto", new FileNotFoundException(noise));
+            }
         var missing = required.Where(r => !builder.HasSample(r)).ToList();
         _lastMissing = missing;
         if (missing.Count > 0)
@@ -975,8 +1067,8 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         {
             unreadableNote = L.F("{0} campioni su {1} non si leggono: quelle canne restano mute. Di solito sono file rovinati nell'archivio (uno scaricamento incompleto), "
                 + "in un formato che Ripieno non conosce, oppure cifrati da Hauptwerk.", unreadable, required.Count);
-            if (Answer(L.T("Campioni che non si leggono"), unreadableNote + " " + L.T("Cancello la cache, così la rifai da file buoni?"),
-                    L.T("Cancella la cache"), L.T("Tienila così")) == 0)
+            if (Answer(new ImportQuestion(L.T("Campioni che non si leggono"), unreadableNote + " " + L.T("Cancello la cache, così la rifai da file buoni?"),
+                    [L.T("Cancella la cache"), L.T("Tienila così")]) { CanGoUnasked = true }) == 0)
             {
                 builder.Dispose();
                 TryDelete(builder.FilePath);
@@ -1049,15 +1141,17 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         builder.Commit();
         builder.Dispose();
         // The organ imported again takes the place of its package; in the folder the user chose, so moved there if that is another
-        string? old = replaces != null && File.Exists(replaces) ? replaces : _replace == false ? null : PackageOf(organFile, name);
+        string? old = replaces != null && File.Exists(replaces) ? replaces : _replace == false || Target != null ? null : PackageOf(organFile, name);
         // (a cache found only now, by the name the organ gives itself, or one opened meanwhile: asked here, with no way back)
         if (old != null) SettleExisting(old, name, patch: replaces != null, mayCancel: false);
         if (_replace == false) old = null;
         // (a cache other organs take their samples from stays where they look for it: moved to another folder, they
         // no longer loaded, 7 Dec 2026; the bin refuses to delete it for the same reason, OrganRemoval.Plan)
         bool read = old != null && AllFolders.Where(Directory.Exists).Any(f => WholeOrganPack.LightPackagesOf(f, old).Count > 0);
-        string finalPath = old != null && (read || SameFolder(old, Folder)) ? old
-            : _replace == false ? FreePath(Folder, name) : PackagePathFor(Folder, name, organFile);
+        // (only the file, which is the name the program shows: inside, the organ keeps the name its maker gave it)
+        string shown = _version.Length > 0 && !name.Contains(_version, StringComparison.OrdinalIgnoreCase) ? name + VersionMark + _version : name;
+        string finalPath = Target ?? (old != null && (read || SameFolder(old, Folder)) ? old
+            : _replace == false ? FreePath(Folder, shown) : PackagePathFor(Folder, shown, organFile));
         Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
         File.Move(builder.FilePath, finalPath, overwrite: true);
         if (old != null && !string.Equals(Path.GetFullPath(old), Path.GetFullPath(finalPath), StringComparison.OrdinalIgnoreCase))
@@ -1066,7 +1160,7 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
         progress?.Report(new(L.T("Fatto"), 1, ""));
         return new(ImportOutcome.Done, finalPath, unreadableNote.Length > 0
             ? L.F("«{0}» è importato, ma non tutto: ", name) + unreadableNote
-            : DoneMessage([name]), []);
+            : DoneMessage([name]), []) { Whole = unreadableNote.Length == 0 };
     }
 
     /// <summary>What is said when an organ, or every organ of one set, is imported whole.</summary>
@@ -1081,14 +1175,44 @@ public sealed partial class OrganImporter(string cacheRoot, IHauptwerkConverter?
     private static string PrefixFor(ImportSource source, string goPrefix) =>
         goPrefix.Length > 0 && source.Entries.Any(e => e.Path.Replace('/', '\\').TrimStart('\\').StartsWith(goPrefix, StringComparison.OrdinalIgnoreCase)) ? goPrefix : "";
 
+    /// <summary>
+    /// A noise (tremulant lever, stop, key, blower) of St. Anne's Moseley, package 000002, or the same one among Hauptwerk's
+    /// «Standard Components», package 000001: both come with the Hauptwerk program. Organs
+    /// made with its «custom organ» module borrow it, but no archive of theirs has it and Hauptwerk keeps it encrypted (27 Dec
+    /// 2026: Prudhoe Methodist and St. Stephen's could never be completed for one lever noise); 29 Dec: with 000002 alone 11 of the
+    /// 103 definitions at hand still could not, Veendam, Piteå, Big Bureå.... Only the noises: a pipe of
+    /// that organ that is missing is still asked for.
+    /// </summary>
+    internal static bool IsHauptwerkOwnNoise(string key)
+    {
+        string[] parts = key.Split('\\', '/');
+        return parts.Length > 3 && parts[0].Equals(Packages, StringComparison.OrdinalIgnoreCase) && parts[1] is "000001" or "000002"
+            && parts[^2].EndsWith("Noise", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A tenth of a second of silence, 16 bit mono 48 kHz.</summary>
+    private static byte[] SilentWav()
+    {
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms))
+        {
+            const int rate = 48000, bytes = rate / 10 * 2;
+            w.Write("RIFF"u8); w.Write(36 + bytes); w.Write("WAVEfmt "u8); w.Write(16);
+            w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write("data"u8); w.Write(bytes); w.Write(new byte[bytes]);
+        }
+        return ms.ToArray();
+    }
+
     private static ImportResult Incomplete(string partial, List<string> missing, int required, IReadOnlyDictionary<int, string> names)
     {
         var lines = MissingLines(missing, names);
         // a few loose files are named one by one, which says more than «3 file»
         if (lines.Count == 1 && missing.Count <= 6) lines = [.. missing];
         string sets = lines.Count > 1 ? L.F(" (l'organo usa i campioni di {0} sample set: servono gli archivi di tutti)", lines.Count) : "";
-        return new(ImportOutcome.Incomplete, partial,
-            L.F("Mancano {0} campioni su {1}{2}: l'organo non si può suonare finché non aggiungi gli archivi che li contengono.", missing.Count, required, sets), lines);
+        return new(ImportOutcome.Incomplete, partial, missing.Count == 1
+            ? L.F("Manca 1 campione su {0}: l'organo non si può suonare finché non aggiungi l'archivio che lo contiene.", required)
+            : L.F("Mancano {0} campioni su {1}{2}: l'organo non si può suonare finché non aggiungi gli archivi che li contengono.", missing.Count, required, sets), lines);
     }
 
     private static byte[] Gunzipped(byte[] bytes)

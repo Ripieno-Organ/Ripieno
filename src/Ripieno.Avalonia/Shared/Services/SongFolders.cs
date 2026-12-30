@@ -41,7 +41,8 @@ public static class SongFolders
     private static string? Existing(string? folder) =>
         !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder) ? folder : null;
 
-    private static bool IsInside(string folder, string parent)
+    /// <summary>True for <paramref name="parent"/> itself and everything under it.</summary>
+    internal static bool IsInside(string folder, string parent)
     {
         string f = Path.GetFullPath(folder).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
         string p = Path.GetFullPath(parent).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;

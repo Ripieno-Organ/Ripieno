@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Ripieno.Avalonia.Pages;
 using Ripieno.Player.Engine.Loading;
+using Ripieno.Player.Engine.Loading.Composition;
 using Ripieno.Player.Engine.Loading.Import;
 using Ripieno.Player.Services;
 
@@ -50,6 +51,25 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>The organ that opens by itself, when it is there and its loading was chosen once.</summary>
+    private string? StartupOrgan => _settings.StartupOrgan is { } organ && File.Exists(organ) && _settings.LoadFor(organ).Chosen ? organ : null;
+
+    /// <summary>
+    /// «Apri questo organo all'avvio»: the organ of the settings loaded once the window is there, with its saved choices
+    /// (lost with the WPF program, 27 Dec 2026: the box was kept and nobody read it). Without choices saved, the home page.
+    /// </summary>
+    internal void OpenStartupOrgan()
+    {
+        if (LastSession.Crashed is { } was) { AskAboutTheSuddenEnd(was); return; }
+        if (StartupOrgan is not { } organ) return;
+        void Load(object? sender, EventArgs e)
+        {
+            Opened -= Load;
+            _ = LoadOrganAsync(organ);
+        }
+        Opened += Load;
+    }
+
     // The one session being made: two loads at once share it (8 Dec 2026: two sessions, two audio starts, no sound)
     private Task<OrganSession>? _sessionMaking;
 
@@ -77,6 +97,25 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// The last Ripieno closed by itself (<see cref="LastSession"/>): asked once, at this start, whether to help. The organ
+    /// that opens by itself waits for the answer: were it the cause, the question would never be seen.
+    /// </summary>
+    private void AskAboutTheSuddenEnd(LastSession.Mark was)
+    {
+        async void Ask(object? sender, EventArgs e)
+        {
+            Opened -= Ask;
+            try
+            {
+                await Pages.ReportBox.ShowAsync(this, LastSession.Title, LastSession.Question, () => LastSession.Report(was, SelfCheck.OfThePc(_settings)), LastSession.No);
+                if (StartupOrgan is { } organ && _session?.Organ == null) await LoadOrganAsync(organ);
+            }
+            catch (Exception ex) { AudioLoadLog.AppendError("domanda sulla chiusura improvvisa", ex); }
+        }
+        Opened += Ask;
+    }
+
+    /// <summary>
     /// «Impostazioni di caricamento» of an organ: its files are measured (a page says how far it is), then the choices.
     /// Opened from the home page, and by itself the first time an organ is loaded.
     /// </summary>
@@ -86,6 +125,7 @@ public sealed partial class MainWindow
     {
         string name = CardName(path);
         if (!await FreeLoadedOrganAsync(path)) return;
+        if (OrganComposition.Is(path)) FindSourcesOf(path);
         bool cancelled = false;
         var (measuring, report) = LoadOptionsPage.Measuring(name, () => { cancelled = true; ShowHome(); });
         _host.Child = measuring;
@@ -93,7 +133,7 @@ public sealed partial class MainWindow
         MicrophonePlan plan;
         // The organ's caches (samples, Fourier): the one the choices open is measured, so the page counts what will be
         // loaded (15 Dec 2026: with Fourier chosen it showed the gigabytes of the samples)
-        var variants = OrganRemoval.IsCache(path) ? await Task.Run(() => OrganVariants.Of(path)) : null;
+        var variants = await Task.Run(() => OrganImportFlow.SoundsOf(path));
         var saved = start ?? _settings.LoadFor(path).Copy();
         string measured = variants?.Resolve(saved.Sound).Path ?? path;
         try
@@ -175,7 +215,10 @@ public sealed partial class MainWindow
             ? L.F("«{0}» viene chiuso e caricato di nuovo: finché non ha finito non si suona.", open)
             : L.F("Per «{0}» l'organo aperto ora, «{1}», viene chiuso e la sua memoria liberata: per riaverlo va caricato di nuovo.", CardName(next), open);
         if (await TouchChoice.Ask(this, L.F("Chiudere «{0}»?", open), why, [L.F("No, tengo «{0}»", open), L.T("Sì, chiudilo")]) != 1) return false;
+        // The Canti page goes with the organ, and the canto open in it (30 Dec 2026: its changes were lost without a word)
+        if (_canti != null && !await _canti.CanLeave()) return false;
         if (_loading || _session?.Loaded == null) return true;
+        CloseWindows();   // the views on the other screens are of the organ that goes
         await _session.UnloadAndFreeAsync();
         return true;
     }
@@ -195,7 +238,7 @@ public sealed partial class MainWindow
             long free = FreeForOrgan();
             return await Task.Run(() =>
             {
-                var variants = OrganRemoval.IsCache(path) ? OrganVariants.Of(path) : null;
+                var variants = OrganImportFlow.SoundsOf(path);
                 // The variant the load opens, as the loading settings page measures it: a Fourier one by its own samples and tables
                 return Ripieno.Player.LoadChoices.FitsWhilePlaying(variants?.Resolve(load.Sound).Path ?? path, load, free);
             });
@@ -217,6 +260,7 @@ public sealed partial class MainWindow
                 await ImportAsync([path], null);
             return;
         }
+        if (Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(path)) FindSourcesOf(path);
         // The first time an organ is loaded its loading choices come first: the microphones, the memory
         if (!_settings.LoadFor(path).Chosen)
         {
@@ -265,6 +309,7 @@ public sealed partial class MainWindow
             });
             // A cache is the whole organ: its .organ and pictures go to the work folder, the samples stay in it
             string organ = await Task.Run(() => OrganSession.OrganFileOf(path), cancel);
+            if (OrganVariants.CompositionOf(path) is { } composition) _settings.StartAs(organ, CompositionBuilder.OrganPathOf(composition, OrganComposition.Read(composition), OrganSession.WorkFolder));
             await session.LoadAsync(organ, new Progress<LoadProgress>(loading.Show), cancel);
             cancel.ThrowIfCancellationRequested();
             AudioLoadLog.AppendMemory("organo caricato (Avalonia)", session.Loaded!.SampleBytes);
@@ -340,6 +385,7 @@ public sealed partial class MainWindow
         if (session.Organ == null) return;   // closed while the background was being made
         var play = PlayPage(session);
         CloseOverlays();
+        LastSession.Note(page: "Console");
         var (console, refresh, hasOwn) = Pages.ConsolePage.Create(session);
         _console = console;
         _hasOwn = hasOwn;
@@ -379,14 +425,18 @@ public sealed partial class MainWindow
 
     internal void ShowOrganSettings(OrganSession session, bool hasOwn, Pages.OrganSettingsTab tab = Pages.OrganSettingsTab.Sound)
     {
+        LastSession.Note(page: "Impostazioni organo");
         _organChanged = null;
         var snapshot = OrganSettingsSnapshot.Take(session.Settings, session.Loaded!.OrganPath);
+        string voicing = session.VoicingNow();   // lives in a file of its own, not in the settings
         _organSettingsPage = new Pages.OrganSettingsPage(session, () => BackToConsole(session), hasOwn, path => _ = LoadOrganAsync(path), tab, this, framed: true);
         var page = _organSettingsPage.View;
         ShowSettingsOverlay(session, page, () =>
         {
             snapshot.Restore(session.Settings);
+            session.RestoreVoicing(voicing);
             session.ApplyOrganAudio();
+            session.ApplyCouplerBar();
             session.SetMasterVolume(session.VolumeDb);   // the top bar follows the volume put back
             session.Settings.Save();
             BackToConsole(session);
@@ -490,6 +540,7 @@ public sealed partial class MainWindow
 
     private void ShowHome(string? message = null)
     {
+        LastSession.Note(page: "Pagina iniziale");
         StopRecording(RecordingSession.LeftTheOrgan);
         _host.Child = _home;
         _load.IsEnabled = _loadOptions.IsEnabled = _remove.IsEnabled = _startup.IsEnabled = _selected != null;

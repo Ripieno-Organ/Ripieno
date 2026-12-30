@@ -90,7 +90,7 @@ public sealed class RepertoireItem
     }
 
     /// <summary>The file name without extension, empty when no file is chosen.</summary>
-    public string Title => string.IsNullOrEmpty(Path) ? "" : System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Title => string.IsNullOrEmpty(Path) ? "" : System.IO.Path.GetFileNameWithoutExtension(Ripieno.Core.Io.OrganPath.FileName(Path));
 }
 
 /// <summary>

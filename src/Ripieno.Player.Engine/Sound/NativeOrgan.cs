@@ -136,7 +136,39 @@ internal sealed unsafe class NativeOrgan : IDisposable
                 samples, flat.Samples.Count, loops, flat.Loops.Count, aligners, flat.Aligners.Count, organ.WindchestCount,
                 trems, tremulants.Length, pairs, links.Count / 2);
         if (_organ == 0) throw new InvalidOperationException("ripieno_organ_new failed");
+        BringWind(organ);
     }
+
+    /// <summary>The organ's own wind, when it has one and the library knows it (one built before 29 Dec 2026: the classic wind).</summary>
+    private void BringWind(OrganSound organ)
+    {
+        if (organ.Wind is not { Shapes.Length: > 0 } wind || wind.CompartmentOfPipe.Length != wind.NeedOfPipe.Length) return;
+        // The pipes Ripieno adds after the organ's (its blower, its drawstop noises) draw from nothing
+        int count = organ.Pipes.Length;
+        var of = new int[count];
+        var need = new float[count];
+        var pitch = new float[count];
+        var level = new float[count];
+        Array.Fill(of, -1);
+        Array.Fill(pitch, 1f);
+        Array.Fill(level, 1f);
+        int given = Math.Min(count, wind.CompartmentOfPipe.Length);
+        Array.Copy(wind.CompartmentOfPipe, of, given);
+        Array.Copy(wind.NeedOfPipe, need, given);
+        Array.Copy(wind.PitchShareOfPipe, pitch, Math.Min(given, wind.PitchShareOfPipe.Length));
+        Array.Copy(wind.LevelShareOfPipe, level, Math.Min(given, wind.LevelShareOfPipe.Length));
+        try
+        {
+            fixed (int* ofPipe = of)
+            fixed (float* needs = need, pitches = pitch, levels = level)
+            fixed (NativeWindShape* shapes = wind.Shapes)
+                RealWind = NativeAudio.ripieno_organ_wind(_organ, ofPipe, needs, pitches, levels, count, shapes, wind.Shapes.Length) == 1;
+        }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    /// <summary>The engine plays this organ with its own wind.</summary>
+    public bool RealWind { get; private set; }
 
     public OrganSound Organ { get; }
 

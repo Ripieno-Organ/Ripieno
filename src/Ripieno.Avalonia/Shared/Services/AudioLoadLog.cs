@@ -20,6 +20,8 @@ public sealed partial class AudioLoadLog
     private SoundEngine? _engine;
     private long _cursor;
     private int _level;
+    private bool _stillWind;
+    private bool _realWind;
     private int _underruns;
     private readonly SoundIssue[] _issues = new SoundIssue[256];
     private long _issueCursor;
@@ -27,6 +29,36 @@ public sealed partial class AudioLoadLog
     // samples until the next one was in, so loading another organ after Litomysl started with 7.7 GB still taken and ran out of RAM.
     private WeakReference<LoadedOrgan>? _organ;
     private bool _analysisLogged;
+    private Ripieno.Core.Io.ProcessorClock.Reading? _held;
+    private long _heldAt, _heldWatchFrom, _heldLook;
+
+    /// <summary>After a late block the processor is looked at every <see cref="HeldLookMs"/> for this long: slow at every look = held back.</summary>
+    private const long HeldWatchMs = 3000, HeldLookMs = 500;
+
+    // What the status bar counts from: the late blocks of the organ loaded now, not of the one before
+    private long _lateAtLoad;
+    // The level going between 0 and 1, which nobody hears: counted, and written once in a while
+    private int _quietChanges;
+    private long _quietChangesFrom;
+    private const long QuietChangesMs = 30000;
+    // Since when the quality has been under the full one without a break; a reduction nobody hears is shown after this long
+    private long _reducedFrom;
+    private const long QuietLevelShownAfterMs = 10000;
+
+    /// <summary>How long «PC rallentato» stays in the status bar after the last late block on a slow processor.</summary>
+    private const long HeldShownMs = 15000;
+
+    /// <summary>
+    /// The PC held back while the organ was late, a moment ago: said in the status bar beside the quality, never in a box over
+    /// the music (27 Dec 2026, user); null when all is well. Judged while playing: a short trial finds the processor fast.
+    /// </summary>
+    public Ripieno.Core.Io.ProcessorClock.Reading? HeldNow => _held != null && Environment.TickCount64 - _heldAt < HeldShownMs ? _held : null;
+
+    public static string HeldText(Ripieno.Core.Io.ProcessorClock.Reading clock) => L.F("PC rallentato: {0} MHz su {1}", clock.CurrentMhz, clock.MaxMhz);
+    public static string HeldTip => L.T("Il computer va piano: il suono può arrivare in ritardo. Controlla l'alimentatore, la batteria e il risparmio energetico.");
+
+    /// <summary>The quality is lowered enough to be heard: only then the status bar turns red (27 Dec 2026, user: level 1, which nobody hears, frightened).</summary>
+    public static bool Heard(int level) => level >= 2;
     private string[] _pipeNames = [];
 
     /// <summary>Drains what the engine recorded since the last call and appends it to the file.</summary>
@@ -43,7 +75,8 @@ public sealed partial class AudioLoadLog
             _level = 0;
             _underruns = 0;
             _issueCursor = 0;
-            text.AppendLine(Invariant($"{Now()} audio avviato: {output.Description}, qualità {Name(settings.Quality)}, core per il mix {(settings.MixThreads == 0 ? "auto" : settings.MixThreads.ToString(CultureInfo.InvariantCulture))}, polifonia {settings.MaxPolyphony}, CPU {Environment.ProcessorCount} logici"));
+            _lateAtLoad = 0;
+            text.AppendLine(Invariant($"{Now()} audio avviato: {output.Description}{(output.Library.Length > 0 ? " (" + output.Library + ")" : "")}, qualità {Name(settings.Quality)}, core per il mix {(settings.MixThreads == 0 ? "auto" : settings.MixThreads.ToString(CultureInfo.InvariantCulture))}, polifonia {settings.MaxPolyphony}, CPU {Environment.ProcessorCount} logici"));
         }
 
         int n = engine.ReadLateBlocks(ref _cursor, _batch);
@@ -56,12 +89,56 @@ public sealed partial class AudioLoadLog
                 : "carico (troppe voci per questo buffer)";
             text.AppendLine(Invariant($"{when:HH:mm:ss.fff} blocco in ritardo: {b.Load * 100:0}% del tempo, {b.Frames} campioni, {b.Voices} voci, {b.Threads} thread, livello {b.Level} -> {cause}"));
         }
+        // Late blocks on a processor the system holds back are the PC's, not the organ's: said beside them (ProcessorClock = owner).
+        // One look is not enough (28 Dec 2026, the Xeon at full power: «PC rallentato: 1410 MHz su 3900» from a single reading,
+        // with the cores between 3041 and 3700 MHz all along): it is said when every look for HeldWatchMs found it slow, and
+        // taken away as soon as one finds it fast.
+        long tick = Environment.TickCount64;
+        if (n > 0 && _heldWatchFrom == 0 && HeldNow == null) (_heldWatchFrom, _heldLook) = (tick, 0);
+        if ((_heldWatchFrom != 0 || HeldNow != null) && tick - _heldLook >= HeldLookMs)
+        {
+            _heldLook = tick;
+            var clock = Ripieno.Core.Io.ProcessorClock.Now();
+            if (clock is not { Held: true }) (_heldWatchFrom, _held) = (0, null);
+            else if (_heldWatchFrom != 0 && tick - _heldWatchFrom >= HeldWatchMs)
+            {
+                (_held, _heldAt, _heldWatchFrom) = (clock, tick, 0);
+                text.AppendLine(Invariant($"{Now()} processore frenato dal sistema: {clock.Value.CurrentMhz} MHz su {clock.Value.MaxMhz} (risparmio energetico, batteria assente o guasta, calore)"));
+            }
+        }
 
+        if (engine.RealWind != _realWind)
+        {
+            _realWind = engine.RealWind;
+            text.AppendLine($"{Now()} " + (_realWind
+                ? "vento dell'organo: l'aria di ogni canna e i serbatoi vengono dai dati dell'organo (Hauptwerk); profondità e limite restano quelli delle impostazioni"
+                : "vento classico (l'organo non porta i suoi dati)"));
+        }
+        if (engine.WindPitchHeldByLoad != _stillWind)
+        {
+            _stillWind = engine.WindPitchHeldByLoad;
+            text.AppendLine($"{Now()} " + (_stillWind
+                ? "altezza del vento tenuta ferma: il computer non reggeva (blocchi in ritardo per il carico, o qualità ridotta in modo udibile); resta ferma finché l'organo è caricato"
+                : "altezza del vento di nuovo libera (altro organo)"));
+        }
         int level = engine.QualityLevel;
         if (level != _level)
         {
-            text.AppendLine(Invariant($"{Now()} qualità: livello {_level} -> {level} ({Describe(level)}), carico medio {engine.SmoothedLoad * 100:0}%, {engine.ActiveVoices} voci, voci sfumate finora {engine.StolenVoices}"));
+            // Between 0 and 1 nothing is heard and it can go to and fro every second (28 Dec 2026: 64 lines in two minutes
+            // and a half): the first is written, the others counted and told together
+            if (!Heard(level) && !Heard(_level) && _quietChangesFrom != 0) _quietChanges++;
+            else
+            {
+                text.AppendLine(Invariant($"{Now()} qualità: livello {_level} -> {level} ({Describe(level)}), carico medio {engine.SmoothedLoad * 100:0}%, {engine.ActiveVoices} voci, voci sfumate finora {engine.StolenVoices}"));
+                if (!Heard(level) && !Heard(_level)) _quietChangesFrom = tick;
+            }
             _level = level;
+        }
+        if (_quietChangesFrom != 0 && tick - _quietChangesFrom >= QuietChangesMs)
+        {
+            if (_quietChanges > 0)
+                text.AppendLine(Invariant($"{Now()} qualità: altri {_quietChanges} passaggi tra i livelli 0 e 1 in {QuietChangesMs / 1000} s (non si sentono), ora livello {level}, carico medio {engine.SmoothedLoad * 100:0}%, {engine.ActiveVoices} voci"));
+            (_quietChanges, _quietChangesFrom) = (0, 0);
         }
 
         // The simulated microphones go first when the CPU is short
@@ -73,7 +150,7 @@ public sealed partial class AudioLoadLog
         int underruns = output.CardUnderruns;
         if (underruns != _underruns)
         {
-            text.AppendLine(Invariant($"{Now()} il driver ASIO segnala {underruns - _underruns} buffer rimasti vuoti (totale {underruns})"));
+            text.AppendLine(Invariant($"{Now()} la scheda audio segnala {underruns - _underruns} buffer rimasti vuoti (totale {underruns})"));
             _underruns = underruns;
         }
 
@@ -81,6 +158,7 @@ public sealed partial class AudioLoadLog
         {
             _organ = new WeakReference<LoadedOrgan>(organ);
             _analysisLogged = false;
+            _lateAtLoad = Late(engine, output);
             _pipeNames = PipeNames(organ);
             text.AppendLine($"{Now()} {AppInfo.Name} {AppInfo.Version}, organo caricato: {Path.GetFileName(organ.OrganPath)}"
                 + (organ.Timings == null ? "" : $", {organ.Timings}, {organ.SampleBytes / 1e9:0.00} GB in memoria, {organ.CompressedFiles} file compressi"));
@@ -183,18 +261,32 @@ public sealed partial class AudioLoadLog
     public static string NoteName(int midi) => midi < 0 ? "?" : Invariant($"{Notes[midi % 12]}{midi / 12 - 2}");
 
     /// <summary>The status bar: load, and when the governor is saving, how much (and the late blocks so far).</summary>
-    public static string StatusText(SoundEngine engine, AudioOutput output)
+    public string StatusText(SoundEngine engine, AudioOutput output)
     {
         string text = Invariant($"CPU audio {engine.Load * 100:0}%");
-        if (engine.QualityLevel > 0) text += Invariant($" · qualità ridotta {engine.QualityLevel}/{LoadGovernor.MaxLevel}");
-        // The driver's count is the truth when it gives one; a late block usually is the same dropout
-        long late = Math.Max(Math.Max(engine.LateBlocks, engine.NativeLateBlocks), output.CardUnderruns);
+        // Level 1 takes away releases nobody hears and can come and go every second: it is said, but only once it has
+        // lasted (28 Dec 2026, user: «dirlo ma con meno frequenza»); what is heard is said at once
+        int level = engine.QualityLevel;
+        long tick = Environment.TickCount64;
+        if (level == 0) _reducedFrom = 0;
+        else if (_reducedFrom == 0) _reducedFrom = tick;
+        if (Heard(level) || (level > 0 && tick - _reducedFrom >= QuietLevelShownAfterMs)) text += Invariant($" · qualità ridotta {level}/{LoadGovernor.MaxLevel}");
+        // Those of the organ loaded now (28 Dec 2026: «25 ritardi» were of the organ before, this one had none)
+        long late = Math.Max(0, Late(engine, output) - (ReferenceEquals(engine, _engine) ? _lateAtLoad : 0));
         if (late > 0 && AudioOutput.Filmed == null) text += Invariant($" · {late} ritardi");
+        if (engine.WindPitchHeldByLoad) text += " · " + StillWindText;
         return text;
     }
 
+    /// <summary>The driver's count is the truth when it gives one; a late block usually is the same dropout.</summary>
+    private static long Late(SoundEngine engine, AudioOutput output) => Math.Max(Math.Max(engine.LateBlocks, engine.NativeLateBlocks), output.CardUnderruns);
+
+    /// <summary>Said in the status bar while the wind's pitch is held because the PC did not keep up (WindHold = owner of the rule).</summary>
+    public static string StillWindText => L.T("vento fermo");
+    public static string StillWindTip => L.T("Il computer non reggeva questo organo: l'altezza del vento resta ferma finché l'organo è caricato (il volume respira ancora), così ogni canna costa molto meno.");
+
     public static string StatusTip(SoundEngine engine, AudioOutput output) => string.Join(Environment.NewLine,
-        $"Qualità: {Describe(engine.QualityLevel)}.",
+        (engine.WindPitchHeldByLoad ? StillWindTip + Environment.NewLine : "") + $"Qualità: {Describe(engine.QualityLevel)}.",
         Invariant($"Blocchi in ritardo: {engine.LateBlocks} (pause del sistema: {engine.Stalls}); vuoti segnalati dal driver: {output.CardUnderruns}."),
         Invariant($"Voci sfumate per non crepitare: {engine.StolenVoices}."),
         engine.Detached
@@ -215,6 +307,7 @@ public sealed partial class AudioLoadLog
     public static string Name(QualityMode mode) => mode switch
     {
         QualityMode.Performance => "massime prestazioni",
+        QualityMode.Maximum => "massima qualità",
         _ => "automatica",
     };
 }

@@ -42,7 +42,8 @@ public class LiturgySharedTests
         // review #14: in the Liturgia every canto is read from the archive when it goes on the stand
         Assert.Null(GeneralSettings.NetworkSongsNotice(null));
         Assert.Null(GeneralSettings.NetworkSongsNotice(Path.GetTempPath()));
-        Assert.NotNull(GeneralSettings.NetworkSongsNotice(@"\\server\canti\Archivio"));
+        if (OperatingSystem.IsWindows())   // a path of Windows: elsewhere it is no network folder
+            Assert.NotNull(GeneralSettings.NetworkSongsNotice(@"\\server\canti\Archivio"));
     }
 
     [Fact]

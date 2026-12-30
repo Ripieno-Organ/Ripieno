@@ -114,19 +114,16 @@ public sealed partial class ThemedConsole
     {
         var organ = _session.Organ;
         if (organ == null) return;
-        // Titles in the language the stops are named in
-        var language = DivisionTitle.DetectLanguage(organ.Manuals.SelectMany(m => m.PullableDrawstops).Select(d => d.Name));
         // Pedal first, then the manuals from the lowest up: left jamb to right jamb
         // only the manuals whose stops the console shows (OrganController.StopManualIndexes: copies for other panels left out)
         foreach (int i in organ.StopManualIndexes)
         {
             var manual = organ.Manuals[i];
             var stops = manual.PullableDrawstops.Where(Useful).ToList();
-            int number = organ.Odf.HasPedals ? i : i + 1;   // 1 = first manual above the pedal
-            if (stops.Count > 0) _groups.Add((DivisionPrefix(manual.Name), stops, DivisionTitle.For(manual.Name, language, number)));
+            if (stops.Count > 0) _groups.Add((DivisionPrefix(manual.Name), stops, organ.TitleOf(manual)));
         }
         var shared = organ.SharedDrawstops.Where(Useful).ToList();
-        if (shared.Count > 0) _groups.Add(("", shared, DivisionTitle.General(language)));
+        if (shared.Count > 0) _groups.Add(("", shared, DivisionTitle.General(organ.StopLanguage)));
     }
 
     /// <summary>
@@ -675,6 +672,8 @@ public sealed partial class ThemedConsole
     private void DrawLabel(DrawingContext dc, string text, int initialIndex, Rect area, double size, Color color, Color? initialColor, double opacity, double dip)
     {
         if (area.Width < 4 || area.Height < 4) return;
+        // The initial is a letter or a figure, never a sign in front of the name (28 Dec 2026: the red fell on a dash)
+        while (initialIndex < text.Length && !char.IsLetterOrDigit(text[initialIndex])) initialIndex++;
         var brush = new SolidColorBrush(color) { Opacity = opacity };
         var ft = Text(text, size, 0, brush, dip);
         bool wrap = ft.WidthIncludingTrailingWhitespace > area.Width;

@@ -528,6 +528,16 @@ public sealed partial class WholeOrganPack : IDisposable
     /// </summary>
     public long BytesRead => Interlocked.Read(ref _bytesRead);
 
+    // Where the time of the reads goes, every thread and every package added up (28 Dec 2026, user: a load at 550-880 MB/s
+    // from a disk that gives 3400): the disk alone, and the decoding of what it gave. Two timestamps a sample.
+    private static long s_diskTicks, s_decodeTicks;
+
+    /// <summary>Seconds spent so far, on all threads together, waiting for the disk and decoding what it gave: the loader takes the difference over a load.</summary>
+    public static (double Disk, double Decode) ReadClock =>
+        (Interlocked.Read(ref s_diskTicks) / (double)System.Diagnostics.Stopwatch.Frequency, Interlocked.Read(ref s_decodeTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
+
+    private static void Clocked(ref long ticks, long since) => Interlocked.Add(ref ticks, System.Diagnostics.Stopwatch.GetTimestamp() - since);
+
     private static SampleData? ReadEntry(SafeFileHandle handle, string key, Entry e, bool fullResolution, bool mono)
     {
         if (e.Layout == Layout.Unreadable) return null;
@@ -537,8 +547,12 @@ public sealed partial class WholeOrganPack : IDisposable
             var buffer = ArrayPool<byte>.Shared.Rent(length);
             try
             {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 ReadAll(handle, buffer.AsSpan(0, length), e.Offset);
+                Clocked(ref s_diskTicks, t);
+                t = System.Diagnostics.Stopwatch.GetTimestamp();
                 var (data, low, channels) = Decode(e.Layout, e.Channels, e.Frames, e.HasLow, e.Part1, e.Part2, e.Part3, buffer, fullResolution, mono);
+                Clocked(ref s_decodeTicks, t);
                 return Sample(e, data, low, channels, fullResolution, mono);
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
@@ -596,11 +610,15 @@ public sealed partial class WholeOrganPack : IDisposable
             var buffer = ArrayPool<byte>.Shared.Rent(p1 + p2 + p3);
             try
             {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 ReadAll(found.Handle, buffer.AsSpan(0, p1), e.Offset);
                 if (p2 > 0) ReadAll(found.Handle, buffer.AsSpan(p1, p2), e.Offset + e.Part1);
                 if (p3 > 0) ReadAll(found.Handle, buffer.AsSpan(p1 + p2, p3), e.Offset + e.Part1 + e.Part2);
+                Clocked(ref s_diskTicks, t);
                 Interlocked.Add(ref _bytesRead, p1 + p2 + p3);
+                t = System.Diagnostics.Stopwatch.GetTimestamp();
                 var (data, lowBits, channels) = Decode(e.Layout, e.Channels, frames, e.HasLow, p1, p2, p3, buffer, fullResolution, mono);
+                Clocked(ref s_decodeTicks, t);
                 return Sample(e, data, lowBits, channels, fullResolution, mono);
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
@@ -698,8 +716,8 @@ public sealed partial class WholeOrganPack : IDisposable
             int sourceChannels = channels;
             // Rounded to 16 bit as WavLoader rounds, mixed down as WavLoader.DownmixToMono: by the native codec (pack.rs)
             if (mono && channels == 2) channels = 1;
-            var data = SampleMemory.Shorts(frames * channels);
-            byte[]? lo = low ? SampleMemory.Bytes(frames * channels) : null;
+            var data = SampleMemory.ShortsToFill(frames * channels);   // written whole by the codec right below
+            byte[]? lo = low ? SampleMemory.BytesToFill(frames * channels) : null;
             var sample = new PackSample { Channels = sourceChannels, Frames = frames, Low = hasLow ? 1 : 0, Full = fullResolution ? 1 : 0, Mono = mono ? 1 : 0, Part1 = part1, Part2 = part2, Part3 = part3 };
             Sound.NativeAudio.EnsureReady();
             unsafe
@@ -714,7 +732,7 @@ public sealed partial class WholeOrganPack : IDisposable
 
         // One decoder for the split layout: the whole sample here is the progressive decoding done in one step
         bool side = channels == 2 && (!mono || low);
-        var job = new ProgressiveSample(bytes, channels, frames, low, mono, part1, side ? part2 : 0, low ? part3 : 0);
+        var job = new ProgressiveSample(bytes, channels, frames, low, mono, part1, side ? part2 : 0, low ? part3 : 0, wholeAtOnce: true);
         job.Step(frames);
         return (job.Data, job.Low, job.Channels);
     }

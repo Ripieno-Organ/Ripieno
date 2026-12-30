@@ -57,19 +57,33 @@ public class GeneralSettingsTests
     [Fact]
     public void A_saved_maximum_quality_is_read_as_automatic()
     {
-        // 11 Dec 2026: «Massima qualità» (saved as 1) never reduced and crackled on heavy organs; the choice is gone
+        // 11 Dec 2026: «Massima qualità» (saved as 1) never reduced and crackled on heavy organs; that choice is gone
         var settings = System.Text.Json.JsonSerializer.Deserialize<PlayerSettings>("{\"Quality\": 1}")!;
         Assert.Equal(QualityMode.Automatic, settings.Quality);
         Assert.Equal(QualityMode.Automatic, new PlayerSettings { Quality = QualityMode.Exact }.Quality);
-        Assert.DoesNotContain(GeneralSettings.Qualities, c => c.Text.Contains("Massima qualità", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Maximum_quality_can_be_chosen_and_is_kept()
+    {
+        // 29 Dec 2026: back as another thing, the finest filter while the PC has time to spare (it reduces as Automatic does)
+        var settings = new PlayerSettings { Quality = QualityMode.Maximum };
+        Assert.Equal(QualityMode.Maximum, settings.Quality);
+        var again = System.Text.Json.JsonSerializer.Deserialize<PlayerSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+        Assert.Equal(QualityMode.Maximum, again.Quality);
+        string tag = GeneralSettings.Tag(GeneralSettings.AudioNow(settings).Quality);
+        Assert.Equal(QualityMode.Maximum, GeneralSettings.QualityOf(GeneralSettings.Qualities[GeneralSettings.IndexOf(GeneralSettings.Qualities, tag)].Tag));
+        Assert.Equal(3, GeneralSettings.Qualities.Count);
     }
 
     [Fact]
     public void Lists_give_back_what_the_settings_hold()
     {
-        var settings = new PlayerSettings { Driver = AudioDriver.Asio, Quality = QualityMode.Performance, BufferFrames = 512 };
+        // ASIO is in the list on Windows only
+        var driver = OperatingSystem.IsWindows() ? AudioDriver.Asio : AudioDriver.WasapiShared;
+        var settings = new PlayerSettings { Driver = driver, Quality = QualityMode.Performance, BufferFrames = 512 };
         var now = GeneralSettings.AudioNow(settings);
-        Assert.Equal(AudioDriver.Asio,GeneralSettings.DriverOf(GeneralSettings.Drivers[GeneralSettings.IndexOf(GeneralSettings.Drivers, GeneralSettings.Tag(now.Driver))].Tag));
+        Assert.Equal(driver, GeneralSettings.DriverOf(GeneralSettings.Drivers[GeneralSettings.IndexOf(GeneralSettings.Drivers, GeneralSettings.Tag(now.Driver))].Tag));
         Assert.Equal(QualityMode.Performance, GeneralSettings.QualityOf(GeneralSettings.Qualities[GeneralSettings.IndexOf(GeneralSettings.Qualities, GeneralSettings.Tag(now.Quality))].Tag));
         Assert.Equal(512, GeneralSettings.IntOf(GeneralSettings.Buffers[GeneralSettings.IndexOf(GeneralSettings.Buffers, GeneralSettings.Tag(now.BufferFrames))].Tag, 0));
         // a value the list has not got shows the first entry, a tag that is not a number gives the fallback

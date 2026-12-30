@@ -29,6 +29,7 @@ internal sealed partial class ScoreWriterPage
     private void OnKey(object? sender, KeyEventArgs e)
     {
         // A box over the page, a text field, a list: the keys are theirs
+        if (e.Source == _lyricBox && _lyricBox != null && e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control) { _ = Save(); e.Handled = true; return; }
         if (e.Source is TextBox or ComboBox || e.Source is Control c && !IsInside(c)) return;
         var key = e.Key;
         ShowRestsWhileHeld(e.KeyModifiers);

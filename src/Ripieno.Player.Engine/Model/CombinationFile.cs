@@ -108,6 +108,7 @@ public static class CombinationFile
         {
             if (c.States[i] is not bool on) continue;
             var e = c.Template[i];
+            if (e.Index >= OrganController.AddedCouplerIndex) continue;   // Ripieno's own couplers: GrandOrgue's organ does not have them
             string value = Int(on ? e.Index : -e.Index);
             switch (e.Kind)
             {
@@ -149,6 +150,7 @@ public static class CombinationFile
         {
             if (c.States[i] is not bool on) continue;
             var e = c.Template[i];
+            if (e.Index >= OrganController.AddedCouplerIndex) continue;   // Ripieno's own couplers: GrandOrgue's organ does not have them
             int n = ++counts[(int)e.Kind];
             sec[$"{e.Kind}{n:D3}"] = Int(on ? e.Index : -e.Index);
         }
@@ -190,6 +192,7 @@ public static class CombinationFile
                 number = Math.Sign(number) * (organ.Switches.IndexOf(m.Switches[local - 1]) + 1);
             Set(c, CombinationElementKind.Switch, -1, number);
         }
+        c.PushInAddedCouplers();
     }
 
     /// <summary>GODivisionalCombination::LoadCombinationInt: numbers are local to the manual.</summary>
@@ -202,6 +205,7 @@ public static class CombinationFile
             for (int i = 1; i <= GetInt(sec, $"NumberOf{plural}"); i++)
                 Set(c, kind, manual, GetInt(sec, $"{kind}{i:D3}"));
         }
+        c.PushInAddedCouplers();
     }
 
     private static void Begin(Dictionary<string, string> sec, Combination c)

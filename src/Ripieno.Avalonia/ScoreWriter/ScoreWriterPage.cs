@@ -54,7 +54,7 @@ internal sealed partial class ScoreWriterPage
     /// <param name="finished">«Fatto ›»: called with the score saved, null = no such button (opened from the console).</param>
     /// <param name="forCanto">Opened on a canto's music from the canto editor: «Fatto ›» goes back to that canto.</param>
     public ScoreWriterPage(OrganSession session, string? saveFolder = null, Func<string, Task>? finished = null, bool forCanto = false,
-        Func<string, Task>? saved = null)
+        Func<string, Task<string?>>? saved = null)
     {
         _session = session;
         ForCanto = forCanto;

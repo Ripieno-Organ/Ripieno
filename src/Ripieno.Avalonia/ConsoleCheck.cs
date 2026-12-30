@@ -286,10 +286,17 @@ internal static class ConsoleCheck
         if (shorts == 0 || shorts == m.Keys.Count) return;
         // a key under a third of the others is an invisible stand-in (Noordbroek's top keys: 1-pixel pictures over the background)
         var wrong = m.Keys.Select((k, i) => (Key: k, Index: i)).Where(x => x.Index > 0 && x.Index < m.Keys.Count - 1 && x.Key.Rect.Height >= tall / 3
-                && shortKeys[x.Index] != IsSharpNote(x.Key.MidiNote))
+                && shortKeys[x.Index] != IsSharpNote(x.Key.MidiNote) && !IsShortOctaveKey(x.Index, shortKeys[x.Index], x.Key.MidiNote))
             .Select(x => $"tasto {x.Index + 1} disegnato {(shortKeys[x.Index] ? "diesis" : "naturale")} suona {NoteName(x.Key.MidiNote)}").ToList();
         if (wrong.Count > 0) fail($"{tag}: {wrong.Count} tasti su {m.Keys.Count} suonano una nota diversa da quella disegnata, es. {string.Join("; ", wrong.Take(3))}");
     }
+
+    /// <summary>
+    /// The short octave of old organs (28 Dec 2026: Kdousov and Norrfjärden were called faulty for it): in the first octave
+    /// the keys that look like F sharp and G sharp play D and E, as the builder made them. Only there, only those two notes.
+    /// </summary>
+    internal static bool IsShortOctaveKey(int index, bool drawnSharp, int midiNote) =>
+        index < 12 && drawnSharp && ((midiNote % 12) + 12) % 12 is 2 or 4;
 
     private static bool SameName(string caption, string name)
     {

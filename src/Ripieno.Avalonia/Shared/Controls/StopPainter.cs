@@ -292,7 +292,8 @@ internal static partial class StopPainter
     /// <summary>A reed stop by its name (Trompette, Posaune, Basson-Hautbois...), lettered in red on French consoles.</summary>
     public static bool IsReed(string name)
     {
-        string n = name.ToLowerInvariant();
+        // The Dulciana is a soft flue stop; the reed is the Dulcian / Dulzian (28 Dec 2026, St Augustines: «Dulciana 8'» in red)
+        string n = name.ToLowerInvariant().Replace("dulciana", "", StringComparison.Ordinal);
         return Reeds.Any(r => n.Contains(r, StringComparison.Ordinal));
     }
 }

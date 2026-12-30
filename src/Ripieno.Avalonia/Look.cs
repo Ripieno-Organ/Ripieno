@@ -150,6 +150,12 @@ internal static class Look
     /// <summary>App.xaml «MutedText»: 13, the muted colour.</summary>
     public static TextBlock Muted13(string text) => new() { Text = text, Foreground = Muted, FontSize = 13, FontFamily = Body };
 
+    /// <summary>
+    /// A title of one line that gets smaller where it has no room, instead of being cut (29 Dec 2026:
+    /// «Choisissez un orgue» at 1280x720). Where there is room nothing changes.
+    /// </summary>
+    public static Control Fitted(TextBlock title) => new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, Child = title };
+
     /// <summary>The WPF search box: the panel's fill, a thin line, square, 14 type.</summary>
     public static TextBox ClassicTextBox(double width, double height)
     {

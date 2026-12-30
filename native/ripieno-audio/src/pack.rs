@@ -28,34 +28,89 @@ pub struct Cursor {
     pub p2: i32,
 }
 
+/// The sample a residual stands for: `a` is the sample before, `d` its step from the one before that. The prediction
+/// 2a - b is a + d, so the two sums follow each other with one addition each (as 2a - b + z the processor waited
+/// three operations for every sample). The same numbers, wrapping as before.
+#[inline(always)]
+fn next(z: u32, a: &mut i32, d: &mut i32) -> i16 {
+    *d = d.wrapping_add(((z >> 1) as i32) ^ -((z & 1) as i32));
+    *a = a.wrapping_add(*d);
+    *a as i16
+}
+
 /// One block of at most 64 samples from `pos`, written every `stride` places of `out`; the position after it.
+///
+/// 28 Dec 2026 (the load from an M.2 disk waited for this: 130 MB/s of cache a thread): the bytes of the block are
+/// checked once, and each residual is taken from the eight bytes at its own bit, with no byte-by-byte refill and no
+/// check for each byte. Bit for bit what `tests::block_as_before` gives.
 #[inline]
 fn block(encoded: &[u8], mut pos: usize, p1: &mut i32, p2: &mut i32, out: &mut [i16], stride: usize) -> Result<usize, Wrong> {
-    let bits = *encoded.get(pos).ok_or(Wrong::Damaged)? as u32;
+    let bits = *encoded.get(pos).ok_or(Wrong::Damaged)? as usize;
     pos += 1;
     // A residual of 16-bit audio takes 19 bits at most; the coder never writes more than 32
     if bits > 32 {
         return Err(Wrong::Damaged);
     }
-    let mask = (1u64 << bits) - 1;
-    let (mut word, mut have) = (0u64, 0u32);
-    let mut at = 0;
-    while at < out.len() {
-        while have < bits {
-            word |= (*encoded.get(pos).ok_or(Wrong::Damaged)? as u64) << have;
-            pos += 1;
-            have += 8;
+    let count = out.len().div_ceil(stride.max(1));
+    let total = (count * bits).div_ceil(8);
+    let end = pos.checked_add(total).filter(|&e| e <= encoded.len()).ok_or(Wrong::Damaged)?;
+    let (mut a, mut d) = (*p1, p1.wrapping_sub(*p2));
+    if bits == 0 {
+        // A block of silence, or of a straight line: no residual at all
+        for place in out.iter_mut().step_by(stride.max(1)) {
+            *place = next(0, &mut a, &mut d);
         }
-        let z = (word & mask) as u32;
-        word >>= bits;
-        have -= bits;
-        let x = (((z >> 1) as i32) ^ -((z & 1) as i32)).wrapping_add(p1.wrapping_mul(2)).wrapping_sub(*p2);
-        *p2 = *p1;
-        *p1 = x;
-        out[at] = x as i16;
-        at += stride;
+    } else {
+        let mask = (1u64 << bits) - 1;
+        let from = &encoded[pos..];
+        // The residuals whose eight bytes are all inside `encoded` (what follows the block is masked away)
+        let whole = if from.len() >= 8 { count.min(((from.len() - 8) * 8) / bits + 1) } else { 0 };
+        if stride == 1 {
+            // The usual case (one channel in a row): every residual from its own place, nothing carried from one to the next
+            // but the two sums. `whole` says that the eight bytes read for each of these are inside `from`.
+            let (quick, last) = out.split_at_mut(whole);
+            let source = from.as_ptr();
+            for (i, place) in quick.iter_mut().enumerate() {
+                let bit = i * bits;
+                debug_assert!((bit >> 3) + 8 <= from.len());
+                // SAFETY: i < whole, so (i * bits) / 8 + 8 <= from.len() (see `whole` above)
+                let word = u64::from_le(unsafe { (source.add(bit >> 3) as *const u64).read_unaligned() });
+                *place = next(((word >> (bit & 7)) & mask) as u32, &mut a, &mut d);
+            }
+            let mut bit = whole * bits;
+            for place in last {
+                let at = bit >> 3;
+                let mut bytes = [0u8; 8];
+                let have = (from.len() - at).min(8);
+                bytes[..have].copy_from_slice(&from[at..at + have]);
+                *place = next(((u64::from_le_bytes(bytes) >> (bit & 7)) & mask) as u32, &mut a, &mut d);
+                bit += bits;
+            }
+            *p2 = a.wrapping_sub(d);
+            *p1 = a;
+            return Ok(end);
+        }
+        let mut places = out.iter_mut().step_by(stride.max(1));
+        let mut bit = 0usize;
+        for place in places.by_ref().take(whole) {
+            let at = bit >> 3;
+            let word = u64::from_le_bytes(from[at..at + 8].try_into().unwrap());
+            *place = next(((word >> (bit & 7)) & mask) as u32, &mut a, &mut d);
+            bit += bits;
+        }
+        // The last ones of the stream: the bytes that are there, the rest zero
+        for place in places {
+            let at = bit >> 3;
+            let mut bytes = [0u8; 8];
+            let have = (from.len() - at).min(8);
+            bytes[..have].copy_from_slice(&from[at..at + have]);
+            *place = next(((u64::from_le_bytes(bytes) >> (bit & 7)) & mask) as u32, &mut a, &mut d);
+            bit += bits;
+        }
     }
-    Ok(pos)
+    *p2 = a.wrapping_sub(d);
+    *p1 = a;
+    Ok(end)
 }
 
 /// Decodes the next `out.len()` samples of a single-channel stream from where `cursor` was left: bit-exact with
@@ -150,22 +205,29 @@ pub fn split_step(bytes: &[u8], s: &Split, first: &mut Cursor, second: &mut Curs
         let n = PIECE.min(to - at);
         decode_next(part1, first, &mut mid[..n])?;
         decode_next(part2, second, &mut side[..n])?;
-        for i in 0..n {
-            let f = at + i;
-            let (l, r) = unmix(mid[i] as i32, side[i] as i32);
-            if !s.low {
-                data[2 * f] = l as i16;
-                data[2 * f + 1] = r as i16;
-            } else if s.mono {
-                let avg = (l * 256 + rest[2 * f] as i8 as i32 + r * 256 + rest[2 * f + 1] as i8 as i32) >> 1;
-                data[f] = (avg >> 8) as i16;
-                low[f] = avg as u8;
-            } else {
-                let (vl, vr) = (l * 256 + rest[2 * f] as i8 as i32, r * 256 + rest[2 * f + 1] as i8 as i32);
-                data[2 * f] = (vl >> 8) as i16;
-                low[2 * f] = vl as u8;
-                data[2 * f + 1] = (vr >> 8) as i16;
-                low[2 * f + 1] = vr as u8;
+        // One loop for each quality, over slices of the same length: nothing is checked or chosen frame by frame
+        let pairs = mid[..n].iter().zip(&side[..n]).map(|(&m, &s)| unmix(m as i32, s as i32));
+        if !s.low {
+            for (out, (l, r)) in data[2 * at..2 * (at + n)].chunks_exact_mut(2).zip(pairs) {
+                out[0] = l as i16;
+                out[1] = r as i16;
+            }
+        } else if s.mono {
+            let fine = rest[2 * at..2 * (at + n)].chunks_exact(2);
+            for (((out, lo), fine), (l, r)) in data[at..at + n].iter_mut().zip(&mut low[at..at + n]).zip(fine).zip(pairs) {
+                let avg = (l * 256 + fine[0] as i8 as i32 + r * 256 + fine[1] as i8 as i32) >> 1;
+                *out = (avg >> 8) as i16;
+                *lo = avg as u8;
+            }
+        } else {
+            let fine = rest[2 * at..2 * (at + n)].chunks_exact(2);
+            let outs = data[2 * at..2 * (at + n)].chunks_exact_mut(2).zip(low[2 * at..2 * (at + n)].chunks_exact_mut(2));
+            for (((out, lo), fine), (l, r)) in outs.zip(fine).zip(pairs) {
+                let (vl, vr) = (l * 256 + fine[0] as i8 as i32, r * 256 + fine[1] as i8 as i32);
+                out[0] = (vl >> 8) as i16;
+                lo[0] = vl as u8;
+                out[1] = (vr >> 8) as i16;
+                lo[1] = vr as u8;
             }
         }
         at += n;
@@ -291,6 +353,102 @@ pub(crate) mod tests {
                 (state >> 17) as i16 / 2
             })
             .collect()
+    }
+
+    /// The block decoder as it was until 28 Dec 2026, byte after byte: what the quick one must give, bit for bit.
+    fn block_as_before(encoded: &[u8], mut pos: usize, p1: &mut i32, p2: &mut i32, out: &mut [i16], stride: usize) -> Result<usize, Wrong> {
+        let bits = *encoded.get(pos).ok_or(Wrong::Damaged)? as u32;
+        pos += 1;
+        if bits > 32 {
+            return Err(Wrong::Damaged);
+        }
+        let mask = (1u64 << bits) - 1;
+        let (mut word, mut have) = (0u64, 0u32);
+        let mut at = 0;
+        while at < out.len() {
+            while have < bits {
+                word |= (*encoded.get(pos).ok_or(Wrong::Damaged)? as u64) << have;
+                pos += 1;
+                have += 8;
+            }
+            let z = (word & mask) as u32;
+            word >>= bits;
+            have -= bits;
+            let x = (((z >> 1) as i32) ^ -((z & 1) as i32)).wrapping_add(p1.wrapping_mul(2)).wrapping_sub(*p2);
+            *p2 = *p1;
+            *p1 = x;
+            out[at] = x as i16;
+            at += stride;
+        }
+        Ok(pos)
+    }
+
+    #[test]
+    fn the_quick_block_gives_what_the_old_one_gave_on_any_bytes() {
+        // Any bytes at all, real streams or not: every width of residual, every length of block, one channel and two,
+        // with the stream ending right after the block (the last residuals have fewer than eight bytes) and going on
+        let mut state = 99u32;
+        let mut next = move || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            state >> 8
+        };
+        for round in 0..20000 {
+            let bits = (next() % 34) as u8; // 33 is refused by both
+            let count = 1 + (next() % 64) as usize;
+            let stride = 1 + (round % 2) as usize;
+            let more = [0usize, 0, 1, 3, 9, 40][(next() % 6) as usize];
+            let short = if next() % 8 == 0 { 1 + (next() % 3) as usize } else { 0 };
+            let need = (count * bits as usize).div_ceil(8);
+            let mut encoded = vec![bits];
+            encoded.extend((0..(need + more).saturating_sub(short)).map(|_| next() as u8));
+            let len = (count - 1) * stride + 1;
+            let (mut old, mut new) = (vec![0i16; len], vec![0i16; len]);
+            let (start1, start2) = (next() as i32 >> 8, next() as i32 >> 8);
+            let (mut a1, mut a2, mut b1, mut b2) = (start1, start2, start1, start2);
+            let was = block_as_before(&encoded, 0, &mut a1, &mut a2, &mut old, stride);
+            let is = block(&encoded, 0, &mut b1, &mut b2, &mut new, stride);
+            assert_eq!(is, was, "bits {bits}, {count} samples, stride {stride}, {more} bytes after, {short} missing");
+            if is.is_ok() {
+                assert_eq!(new, old, "bits {bits}, {count} samples, stride {stride}");
+                assert_eq!((b1, b2), (a1, a2));
+            }
+        }
+    }
+
+    /// How fast the block decoder is against the one before, on a sound like a pipe's (a tone with some noise):
+    /// `cargo test --release pack::tests::speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn speed_of_the_block_decoder() {
+        let frames = 4_000_000;
+        let quiet = noise(frames, 5);
+        let samples: Vec<i16> = (0..frames).map(|i| ((i as f64 * 0.05).sin() * 9000.0) as i16 + quiet[i] / 64).collect();
+        let encoded = encode(&samples);
+        let mut out = vec![0i16; frames];
+        for (name, old) in [("before", true), ("now", false), ("before", true), ("now", false)] {
+            let start = std::time::Instant::now();
+            for _ in 0..5 {
+                let (mut pos, mut p1, mut p2) = (0, 0, 0);
+                for piece in out.chunks_mut(BLOCK) {
+                    pos = if old { block_as_before(&encoded, pos, &mut p1, &mut p2, piece, 1) } else { block(&encoded, pos, &mut p1, &mut p2, piece, 1) }.unwrap();
+                }
+            }
+            let seconds = start.elapsed().as_secs_f64() / 5.0;
+            assert_eq!(out, samples);
+            println!("{name}: {:.0} MB/s of cache, {:.0} MB/s of samples ({:.1} bits a sample)", encoded.len() as f64 / 1e6 / seconds, frames as f64 * 2.0 / 1e6 / seconds, encoded.len() as f64 * 8.0 / frames as f64);
+        }
+        // The same into memory never written before, as a load does: what the system takes to give the pages
+        let start = std::time::Instant::now();
+        for _ in 0..5 {
+            let mut fresh = vec![0i16; frames];
+            let (mut pos, mut p1, mut p2) = (0, 0, 0);
+            for piece in fresh.chunks_mut(BLOCK) {
+                pos = block(&encoded, pos, &mut p1, &mut p2, piece, 1).unwrap();
+            }
+            assert_eq!(fresh[frames - 1], samples[frames - 1]);
+        }
+        let seconds = start.elapsed().as_secs_f64() / 5.0;
+        println!("now, into new memory: {:.0} MB/s of cache, {:.0} MB/s of samples", encoded.len() as f64 / 1e6 / seconds, frames as f64 * 2.0 / 1e6 / seconds);
     }
 
     #[test]

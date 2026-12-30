@@ -22,7 +22,8 @@ internal sealed partial class ScoreWriterPage
     /// Every save of a canto's music (Ctrl+S, «Salva», «Fatto ›») hands it to the canto at once (3 Dec 2026, user: «ho fatto
     /// salva» in the editor and the canto still had the old notes: «Salva» wrote only the working copy).
     /// </summary>
-    private readonly Func<string, Task>? _saved;
+    /// <remarks>Its answer: null = the canto has it, else why not.</remarks>
+    private readonly Func<string, Task<string?>>? _saved;
 
     /// <summary>Opened on a canto's music from the canto editor: «Fatto ›» goes back to that canto.</summary>
     private readonly bool ForCanto;
@@ -75,6 +76,7 @@ internal sealed partial class ScoreWriterPage
     /// <summary>«Apri recenti…»: the last scores and cantos, one button each, newest first.</summary>
     private async Task OpenRecent()
     {
+        if (await OnlyTheCanto()) return;
         var recent = Recent();
         if (recent.Count == 0)
         {
@@ -141,9 +143,11 @@ internal sealed partial class ScoreWriterPage
                 root != null ? L.T("Questa è la cartella dei Canti: controlla il nome e premi «Salva qui». Poi lo prepari come canto, dici in quali momenti si canta e la Liturgia lo trova.") : null) is not { } path)
             return false;
         string? old = _ed.FilePath;
-        if (!await WriteTo(path)) return false;
-        if (old != null && !string.Equals(Path.GetFullPath(old), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) && File.Exists(old)
-            && (CantoLibrary.IsInside(old, ScoresFolder) || (root != null && CantoLibrary.IsInside(old, root))))
+        if (!await WriteTo(() => path)) return false;
+        // Only a score that went into the archive has moved: «Salva con nome…» on a stick or on the PC is a copy, the original stays
+        // (30 Dec 2026: it was deleted)
+        if (old != null && root != null && CantoLibrary.IsInside(path, root) && !string.Equals(Path.GetFullPath(old), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) && File.Exists(old)
+            && (CantoLibrary.IsInside(old, ScoresFolder) || CantoLibrary.IsInside(old, root)))
         {
             try { File.Delete(old); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AudioLoadLog.AppendError("vecchia partitura non tolta", ex); }
@@ -166,6 +170,6 @@ internal sealed partial class ScoreWriterPage
     {
         Directory.CreateDirectory(start);
         return TouchFilePicker.Open(Owner, new PickRequest(title, PickMode.Save, [extension])
-            { Root = root ?? CantoLibrary.Root(_session.Settings), Start = start, Name = SafeName(_ed.Score.Title) + suffix + extension, Hint = hint });
+            { Root = root ?? CantoLibrary.Root(_session.Settings), Start = start, Name = SafeName(_ed.Score.Title) + suffix + extension, RootHint = hint });
     }
 }

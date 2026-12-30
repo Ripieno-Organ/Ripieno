@@ -62,7 +62,7 @@ internal sealed class CantiPage
     public Action<string, Func<string, Task>>? WriteNew { get; set; }
 
     /// <summary>«Modifica nell'Editor partiture» of the canto editor: the window opens «Scrivi» on the music file, «Fatto ›» calls back with it.</summary>
-    public Action<string, Func<string, Task>>? EditInScrivi { get; set; }
+    public Action<string, Func<string, Task<string?>>>? EditInScrivi { get; set; }
 
     /// <summary>The music written in «Scrivi» set up as a canto, as an imported file (the canto editor opens on it).</summary>
     public Task TakeWritten(string music) => Import(music);
@@ -665,6 +665,9 @@ internal sealed class CantiPage
     }
 
     internal void CloseEditorForComparison() => CloseEditor();
+
+    /// <summary>Before the page goes away (another organ, Ripieno closed): the canto open with changes asks as its «Chiudi» does. False = stay.</summary>
+    internal async Task<bool> CanLeave() => _editor is not { Editing.Dirty: true } editor || await editor.Close();
 
     private void CloseEditor()
     {

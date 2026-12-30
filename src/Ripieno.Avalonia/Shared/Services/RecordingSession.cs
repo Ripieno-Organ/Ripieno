@@ -74,6 +74,13 @@ public sealed class RecordingSession
         var problems = new List<string>();
         var elapsed = _audio.Elapsed;
         string? wav = _audio.Stop();
+        // The card started again in the middle of the take closed the file: what is in it is kept, and said (30 Dec 2026: the take
+        // came out with no sound and without a word)
+        if (wav == null && _basePath != null && File.Exists(_basePath + ".wav"))
+        {
+            wav = _basePath + ".wav";
+            problems.Add(L.T("Audio incompleto: ") + L.T("la scheda audio si è fermata o riaperta durante la registrazione."));
+        }
         if (_audio.Failure != null) problems.Add(L.T("Audio incompleto: ") + _audio.Failure.Message);
         double midiSeconds = _midi.Stop();
         if (midiSeconds > 0 && elapsed == TimeSpan.Zero) elapsed = TimeSpan.FromSeconds(midiSeconds);
@@ -95,14 +102,37 @@ public sealed class RecordingSession
     public Task<RecordingResult> StopAsync()
     {
         var halted = Halt();
-        return Task.Run(() => Produce(halted));
+        var making = Task.Run(() => Produce(halted));
+        Making = making;
+        return making;
     }
+
+    /// <summary>The files of the last take being made: Ripieno waits for it before it closes.</summary>
+    public Task Making { get; private set; } = Task.CompletedTask;
 
     private RecordingResult Produce(Halted halted)
     {
         var (elapsed, wav, midiSeconds, video, problems) = halted;
         var files = new List<string>();
         double endSeconds = Math.Max(elapsed.TotalSeconds, midiSeconds);
+        // The notes and the score first, quick to write: closing Ripieno while the film is being made does not lose them
+        var written = new List<string>();
+        int notes = _midi.NoteCount;
+        var take = TakeOf(endSeconds);
+        if (_options.Midi && _basePath != null && notes > 0)
+        {
+            string mid = _basePath + ".mid";
+            try
+            {
+                MidiRecorder.Save(mid, take.Notes, take.Stops, take.Bpm, take.Beats, take.BeatUnit, _organName, _manualNames, take.End);
+                written.Add(mid);
+            }
+            catch (IOException ex) { problems.Add(L.T("MIDI non salvato: ") + ex.Message); }
+        }
+
+        var score = new List<string>();
+        if (_basePath != null && notes > 0) WriteScore(take, score, problems);
+
         string? mp4 = video == null ? null : FinishVideo(video, wav, elapsed.TotalSeconds, problems);
 
         if (wav != null)
@@ -124,21 +154,9 @@ public sealed class RecordingSession
             else { try { File.Delete(wav); } catch (IOException) { } }
         }
 
-        int notes = _midi.NoteCount;
-        var take = TakeOf(endSeconds);
-        if (_options.Midi && _basePath != null && notes > 0)
-        {
-            string mid = _basePath + ".mid";
-            try
-            {
-                MidiRecorder.Save(mid, take.Notes, take.Stops, take.Bpm, take.Beats, take.BeatUnit, _organName, _manualNames, take.End);
-                files.Add(mid);
-            }
-            catch (IOException ex) { problems.Add(L.T("MIDI non salvato: ") + ex.Message); }
-        }
-
+        files.AddRange(written);
         if (mp4 != null) files.Add(mp4);
-        if (_basePath != null && notes > 0) WriteScore(take, files, problems);
+        files.AddRange(score);
 
         string level = double.IsNegativeInfinity(_audio.PeakDb) ? L.T("silenzio") : L.F("picco del mix {0:+0.0;-0.0} dB", _audio.PeakDb);
         string clip = _audio.ClippedSamples == 0 ? L.T("nessuna saturazione") : L.F("{0:N0} campioni saturati (distorsione): abbassa il volume", _audio.ClippedSamples);
@@ -182,7 +200,7 @@ public sealed class RecordingSession
         string audio = FormatText(options.AudioFormat);
         string notes = options.Midi ? L.T(", le note suonate (MIDI) e la partitura") : L.T(" e la partitura delle note suonate");
         string folder = string.IsNullOrWhiteSpace(options.Folder) ? AudioRecorder.Folder : options.Folder;
-        return L.F("«Solo audio»: registro {0}{1}.\n«Video e audio»: il VIDEO della finestra di Ripieno con il suono dentro (MP4), senza file audio a parte.\n\nSi ferma premendo di nuovo «Registra», oppure da sola se esci dalla schermata dell'organo (pagina iniziale, editor, un altro organo); le schede della console non la fermano.\n\nI file vanno in {2}. Si cambia in Impostazioni › Registrazione e altro.", audio, notes, folder);
+        return L.F("«Solo audio»: registro {0}{1}.\n«Video e audio»: il VIDEO della finestra di Ripieno con il suono dentro (MP4), senza file audio a parte.\n\nSi ferma premendo di nuovo «Registra», oppure da sola se esci dalla schermata dell'organo (pagina iniziale, editor, un altro organo); le schede della console non la fermano.\n\nI file vanno in {2}. Si cambia in Impostazioni › Cartelle.", audio, notes, folder);
     }
 
     public static string LeftTheOrgan => L.T("Sei uscito dalla schermata dell'organo: la registrazione si è fermata qui.");
@@ -325,7 +343,7 @@ public sealed record RecordingResult(TimeSpan Elapsed, IReadOnlyList<string> Fil
         try
         {
             if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{Files[0]}\"");
-            else Process.Start(new ProcessStartInfo(Path.GetDirectoryName(Files[0])!) { UseShellExecute = true });
+            else SystemOpen.Try(Path.GetDirectoryName(Files[0])!);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

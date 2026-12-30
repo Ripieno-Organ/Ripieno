@@ -1,5 +1,7 @@
 using System.IO;
+using Ripieno.Avalonia.Pages;
 using Ripieno.Player.Engine.Loading;
+using Ripieno.Player.Engine.Loading.Composition;
 using Ripieno.Player.Engine.Loading.Import;
 using Ripieno.Player.Services;
 
@@ -79,6 +81,28 @@ public sealed class HomeOrganActionsTests : IDisposable
         Assert.False(File.Exists(cache));
     }
 
+    /// <summary>
+    /// 28 Dec 2026, review of the question on the tuning at a Hauptwerk import: the answer of an import left half-made
+    /// waits for the archives that complete it (that import asks nothing), and the last answer, also given by Esc,
+    /// writes nothing at all.
+    /// </summary>
+    [Fact]
+    public void The_tuning_answer_of_a_half_made_import_waits_for_its_end_and_the_last_answer_changes_nothing()
+    {
+        var settings = new PlayerSettings();
+        var waiting = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        string half = Path.Combine(_dir, "Azzio.ripieno-parziale"), whole = Path.Combine(_dir, "Azzio" + WholeOrganPack.Extension);
+        OrganImportFlow.ApplyTuning(settings, waiting, new ImportResult(ImportOutcome.Incomplete, half, "", []), true, null);
+        Assert.True(waiting["azzio"]);
+        OrganImportFlow.ApplyTuning(settings, waiting, new ImportResult(ImportOutcome.Done, whole, "", []), null, null);
+        Assert.Empty(waiting);
+
+        OrganImportFlow.ApplyTuning(settings, waiting, new ImportResult(ImportOutcome.Done, whole, "", []), false, null);
+        OrganImportFlow.ApplyTuning(settings, waiting, new ImportResult(ImportOutcome.Failed, null, "", []), true, null);
+        Assert.Empty(waiting);
+        Assert.Empty(settings.OrganAudios);
+    }
+
     /// <summary>7 Dec 2026, review: an organ imported into another organ folder can read its sounds from this cache.</summary>
     [Fact]
     public void A_cache_another_folder_s_organ_reads_its_sounds_from_is_not_deleted()
@@ -132,6 +156,21 @@ public sealed class HomeOrganActionsTests : IDisposable
         finally { (PlayerSettings.ReadOnly, LibraryPrefs.ReadOnly) = (was, prefsWas); }
     }
 
+    /// <summary>30 Dec 2026, user: a composition made in Fourier can be taken to the phone.</summary>
+    [Fact]
+    public void A_composition_offers_its_Fourier_and_always_opens_with_its_samples()
+    {
+        string composition = Path.Combine(_dir, "Piccolo" + OrganComposition.Extension), plain = Path.Combine(_dir, "a.organ");
+        File.WriteAllText(composition, "{}");
+        File.WriteAllText(plain, "[Organ]");
+        Assert.Null(OrganImportFlow.SoundsOf(plain));
+        var sounds = OrganImportFlow.SoundsOf(composition)!;
+        Assert.True(sounds.CanMake(CacheKind.FourierFaithful));
+        Assert.False(sounds.Has(CacheKind.FourierFaithful));
+        Assert.Equal((composition, CacheKind.Samples), (sounds.Resolve(null).Path, sounds.Resolve(null).Kind));
+        Assert.Equal(composition, sounds.Resolve(CacheKind.FourierFaithful).Path);
+    }
+
     [Fact]
     public void The_loaded_organ_is_not_removed()
     {
@@ -152,7 +191,32 @@ public sealed class HomeOrganActionsTests : IDisposable
         Assert.False(OrganImportFlow.LoadsDirectly([gz]));
         Assert.False(OrganImportFlow.LoadsDirectly([plain, zipped]));
         Assert.False(OrganImportFlow.LoadsDirectly([Path.Combine(_dir, "set.rar")]));
-        Assert.Equal("Organi e archivi|" + string.Join(";", OrganImportFlow.Patterns) + "|Tutti i file|*.*", OrganImportFlow.WindowsFilter);
+    }
+
+    [Fact]
+    public void Files_chosen_together_can_be_joined_and_separated()
+    {
+        IReadOnlyList<string> a = ["a.rar"], b = ["b.rar", "b.r00"], c = ["c.organ"], mix = ["m" + OrganComposition.Extension];
+        IReadOnlyList<IReadOnlyList<string>> all = [mix, a, b, c];
+        Assert.False(OrganImportFlow.CanJoin([a]));
+        Assert.False(OrganImportFlow.CanJoin([a, mix]));
+        Assert.True(OrganImportFlow.CanJoin([a, b]));
+        var joined = OrganImportFlow.Join(all, [b, a]);
+        Assert.Equal(3, joined.Count);
+        Assert.Equal(["a.rar", "b.rar", "b.r00"], joined[1]);
+        Assert.False(OrganImportFlow.CanSplit(b));   // volumes of one archive are one file
+        var apart = OrganImportFlow.Split(joined, [joined[1]]);
+        Assert.Equal(["m" + OrganComposition.Extension, "a.rar", "b.rar", "c.organ"], apart.Select(g => g.Single()));
+        // The compositions last: the organs they need are in by then
+        Assert.Equal([a, b, c, mix], OrganImportFlow.InOrder(all));
+    }
+
+    [Fact]
+    public void The_system_window_offers_both_cases_where_names_have_case()
+    {
+        Assert.Equal(["*.zip"], SystemFilePicker.PatternsFor(["*.zip"], caseMatters: false));
+        Assert.Equal(["*.zip", "*.ZIP"], SystemFilePicker.PatternsFor(["*.zip"], caseMatters: true));
+        Assert.Contains("*" + OrganComposition.Extension, OrganImportFlow.Patterns);
     }
 
     [Fact]

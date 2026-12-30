@@ -44,5 +44,6 @@ public sealed class OrganSettingsSnapshot
         live.Themed = old.Themed;
         live.MainConsole = old.MainConsole;
         live.HomeShowsLastUse = old.HomeShowsLastUse;
+        live.CouplerBar = old.CouplerBar;
     }
 }

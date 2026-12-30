@@ -128,6 +128,13 @@ internal static class ThemeShots
             return 0;
         }
 
+        // --pomelli-telefono: the knobs of the Android app (PhoneKnobs), into src\Ripieno.Android\Pomelli. No organ needed.
+        if (args.Contains("--pomelli-telefono"))
+        {
+            PhoneKnobs.Make(outDir, say);
+            return 0;
+        }
+
         // --marchio: the mark alone, large on a see-through ground (web site, picture of the YouTube channel)
         if (args.Contains("--marchio"))
         {
@@ -609,17 +616,25 @@ internal static class ThemeShots
             }
             say($"rust3d vivo: {Rust3DView.Card}; prima immagine sullo schermo dopo {clock.ElapsedMilliseconds} ms dall'apertura della finestra");
             // turned all round: every step waits for its picture to be on screen
-            var times = new List<double>();
-            for (int step = 1; step <= 120; step++)
+            foreach (var (name, quality) in new[] { ("tutto acceso", Quality3D.Full), ("leggera", Quality3D.Light) })
             {
-                int before = view.Shown;
-                clock.Restart();
-                view.Yaw = step * 3;
-                while (view.Shown == before && clock.ElapsedMilliseconds < 2000) await Task.Delay(1);
-                times.Add(clock.Elapsed.TotalMilliseconds);
+                view.Quality = quality;
+                await Task.Delay(700);
+                var times = new List<double>();
+                for (int step = 1; step <= 120; step++)
+                {
+                    int before = view.Shown;
+                    clock.Restart();
+                    view.Yaw = step * 3;
+                    while (view.Shown == before && clock.ElapsedMilliseconds < 2000) await Task.Delay(1);
+                    times.Add(clock.Elapsed.TotalMilliseconds);
+                }
+                say($"rust3d vivo: {name}, girando, {view.DebugState}");
+                times.Sort();
+                await Task.Delay(1000);
+                say("rust3d vivo: " + name + ", vista ferma, " + view.DebugState);   // the whole size again, however few points it turned with
+                say($"rust3d vivo: {name}, giro completo in 120 passi, per immagine mediana {times[60]:0.0} ms, la più lenta {times[^1]:0.0} ms (con l'attesa dello schermo)");
             }
-            times.Sort();
-            say($"rust3d vivo: giro completo in 120 passi, per immagine mediana {times[60]:0.0} ms, la più lenta {times[^1]:0.0} ms (con l'attesa dello schermo)");
             view.Yaw = 25;
             foreach (int midi in new[] { 60, 64, 67 }) console.Press(1, midi, true);
             for (int k = 0; k < console.KnobCount; k += 3) console.Pull(k, true);
@@ -634,7 +649,7 @@ internal static class ThemeShots
                 say($"rust3d vivo: la finestra mostra {seen.Count} colori diversi: {(seen.Count > 40 ? "ok" : "VUOTA")}");
                 if (seen.Count <= 40) failed = 1;
             }
-            else say("rust3d vivo: Windows non ha dato l'immagine della finestra");
+            else say("rust3d vivo: il sistema non ha dato l'immagine della finestra");
             // the window made much wider and lower, as going to full screen: the organ must keep its shape
             int shownBefore = view.Shown;
             window.Width = 1700; window.Height = 500;

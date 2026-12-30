@@ -85,7 +85,7 @@ public static partial class ThemeTextures
     private const int OakFormat = 1;
 
     private static string OakFile(Color colour, double contrast, bool vertical) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "Cache", $"rovere-{OakFormat}",
+        Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "Cache", $"rovere-{OakFormat}",
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{colour.R:X2}{colour.G:X2}{colour.B:X2}-{contrast:0.###}-{(vertical ? "v" : "o")}.bgra"));
 
     private static byte[] MakeOak(Color colour, double contrast, bool vertical, int w, int h)

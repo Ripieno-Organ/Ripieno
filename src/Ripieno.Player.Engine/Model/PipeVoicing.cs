@@ -36,7 +36,24 @@ public sealed class PipeVoicing
     /// <summary>«Intonazione fine» of the whole organ, under each rank's own; null = as measured.</summary>
     public FineVoicing? OrganFine { get; set; }
 
-    public bool IsEmpty => OrganFine is not { IsNone: false } && Ranks.Values.All(r => r.IsNone && r.Pipes.Values.All(p => p.IsNone) && r.Fine is not { IsNone: false });
+    /// <summary>The loudest and the quietest a whole division can be set (the bar's slider).</summary>
+    public const float DivisionMinDb = -18f, DivisionMaxDb = 6f;
+
+    /// <summary>
+    /// Loudness of a whole division in dB (the index of its keyboard in the ODF's manuals, <see cref="OrganRanks.DivisionOfRank"/>),
+    /// on top of its ranks' and pipes' own: GrandOrgue's «Coupler Manuals and Volume» (29 Dec 2026). Only those moved are kept.
+    /// </summary>
+    public Dictionary<int, float> Divisions { get; set; } = new();
+
+    public float DivisionDb(int division) => Divisions.GetValueOrDefault(division);
+
+    public void SetDivision(int division, float gainDb)
+    {
+        gainDb = Math.Clamp(MathF.Round(gainDb * 2f) / 2f, DivisionMinDb, DivisionMaxDb);
+        if (gainDb == 0f) Divisions.Remove(division); else Divisions[division] = gainDb;
+    }
+
+    public bool IsEmpty => Divisions.Count == 0 && OrganFine is not { IsNone: false } && Ranks.Values.All(r => r.IsNone && r.Pipes.Values.All(p => p.IsNone) && r.Fine is not { IsNone: false });
 
     /// <summary>What a live rank is voiced by: its own fine voicing on top of the organ's.</summary>
     public FineVoicing FineOf(int rank) => (OrganFine ?? new FineVoicing()).Plus(Ranks.TryGetValue(rank, out var r) ? r.Fine : null);
@@ -89,10 +106,19 @@ public sealed class PipeVoicing
     /// </summary>
     public (float[] Gain, float[] Cents) ToArrays(OrganRanks ranks)
     {
-        if (Ranks.Values.All(r => r.IsNone && r.Pipes.Values.All(p => p.IsNone))) return ([], []);
+        if (Divisions.Count == 0 && Ranks.Values.All(r => r.IsNone && r.Pipes.Values.All(p => p.IsNone))) return ([], []);
         var gain = new float[ranks.TotalPipes];
         var cents = new float[ranks.TotalPipes];
         Array.Fill(gain, 1f);
+        // The division first: a rank voiced by itself then takes its own level on top of it
+        var division = new float[ranks.Ranks.Count];
+        for (int index = 0; index < ranks.Ranks.Count; index++)
+        {
+            division[index] = ranks.DivisionOfRank[index] is >= 0 and var d ? DivisionDb(d) : 0f;
+            if (division[index] == 0f) continue;
+            var rank = ranks.Ranks[index];
+            Array.Fill(gain, MathF.Pow(10f, division[index] / 20f), rank.FirstGlobalPipe, rank.Rank.Pipes.Count);
+        }
         foreach (var (index, r) in Ranks)
         {
             if (index < 0 || index >= ranks.Ranks.Count) continue;
@@ -100,7 +126,7 @@ public sealed class PipeVoicing
             for (int p = 0; p < rank.Rank.Pipes.Count; p++)
             {
                 var own = r.Pipes.GetValueOrDefault(p + 1);
-                float db = r.GainDb + (own?.GainDb ?? 0f), c = r.Cents + (own?.Cents ?? 0f);
+                float db = division[index] + r.GainDb + (own?.GainDb ?? 0f), c = r.Cents + (own?.Cents ?? 0f);
                 gain[rank.FirstGlobalPipe + p] = MathF.Pow(10f, db / 20f);
                 cents[rank.FirstGlobalPipe + p] = c;
             }

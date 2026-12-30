@@ -88,6 +88,10 @@ internal static partial class Shots
             ("riquadro - premi un tasto", () => Over(MidiKeyLearnBox.Content(new MidiKeyLearning(bare, L.F("Tastiera {0}", 2)), _ => { }, listen: false))),
             // «Carica nuovo organo»: the page while the cache is made, the folder question, the bin, «Registra»
             ("importazione", () => new PageHost(ImportPreview().View)),
+            ("riquadro - non serve scompattare", () => Over(TouchChoice.AskContent(OrganImportFlow.NoUnpackingTitle, OrganImportFlow.NoUnpackingText,
+                [L.T("Va bene")], _ => { }, tick: TouchChoice.NeverAgain()))),
+            ("riquadro - più organi da importare", () => Over(ImportListBox.Content(
+                [[@"D:\Scaricati\Pibrac.zip"], [@"D:\Scaricati\Nordheim_Part1.rar", @"D:\Scaricati\Nordheim_Part2.rar"], [@"D:\Scaricati\Demo italiana.ripienoComposizione"]], _ => { }))),
             ("riquadro - dove metto la cache", () =>
             {
                 string[] folders = [@"C:\Users\organista\Documents\Ripieno\Organi", @"E:\Organi Ripieno"];
@@ -113,6 +117,8 @@ internal static partial class Shots
         var firstKitKeys = Ripieno.Player.Themes.KeyboardTheme.Kits[0];
         await KeyboardGarbage(silent, silent.Organ!.Manuals[^1], "tastiere di prova in prospettiva",
             Ripieno.Player.Themes.PedalboardTheme.Kits.First(p => p.Kit == firstKitKeys.PerspectiveLook), firstKitKeys);
+        // RIPIENO_SCATTI_SOLO=<part of a name>: only those pages (a page checked again without drawing all the others)
+        string? only = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_SOLO");
         // --organo <file>: the organ is really loaded (sound card and MIDI opened, nothing played) and its page drawn too
         OrganSession? session = null;
         if (organ != null)
@@ -128,7 +134,7 @@ internal static partial class Shots
             pages = [.. pages,
                 ("impostazioni di caricamento - analisi", () => { var (view, report) = LoadOptionsPage.Measuring(session.Organ!.Name, () => { }); report(0.62); return new PageHost(view); }),
                 ("impostazioni di caricamento", () => new PageHost(new LoadOptionsPage(file, session.Organ!.Name, plan, settings.LoadFor(organ).Copy(), free, _ => { }, _ => { }, () => { },
-                    variants: OrganRemoval.IsCache(organ) ? Ripieno.Player.Engine.Loading.Import.OrganVariants.Of(organ) : null).View))];
+                    variants: OrganImportFlow.SoundsOf(organ)).View))];
             pages = [.. pages, ("organo con barre e metronomo", () =>
             {
                 var dock = new DockPanel();
@@ -167,6 +173,7 @@ internal static partial class Shots
                 pages = [.. pages, ("impostazioni organo - aspetto", () => new PageHost(new OrganSettingsPage(session, () => { }, hasOwn, _ => { }).View)),
                     ("impostazioni organo - intonazione", () => new PageHost(new OrganSettingsPage(session, () => { }, hasOwn, _ => { }, OrganSettingsTab.Voicing).View)),
                     ("impostazioni organo - ripristino", () => new PageHost(new OrganSettingsPage(session, () => { }, hasOwn, _ => { }, OrganSettingsTab.Reset).View)),
+                    ("impostazioni organo - tastiere", () => new PageHost(new OrganSettingsPage(session, () => { }, hasOwn, _ => { }, OrganSettingsTab.Keyboards).View)),
                     ("impostazioni organo - schermi", () => new PageHost(new OrganSettingsPage(session, () => { }, hasOwn, _ => { }, OrganSettingsTab.Screens).View)),
                     ("impostazioni organo - suono", () => new PageHost(new OrganSettingsPage(session, () => { }, hasOwn, _ => { }, OrganSettingsTab.Sound).View))];
             }
@@ -180,7 +187,7 @@ internal static partial class Shots
                 int panel = p;
                 pages = [.. pages, ("console originale " + panel, () => new PageHost(new Ripieno.Player.Controls.GoPanelView(session, panel)))];
             }
-            await PanelGarbage(session);
+            if (string.IsNullOrEmpty(only)) await PanelGarbage(session);
             // Every themed console of the WPF program, drawn by the same shared file (ThemedConsole.Drawing.cs)
             foreach (var theme in Ripieno.Player.Themes.ConsoleTheme.BuiltIn)
                 pages = [.. pages, ("console - " + theme.Name, () => new PageHost(new Ripieno.Player.Controls.ThemedConsole(session, theme, theme.Orientation) { ShowKeyboards = true }))];
@@ -201,15 +208,16 @@ internal static partial class Shots
                 return new PageHost(new Ripieno.Player.Controls.ThemedConsole(session, kitTheme, kitTheme.Orientation)
                     { ShowKeyboards = true, KeyLook = firstKit, Pedals = Ripieno.Player.Themes.PedalboardTheme.Kits.First(p => p.Kit == firstKit.PerspectiveLook) });
             })];
-            await ConsoleGarbage(session);
-            await KeyboardGarbage(session, session.Organ!.Manuals[^1], "tastiere");
-            if (session.Organ.Odf.HasPedals)
+            if (string.IsNullOrEmpty(only))
+            {
+                await ConsoleGarbage(session);
+                await KeyboardGarbage(session, session.Organ!.Manuals[^1], "tastiere");
+            }
+            if (string.IsNullOrEmpty(only) && session.Organ!.Odf.HasPedals)
                 foreach (var pedals in Ripieno.Player.Themes.PedalboardTheme.Flat)
                     await KeyboardGarbage(session, session.Organ.Manuals[0], "pedaliera " + pedals.Name, pedals);
         }
         pages = [.. pages, .. ImportPages(), .. ScoreWriterPages(bare), .. ReadPages()];   // Shots.Import.cs, Shots.ScoreWriter.cs
-        // RIPIENO_SCATTI_SOLO=<part of a name>: only those pages (a page checked again without drawing all the others)
-        string? only = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_SOLO");
         if (string.IsNullOrEmpty(only) || only.Contains("leggere", StringComparison.OrdinalIgnoreCase)) await BookChecks(folder);
         foreach (var (name, make) in pages)
             foreach (var (width, height) in sizes)
@@ -220,11 +228,12 @@ internal static partial class Shots
                 Console.WriteLine(file);
             }
         await FilmWorks(folder);
-        if (session != null) await EscWorks(settings, session);
+        if (session != null) await EscWorks(settings, session, folder);
         session?.Unload();
         session?.Dispose();
         await BoxesWork();
         await ImportWorks();   // Shots.Import.cs
+        { await ImportManyWorks(); await ImportRealWorks(folder); await WideListWorks(); }   // Shots.ImportMany.cs
         await ScoreWriterWorks(bare);   // Shots.ScoreWriterWorks.cs
     }
 
@@ -276,7 +285,7 @@ internal static partial class Shots
     }
 
     /// <summary>Esc on the «Impostazioni organo» page of a real window goes back to the console, as its «‹ Torna alla console» button.</summary>
-    private static async Task EscWorks(PlayerSettings settings, OrganSession session)
+    private static async Task EscWorks(PlayerSettings settings, OrganSession session, string folder)
     {
         var window = new MainWindow(settings)
         {
@@ -294,6 +303,37 @@ internal static partial class Shots
         window.RaiseEvent(new global::Avalonia.Input.KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.Escape });
         bool stays = window.Shown == console;
         Console.WriteLine($"Esc sulle Impostazioni organo: {(back ? "torna alla console" : "RESTA")}, sulla console: {(stays ? "resta" : "CAMBIA")}: {(back && stays ? "ok" : "SBAGLIATO")}");
+        // The couplers' bar in the real page: it takes its row when turned on and gives it back (the organ's choice is not written)
+        var row = global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Controls.CouplerBar>().First();
+        bool hidden = !row.IsVisible;
+        session.Do(o => { o.AddedCouplersInUse = true; o.CouplerChoices.First(c => c.Shift > 0).Set(true); foreach (var c in o.CouplerChoices.Where(c => c.Shift == 0).Where((_, i) => i % 3 == 0)) c.Set(true); });
+        int scale = int.TryParse(Environment.GetEnvironmentVariable("RIPIENO_SCATTI_SCALA"), out int twice) && twice > 1 ? twice : 1;
+        await Task.Delay(4000);   // the woods of the console too
+        bool shown = row.IsVisible && row.Bounds.Height > 30;
+        void Take(string name)
+        {
+            using var picture = new RenderTargetBitmap(new PixelSize((int)window.Bounds.Width * scale, (int)window.Bounds.Height * scale), new Vector(96 * scale, 96 * scale));
+            picture.Render((Control)window.Content!);
+            picture.Save(Path.Combine(folder, name));
+        }
+        Take("console con le unioni.png");
+        session.Do(o => { o.GeneralCancel(); o.AddedCouplersInUse = false; });
+        await Task.Delay(300);
+        Console.WriteLine($"barra delle unioni nella pagina: {(hidden && shown && !row.IsVisible ? "ok" : "SBAGLIATO")}");
+        // The audio started again with the organ open (another card, «Applica e riavvia l'audio»): the voicing must follow
+        if (session.Engine != null && session.Divisions() is [var first, ..])
+        {
+            string voicing = session.VoicingNow();
+            int pipe = Array.IndexOf(session.VoicingRanks!.DivisionOfRank.ToArray(), first.Division) is var rank and >= 0 ? session.VoicingRanks.Ranks[rank].FirstGlobalPipe : 0;
+            session.SetDivisionVolume(first.Division, -12, save: false);
+            float before = session.Engine.VoicingGainOf(pipe);
+            var old = session.Engine;
+            await Task.Run(session.StartAudio);
+            float after = session.Engine?.VoicingGainOf(pipe) ?? 0;
+            Console.WriteLine($"audio riavviato a organo aperto, i volumi restano: {(!ReferenceEquals(old, session.Engine) && before < 0.9f && before == after ? "ok" : "SBAGLIATO")} ({before:0.###} -> {after:0.###})");
+            session.RestoreVoicing(voicing);
+        }
+        else Console.WriteLine("audio riavviato a organo aperto: NON PROVATO, la scheda non è aperta");
         window.Close();
     }
 

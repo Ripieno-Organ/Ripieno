@@ -72,7 +72,7 @@ internal static class ComposeCheck
             Console.WriteLine($"{src.Odf.ChurchName} ({cache})");
             for (int m = 0; m < src.Odf.Manuals.Count; m++)
                 Console.WriteLine($"  {(src.IsPedal(m) ? "pedale" : "manuale")} {m} {src.Odf.Manuals[m].Name}: "
-                    + string.Join(" | ", src.Odf.Manuals[m].Stops.Where(s => src.Ranks.LinksOf(s).Any()).Select(s => s.Name)));
+                    + string.Join(" | ", src.Odf.Manuals[m].Stops.Where(s => src.Ranks.LinksOf(s).Any()).Select(s => s.Name + (src.HasSound(s) ? "" : " (senza suoni)"))));
         }
         return 0;
     }

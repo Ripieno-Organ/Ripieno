@@ -97,7 +97,7 @@ internal sealed class PieceFolders(string? root, IReadOnlyCollection<string> kin
         start != null && Directory.Exists(start) && !(byMoments && Inside(start, root)) ? start : root != null && Directory.Exists(root) ? root : null;
 
     private bool IsRoot(string folder) =>
-        root != null && folder.TrimEnd('\\').Equals(Path.GetFullPath(root).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+        root != null && folder.TrimEnd('\\', '/').Equals(Path.GetFullPath(root).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Where «‹ Indietro» leads from <paramref name="folder"/>: the folder above, or null = the PC's list (from the archive's
@@ -118,8 +118,7 @@ internal sealed class PieceFolders(string? root, IReadOnlyCollection<string> kin
         if (root == null) return false;
         try
         {
-            string p = Path.GetFullPath(path).TrimEnd('\\'), r = Path.GetFullPath(root).TrimEnd('\\');
-            return p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
+            return SongFolders.IsInside(path, root);   // the owner, with this system's separator (27 Dec 2026: «\» was never found on Linux)
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException) { return false; }
     }
@@ -219,6 +218,18 @@ internal sealed class PieceFolders(string? root, IReadOnlyCollection<string> kin
             .OrderBy(d => Path.GetFileName(d), StringComparer.CurrentCultureIgnoreCase)
             .Select(d => (L.T(Path.GetFileName(d)), d));
 
+    /// <summary>
+    /// A disk to show: on Linux and macOS .NET lists every mount, the system's own too (/proc, /sys, /snap/…: dozens, 27 Dec
+    /// 2026); only the computer's disk and what the user plugged in or mounted are shown.
+    /// </summary>
+    internal static bool IsUsersDisk(string root) =>
+        OperatingSystem.IsWindows() || root == "/" || new[] { "/media/", "/run/media/", "/mnt/", "/Volumes/" }.Any(p => root.StartsWith(p, StringComparison.Ordinal));
+
+    /// <summary>What a disk's tile says: «Disco C: Dati · 120 GB liberi», «Disco Volume · 741 GB liberi», «Disco di sistema».</summary>
+    internal static string DiskText(bool network, string name, string label, long freeBytes) =>
+        L.F(network ? "Rete {0}" : "Disco {0}", name) + (label.Length > 0 ? " " + label : "")
+        + (freeBytes >= 0 ? L.F("  ·  {0} liberi", SizeText.Of(freeBytes)) : "");
+
     /// <summary>The usual folders, the disks of this PC (mapped network drives as «Rete Z:») and the network folders remembered.</summary>
     private static IEnumerable<(string Name, string Path)> Places()
     {
@@ -228,32 +239,44 @@ internal sealed class PieceFolders(string? root, IReadOnlyCollection<string> kin
             (L.T("Desktop"), Environment.SpecialFolder.DesktopDirectory),
             (L.T("Musica"), Environment.SpecialFolder.MyMusic),
         };
+        // Off Windows the disk opens on bin, dev, etc…: the user's own folder has a place of its own (29 Dec 2026)
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!OperatingSystem.IsWindows() && home.Length > 0 && Directory.Exists(home)) yield return (L.T("Cartella personale"), home);
         foreach (var (name, special) in usual)
         {
             string p = Environment.GetFolderPath(special);
             if (p.Length > 0 && Directory.Exists(p)) yield return (name, p);
         }
-        string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        string downloads = Ripieno.Core.Io.UserFolders.Downloads;
         if (Directory.Exists(downloads)) yield return (L.T("Download"), downloads);
-        foreach (var drive in DriveInfo.GetDrives())
+        foreach (var drive in DriveInfo.GetDrives().Where(d => IsUsersDisk(d.Name)))
         {
             bool ready;
             string label = "";
-            try { ready = drive.IsReady; if (ready) label = drive.VolumeLabel; }
+            long free = -1;
+            // Off Windows the label IS the mount point again: the name alone says it (Disk.NameOfRoot: «Volume», «di sistema»)
+            try { ready = drive.IsReady; if (ready) { if (OperatingSystem.IsWindows()) label = drive.VolumeLabel; free = drive.AvailableFreeSpace; } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ready = false; }
-            if (ready) yield return (L.F(drive.DriveType == DriveType.Network ? "Rete {0}" : "Disco {0}", drive.Name.TrimEnd('\\')) + (label.Length > 0 ? " " + label : ""), drive.RootDirectory.FullName);
+            if (ready) yield return (DiskText(drive.DriveType == DriveType.Network, Ripieno.Core.Io.Disk.NameOfRoot(drive.Name), label, free), drive.RootDirectory.FullName);
         }
         // Not checked here: a server switched off would hold the window for seconds; opening it says so
         foreach (string place in NetworkPlaces.Remembered())
             yield return ("🌐  " + place.TrimStart('\\'), place);
     }
 
-    /// <summary>Pieces inside the folder and its subfolders; stops at 999 so a whole disk does not hang the count.</summary>
-    public (int Count, bool Capped) Count(string folder)
+    /// <summary>
+    /// Pieces inside the folder and its subfolders; stops at 999 so a whole disk does not hang the count. Null when the
+    /// reading broke off before any was found: «(0 brani)» would be false (29 Dec 2026, Ubuntu: a home of 185 pieces said 0).
+    /// </summary>
+    public (int Count, bool Capped)? Count(string folder)
     {
-        int n = MomentIn(folder) is { } moment ? PiecesOfMoment(moment).Count : Under(folder, _ => true).Count;
-        return (n, n >= Cap);
+        bool whole = true;
+        int n = MomentIn(folder) is { } moment ? PiecesOfMoment(moment).Count : Under(folder, _ => true, out whole).Count;
+        return n == 0 && !whole ? null : (n, n >= Cap);
     }
+
+    /// <summary>The folder is the archive of the canti or inside it.</summary>
+    public bool InRoot(string folder) => root != null && Inside(folder, root);
 
     /// <summary>
     /// «Solo preferiti»: the starred pieces inside the folder and its subfolders, by name (which are starred is
@@ -282,8 +305,11 @@ internal sealed class PieceFolders(string? root, IReadOnlyCollection<string> kin
     private const int Cap = 999;
 
     // The wanted pieces under a folder that pass `keep`, at most Cap of them: a whole disk must not hang the picker
-    private List<string> Under(string folder, Func<string, bool> keep)
+    private List<string> Under(string folder, Func<string, bool> keep) => Under(folder, keep, out _);
+
+    private List<string> Under(string folder, Func<string, bool> keep, out bool whole)
     {
+        whole = true;
         var found = new List<string>();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
         try
@@ -295,7 +321,7 @@ internal sealed class PieceFolders(string? root, IReadOnlyCollection<string> kin
                     if (found.Count >= Cap) break;
                 }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { whole = false; }
         return found;
     }
 }

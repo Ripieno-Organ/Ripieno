@@ -9,11 +9,31 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// What a hold is counted in: a whole number of pages on every system this runs on (4, 16 or 64 KiB pages).
+/// What a hold is counted in: one page of the system. It must be the real page, never a bigger round number: the
+/// range given to the system is widened to whole grains, and off Windows a grain of 64 KiB reached past the mapping
+/// of the array itself, where nothing is mapped, so `mlock` refused the whole range (ENOMEM; first real Linux,
+/// 27 Dec 2026). Windows: 4 KiB on every processor Ripieno runs on.
 #[cfg(windows)]
-const GRAIN: usize = 4096;
+fn grain() -> usize {
+    4096
+}
+
+/// The system's own page (4 KiB on a PC, 16 KiB on some ARM): asked once.
 #[cfg(not(windows))]
-const GRAIN: usize = 65536;
+fn grain() -> usize {
+    use std::sync::atomic::AtomicUsize;
+    static PAGE: AtomicUsize = AtomicUsize::new(0);
+    let known = PAGE.load(Ordering::Relaxed);
+    if known != 0 {
+        return known;
+    }
+    unsafe extern "C" {
+        fn getpagesize() -> i32;
+    }
+    let page = usize::try_from(unsafe { getpagesize() }).ok().filter(|p| p.is_power_of_two()).unwrap_or(4096);
+    PAGE.store(page, Ordering::Relaxed);
+    page
+}
 
 static ON: AtomicBool = AtomicBool::new(false);
 static LOCKED: AtomicU64 = AtomicU64::new(0);
@@ -41,7 +61,7 @@ fn grains(ptr: *const u8, bytes: usize) -> std::ops::Range<usize> {
         return 0..0;
     }
     let from = ptr as usize;
-    from / GRAIN..(from + bytes - 1) / GRAIN + 1
+    from / grain()..(from + bytes - 1) / grain() + 1
 }
 
 /// Keeps `bytes` at `ptr` in RAM until `release` is called with the same two. Never from the audio thread.
@@ -62,8 +82,8 @@ pub fn hold(ptr: *const u8, bytes: usize) {
             continue;
         }
         if !run.is_empty() {
-            let size = run.len() * GRAIN;
-            let locked = os::lock(run.start * GRAIN, size);
+            let size = run.len() * grain();
+            let locked = os::lock(run.start * grain(), size);
             (if locked { &LOCKED } else { &REFUSED }).fetch_add(size as u64, Ordering::Relaxed);
             for r in run.clone() {
                 held.get_mut(&r).unwrap().1 = locked;
@@ -95,8 +115,8 @@ pub fn release(ptr: *const u8, bytes: usize) {
             continue;
         }
         if !run.is_empty() {
-            let size = run.len() * GRAIN;
-            os::unlock(run.start * GRAIN, size);
+            let size = run.len() * grain();
+            os::unlock(run.start * grain(), size);
             LOCKED.fetch_sub(size as u64, Ordering::Relaxed);
         }
         run = if free { g..g + 1 } else { g + 1..g + 1 };
@@ -156,12 +176,45 @@ mod os {
 mod os {
     use std::ffi::c_void;
 
+    use std::ffi::c_ulong;
+    use std::sync::Once;
+
+    /// `struct rlimit`: two `rlim_t`, an unsigned long on Linux, Android and macOS.
+    #[repr(C)]
+    struct Limit {
+        now: c_ulong,
+        most: c_ulong,
+    }
+
+    #[cfg(target_os = "macos")]
+    const RLIMIT_MEMLOCK: i32 = 6;
+    #[cfg(not(target_os = "macos"))]
+    const RLIMIT_MEMLOCK: i32 = 8;
+
     unsafe extern "C" {
         fn mlock(address: *const c_void, size: usize) -> i32;
         fn munlock(address: *const c_void, size: usize) -> i32;
+        fn getrlimit(resource: i32, limit: *mut Limit) -> i32;
+        fn setrlimit(resource: i32, limit: *const Limit) -> i32;
+    }
+
+    /// The most a process may lock is a limit of the user (`ulimit -l`, 8 MB on Ubuntu): the part of it the process
+    /// is allowed to take by itself is taken once, before the first lock. Beyond it the system refuses and the
+    /// refused bytes are counted by the caller: the starts are then only memory like any other.
+    /// To lock a whole organ the user raises it: a line «@audio - memlock unlimited» in /etc/security/limits.conf.
+    fn take_the_room_allowed() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| unsafe {
+            let mut limit = Limit { now: 0, most: 0 };
+            if getrlimit(RLIMIT_MEMLOCK, &mut limit) == 0 && limit.now < limit.most {
+                limit.now = limit.most;
+                let _ = setrlimit(RLIMIT_MEMLOCK, &limit);
+            }
+        });
     }
 
     pub fn lock(address: usize, size: usize) -> bool {
+        take_the_room_allowed();
         unsafe { mlock(address as *const c_void, size) == 0 }
     }
 
@@ -176,6 +229,8 @@ mod tests {
 
     #[test]
     fn memory_held_twice_stays_locked_until_the_last_hold_goes() {
+        const GRAIN: usize = 65536; // several pages on every system
+        assert_eq!(GRAIN % grain(), 0);
         let memory = vec![1u8; GRAIN * 8];
         let (ptr, before) = (memory.as_ptr(), numbers().0);
         hold(ptr, memory.len());
@@ -188,5 +243,17 @@ mod tests {
         assert!(numbers().0 - before >= GRAIN as u64 && numbers().0 - before < locked);
         release(unsafe { ptr.add(GRAIN) }, GRAIN);
         assert_eq!(numbers().0, before);
+    }
+
+    /// Only whole pages that hold the memory itself are given to the system: one byte is one page, never its neighbours.
+    #[test]
+    fn a_hold_never_reaches_past_the_pages_of_its_memory() {
+        let page = grain();
+        assert!(page.is_power_of_two() && page >= 4096);
+        let at = (7 * page + 5) as *const u8;
+        assert_eq!(grains(at, 1), 7..8);
+        assert_eq!(grains(at, page - 5), 7..8);
+        assert_eq!(grains(at, page - 4), 7..9);
+        assert_eq!(grains(std::ptr::null(), 10), 0..0);
     }
 }

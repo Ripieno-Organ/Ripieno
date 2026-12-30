@@ -23,6 +23,17 @@ public class GoPipe
     public int LoopCrossfadeLength { get; set; }
     public int ReleaseCrossfadeLength { get; set; }
 
+    /// <summary>
+    /// The wind a Hauptwerk organ gives this pipe (<see cref="GoWind"/>): the id of the compartment it draws from (0 = none),
+    /// the air it takes in kg/s at <see cref="WindAtInches"/> (0 = at its compartment's own pressure), and how much of the
+    /// wind's pitch and loudness it follows (1 = all).
+    /// </summary>
+    public int WindCompartment { get; set; }
+    public double WindFlow { get; set; }
+    public double WindAtInches { get; set; }
+    public double WindPitchShare { get; set; } = 1;
+    public double WindLevelShare { get; set; } = 1;
+
     // Additional attacks and releases
     public List<GoPipeAttack> Attacks { get; private set; } = new();
     public List<GoPipeRelease> Releases { get; private set; } = new();

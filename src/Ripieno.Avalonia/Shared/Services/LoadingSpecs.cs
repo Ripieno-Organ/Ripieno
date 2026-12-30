@@ -33,6 +33,7 @@ public static class LoadingSpecs
             _ => L.T("solo se la memoria non basta, senza perdita"),
         }));
         rows.Add((CacheLabel, Cache(settings, path, promisedBytes)));
+        rows.Add((DiskLabel, Disk(settings, path)));
         if (channels > 0) rows.Add((L.T("Casse"), Speakers(settings, path, channels)));
         return rows;
     }
@@ -57,6 +58,31 @@ public static class LoadingSpecs
     }
 
     public static string CacheLabel => L.T("Cache");
+
+    public static string DiskLabel => L.T("Disco");
+
+    /// <summary>
+    /// The disk the samples are read from: the cache's when the organ has one, else the organ's own (28 Dec 2026, user:
+    /// «disco, modello, tipo e velocità» while the organ loads). What the disk is comes from <see cref="Ripieno.Core.Io.DiskDevice"/>,
+    /// the one owner; the speed is added by the page while it reads (<see cref="DiskWithSpeed"/>).
+    /// </summary>
+    public static string Disk(PlayerSettings settings, string path) =>
+        Ripieno.Core.Io.DiskDevice.Text(settings.LoadFor(path).WholeOrganCache && OrganSession.PackageOf(path) is { } package ? package : path);
+
+    /// <summary>Under this the speed is not said: the first moments say nothing.</summary>
+    private const double SpeedAfterSeconds = 1;
+
+    /// <summary>
+    /// The disk row with the speed of the load so far: the bytes taken from the disk over the time gone. It is the speed of
+    /// the LOAD (the cache is decoded as it is read), not the most the disk can give: said so, or a fast disk looks broken.
+    /// Once the files are read (the live stops are being prepared) the last speed stays.
+    /// </summary>
+    public static string DiskWithSpeed(string disk, LoadProgress? progress, TimeSpan elapsed, string shown)
+    {
+        if (progress == null || progress.ReadBytes <= 0 || elapsed.TotalSeconds < SpeedAfterSeconds) return disk;
+        if (progress.Preparing || progress.FilesDone >= progress.FilesTotal) return shown.Length > 0 ? shown : disk;
+        return disk + " · " + L.F("{0} MB/s di caricamento", (progress.ReadBytes / 1e6 / elapsed.TotalSeconds).ToString("0", L.Culture));
+    }
 
     /// <summary>
     /// The «Cache» row. The cache holds the whole organ at the highest quality (every microphone, 24 bit, stereo); a loading

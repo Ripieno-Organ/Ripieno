@@ -460,6 +460,12 @@ public sealed partial class OrganSession
     /// <summary>The stops the hymn on the stand draws (memorised in the canto or the repertoire), null = automatic.</summary>
     public string[]? HymnSavedStops => _hymnSavedStops;
 
+    /// <summary>The stops just memorised for the canto on the stand: the ones it draws when it starts again, without laying it out again.</summary>
+    public void RememberHymnStops(string[] stops)
+    {
+        if (_hymn != null) _hymnSavedStops = stops;
+    }
+
     /// <summary>The stops drawn now, as "manual|stop" (noise, effects and read-only switches left out): what "Memorizza registri" keeps.</summary>
     /// <summary>A stop the organist draws: not a noise (also by name: sets that carry them as plain stops), a switch or an effect.</summary>
     private static bool Playable(Engine.Model.StopControl s) => HymnRegistration.Playable(s);

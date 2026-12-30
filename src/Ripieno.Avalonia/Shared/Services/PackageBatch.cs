@@ -82,7 +82,7 @@ public sealed class PackageBatch
                     using var pack = WholeOrganPack.FindIn(packageFolders, organ, name, out _);
                     if (pack == null) jobs.Add(new PackageJob(Path.GetFileNameWithoutExtension(organ), organ, null));
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException or InvalidOperationException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or ArgumentException or InvalidOperationException)
                 {
                     AudioLoadLog.AppendError("organo non letto per il pacchetto " + organ, ex);
                 }
@@ -188,7 +188,7 @@ public sealed class PackageBatch
                 if (_current == null || await _current.Finished) Made.Add(job.Name);
                 else Failed.Add(job.Name + L.T(": la cache non è stata scritta (vedi il registro)"));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException or InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or ArgumentException or InvalidOperationException)
             {
                 AudioLoadLog.AppendError("pacchetto non creato " + job.Name, ex);
                 Failed.Add(job.Name + ": " + ex.Message);

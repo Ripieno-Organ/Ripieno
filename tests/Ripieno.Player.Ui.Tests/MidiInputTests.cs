@@ -37,6 +37,14 @@ public class MidiInputTests
     }
 
     [Fact]
+    public void On_Linux_a_keyboard_plugged_in_again_keeps_its_name()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Assert.Equal(RtMidiIn.StableName("Tastiera:Tastiera MIDI 1 24:0"), RtMidiIn.StableName("Tastiera:Tastiera MIDI 1 28:0"));
+        Assert.Equal("Tastiera:Tastiera MIDI 1", RtMidiIn.StableName("Tastiera:Tastiera MIDI 1 24:0"));
+    }
+
+    [Fact]
     public void A_note_is_played_by_the_router_on_the_manual_of_its_device_and_told_afterwards()
     {
         var (midi, organ, heard) = Playing();

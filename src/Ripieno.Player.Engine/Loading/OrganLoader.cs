@@ -10,8 +10,10 @@ namespace Ripieno.Player.Engine.Loading;
 /// <param name="DiskBytesDone">Size of the files read so far; with <paramref name="DiskBytesTotal"/> it gives a steady
 /// progress (a long release file weighs a hundred attacks, so counting files makes the estimate jump).</param>
 /// <param name="ReserveBytes">RAM the PC keeps free: the loading stops when the free RAM falls under it.</param>
+/// <param name="ReadBytes">Bytes really taken from the disk so far (from the cache: what these choices read of it, not the
+/// size of the files it stands for): over the time gone it is the speed of the load the page shows beside the disk.</param>
 public sealed record LoadProgress(int FilesDone, int FilesTotal, long BytesLoaded, string CurrentRank, long DiskBytesDone = 0, long DiskBytesTotal = 0,
-    long ReserveBytes = 0, int PrepDone = 0, int PrepTotal = 0)
+    long ReserveBytes = 0, int PrepDone = 0, int PrepTotal = 0, long ReadBytes = 0)
 {
     /// <summary>Share of the bar that reading the files takes when the organ also has live pipes to prepare (their tables are the long part).</summary>
     private const double ReadShare = 0.1;
@@ -99,12 +101,26 @@ public sealed class LoadedOrgan
 /// <param name="DiskBytes">Bytes read: the files, or what was really taken from the organ's cache.</param>
 /// <param name="AnalysisSeconds">Release extension, loop smoothing and the analysis of the set.</param>
 /// <param name="Steps">Where the time after the read went, step by step (the analysis is the part after «|»).</param>
-public sealed record LoadTimings(double ReadSeconds, long DiskBytes, double AnalysisSeconds, string Steps = "")
+/// <param name="DiskSeconds">Of the read, the time the threads waited for the disk, all of them added up (from the organ's cache only; 0 = not measured).</param>
+/// <param name="DecodeSeconds">Of the read, the time the threads spent decoding what the disk gave, all of them added up.</param>
+/// <param name="Threads">Threads the read may use at once: the sums above are to be divided by it to compare them with <paramref name="ReadSeconds"/>.</param>
+public sealed record LoadTimings(double ReadSeconds, long DiskBytes, double AnalysisSeconds, string Steps = "",
+    double DiskSeconds = 0, double DecodeSeconds = 0, int Threads = 0)
 {
     public double DiskMegabytesPerSecond => ReadSeconds > 0 ? DiskBytes / 1e6 / ReadSeconds : 0;
 
+    /// <summary>
+    /// What the disk alone gave while it was asked, in MB/s: the bytes over the time waited for it on one thread's clock
+    /// (the sum of the threads divided by their number). The speed of the load is lower: the cache is decoded as it is read.
+    /// </summary>
+    public double DiskAloneMegabytesPerSecond => DiskSeconds > 0 && Threads > 0 ? DiskBytes / 1e6 / (DiskSeconds / Threads) : 0;
+
+    /// <summary>Where the read went, when measured: «di cui disco 3.1 s, decodifica 28.4 s, altro 9.3 s sommati su 8 thread».</summary>
+    private string ReadParts => DiskSeconds + DecodeSeconds <= 0 || Threads <= 0 ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"; di cui disco {DiskSeconds:0.0} s, decodifica {DecodeSeconds:0.0} s, altro {Math.Max(0, ReadSeconds * Threads - DiskSeconds - DecodeSeconds):0.0} s sommati su {Threads} thread, il disco da solo {DiskAloneMegabytesPerSecond:0} MB/s");
+
     public override string ToString() => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-        $"caricato in {ReadSeconds + AnalysisSeconds:0.0} s: lettura {ReadSeconds:0.0} s ({DiskBytes / 1e9:0.00} GB, {DiskMegabytesPerSecond:0} MB/s), analisi {AnalysisSeconds:0.0} s{(Steps.Length > 0 ? " [" + Steps + "]" : "")}");
+        $"caricato in {ReadSeconds + AnalysisSeconds:0.0} s: lettura {ReadSeconds:0.0} s ({DiskBytes / 1e9:0.00} GB, {DiskMegabytesPerSecond:0} MB/s{ReadParts}), analisi {AnalysisSeconds:0.0} s{(Steps.Length > 0 ? " [" + Steps + "]" : "")}");
 }
 
 /// <summary>
@@ -210,6 +226,7 @@ public static class OrganLoader
         else
             _ = Task.Run(() => Interlocked.Exchange(ref diskTotal, MicrophoneSelection.FileSizes(files.Keys).Values.Sum()));
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        var readClock = WholeOrganPack.ReadClock;
 
         // The PC is watched all along (9 Nov 2026, Litomysl froze a 16 GB PC): when its free RAM drops under the reserve the
         // garbage is collected once and, if that is not enough, the loading stops. Never a frozen PC.
@@ -332,7 +349,8 @@ public static class OrganLoader
                     }
                     int n = Interlocked.Increment(ref done);
                     if (n % 64 == 0 || n == files.Count)
-                        progress?.Report(new LoadProgress(n, files.Count, Interlocked.Read(ref bytes), file.Value, Interlocked.Read(ref diskBytes), Interlocked.Read(ref diskTotal), reserve, 0, liveTotal));
+                        progress?.Report(new LoadProgress(n, files.Count, Interlocked.Read(ref bytes), file.Value, Interlocked.Read(ref diskBytes), Interlocked.Read(ref diskTotal), reserve, 0, liveTotal,
+                            pack != null ? pack.BytesRead + (demand?.CacheBytesRead ?? 0) : Interlocked.Read(ref diskBytes)));
                 });
         }
         catch (OperationCanceledException) when (pcFull && !cancel.IsCancellationRequested)
@@ -386,6 +404,8 @@ public static class OrganLoader
         }
 
         double readSeconds = clock.Elapsed.TotalSeconds;
+        // (the clock is the process's: another organ read at the same moment would be counted too; a load is one at a time)
+        var (diskSeconds, decodeSeconds) = (WholeOrganPack.ReadClock.Disk - readClock.Disk, WholeOrganPack.ReadClock.Decode - readClock.Decode);
         // From a cache: what was really taken from it (one microphone of three, only the starts), not the size of the files it stands for
         long readBytes = pack != null ? pack.BytesRead + (demand?.CacheBytesRead ?? 0) : diskBytes;
         if (!string.IsNullOrEmpty(compression.CacheFolder)) SampleCache.DeleteStale(compression.CacheFolder, TimeSpan.FromDays(60));
@@ -450,7 +470,7 @@ public static class OrganLoader
                 SampleBytes = bytes,
                 CompressedFiles = compressed,
                 Warnings = warnings,
-                Timings = new LoadTimings(readSeconds, readBytes, 0),
+                Timings = new LoadTimings(readSeconds, readBytes, 0, "", diskSeconds, decodeSeconds, Environment.ProcessorCount),
                 PackWriter = packWriter,
                 Demand = demand,
                 DemandUnavailable = compression.OnDemand && demand == null,
@@ -542,7 +562,7 @@ public static class OrganLoader
                     if (PerspectiveAnalyzer.MixChecked) simulation.Mix = PerspectiveAnalyzer.CheckMix(simulation, leftOut.Groups, organRanks, Recorded, cancel);
                 }
                 Lap("verifica");
-                organ.Timings = new LoadTimings(readSeconds, readBytes, clock.Elapsed.TotalSeconds, laps.ToString());
+                organ.Timings = new LoadTimings(readSeconds, readBytes, clock.Elapsed.TotalSeconds, laps.ToString(), diskSeconds, decodeSeconds, Environment.ProcessorCount);
             }
             if (backgroundAnalysis) organ.AnalysisTask = Task.Run(Analyse, cancel);
             else Analyse();
@@ -671,6 +691,7 @@ public static class OrganLoader
         // itself (15 Dec 2026, Pibrac Fourier: 150 MB of 570 the process took were this, held and empty)
         if (tablesMade > 0) SystemMemory.GiveBack(aggressive: true);
         int rankIndex = 0;
+        var windOfPipes = new List<WindNetwork.Pipe>();
         foreach (var r in organRanks.Ranks)
         {
             var rank = r.Rank;
@@ -679,7 +700,12 @@ public static class OrganLoader
             int w = Math.Clamp(rank.WindchestGroupIndex - 1, 0, windchests - 1);
             var wg = odf.WindchestGroups.Count > 0 ? odf.WindchestGroups[w] : new GoWindchestGroup();
             for (int p = 0; p < rank.Pipes.Count; p++)
+            {
                 pipes.Add(BuildPipe(odf, wg, w, rank, r.FirstMidiNote, rank.Pipes[p], p, baseDir, samples, live));
+                var gp = rank.Pipes[p];
+                // A noise draws no wind
+                windOfPipes.Add(noise != GoNoiseKind.None ? default : new WindNetwork.Pipe(gp.WindCompartment, gp.WindFlow, gp.WindAtInches, gp.WindPitchShare, gp.WindLevelShare));
+            }
             for (int p = firstOfRank; p < pipes.Count; p++)
                 if (pipes[p] is { } ps)
                 {
@@ -722,6 +748,7 @@ public static class OrganLoader
             OwnBlower = ownBlower,
             SyntheticStopActions = syntheticStopActions,
             OwnStopActions = ownStopActions,
+            Wind = OwnWind(odf.Wind, windOfPipes),
         };
     }
 
@@ -759,6 +786,19 @@ public static class OrganLoader
     /// ";RipienoNoise=" marker of the stops that play it, else guessed from the stop or rank name
     /// for organs converted elsewhere ("Noises: Blower", "Special: TrackerMan KeyOn noise").
     /// </summary>
+    /// <summary>The wind the organ file carries (a conversion from Hauptwerk), as the engine takes it; null = the classic wind.</summary>
+    private static OrganWind? OwnWind(GoWind? wind, List<WindNetwork.Pipe> pipes)
+    {
+        if (wind == null) return null;
+        return new WindNetwork
+        {
+            Compartments = wind.Compartments.Select(c => new WindNetwork.Compartment(c.Id, c.VolumeM3, c.PressureInches, c.Weighted)).ToList(),
+            Linkages = wind.Linkages.Select(l => new WindNetwork.Linkage(l.From, l.To, l.FlowKgPerSecond, l.AtInches, l.Open)).ToList(),
+            FlatCents = wind.FlatCents,
+            FlatAtFlowShare = wind.FlatAtFlowShare,
+        }.Shapes(pipes);
+    }
+
     internal static GoNoiseKind[] NoiseKinds(GoOrgan odf, OrganRanks ranks)
     {
         var kinds = new GoNoiseKind[ranks.Ranks.Count];
@@ -878,6 +918,8 @@ public static class OrganLoader
             Releases = releases.ToArray(),
             Gain = amplitude * MathF.Pow(10f, gainDb / 20f),
             PitchCents = odf.PitchTuning + wg.PitchTuning + rank.PitchTuning + pipe.PitchTuning,
+            OwnPitchCents = pipe.PitchTuning,
+            KeptPitchCents = wg.PitchTuning + rank.PitchTuning,
             AcceptsRetuning = rank.AcceptsRetuning && pipe.AcceptsRetuning,
             Windchest = windchest,
             MidiKey = midiKey,

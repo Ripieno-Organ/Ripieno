@@ -109,7 +109,7 @@ internal static class MemoryBarText
     /// <summary>Where GrandOrgue keeps its files, when it is installed: the place to start looking.</summary>
     public static string? GrandOrgueFolder()
     {
-        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        string documents = Ripieno.Core.Io.UserFolders.Documents;
         return new[] { Path.Combine(documents, "GrandOrgue", "Data"), Path.Combine(documents, "GrandOrgue") }.FirstOrDefault(Directory.Exists);
     }
 }

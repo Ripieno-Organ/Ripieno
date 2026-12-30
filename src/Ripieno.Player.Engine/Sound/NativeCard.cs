@@ -36,6 +36,21 @@ public sealed unsafe class NativeCard : IDisposable
         }
     }
 
+    /// <summary>
+    /// The card plays at this rate and the engine renders at its own (<see cref="EngineRates"/>): the callback gives the
+    /// card's. After <see cref="Channels"/>, before the stream starts. What <see cref="Read"/> gives and
+    /// <see cref="WriteExtra"/> takes stays at the engine's rate. Throws when the pair of rates cannot be done.
+    /// </summary>
+    public int CardRate
+    {
+        set
+        {
+            if (value == _engine.SampleRate) return;
+            if (!NativeAudio.CardRates(_card, _engine.SampleRate, value))
+                throw new InvalidOperationException($"il motore a {_engine.SampleRate} Hz non si porta a {value} Hz");
+        }
+    }
+
     /// <summary>What is played is kept (two seconds at most) for <see cref="Read"/>.</summary>
     public bool Tapped { set => NativeAudio.ripieno_card_tap(_card, value ? 1 : 0); }
 

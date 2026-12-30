@@ -58,10 +58,17 @@ public sealed partial class AudioLoadLog
             string top = string.Join(", ", programs.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {Gb(kv.Value)}"));
             string samples = sampleBytes >= 0 ? $" (campioni {Gb(sampleBytes)}, il resto {Gb(Math.Max(0, mine - sampleBytes))})" : "";
             AppendNote("memoria " + when, $"Ripieno {Gb(mine)}{samples}, heap .NET {Gb(GC.GetTotalMemory(false))}; "
-                + $"PC: libera {Gb(SystemMemory.AvailableBytes())} su {Gb(SystemMemory.TotalBytes())}; programmi più pesanti: {top}");
+                + $"PC: libera {Gb(SystemMemory.AvailableBytes())} su {Gb(SystemMemory.TotalBytes())}{OtherPrograms}{top}");
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or IOException) { }
     }
+
+    /// <summary>What opens, in a memory line, the list of the other programs on the PC: the last thing of the line.</summary>
+    private const string OtherPrograms = "; programmi più pesanti: ";
+
+    /// <summary>A line of the log as it may leave the PC: without the names of the other programs open.</summary>
+    public static string WithoutOtherPrograms(string line) =>
+        line.IndexOf(OtherPrograms, StringComparison.Ordinal) is var at and >= 0 ? line[..at] : line;
 
     /// <summary>Last-resort handlers: whatever escapes a thread is logged before the process dies.</summary>
     public static void HookProcess()

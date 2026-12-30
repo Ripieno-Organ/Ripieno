@@ -170,6 +170,12 @@ impl Engine {
             None => ask(wgpu::InstanceDescriptor::new_without_display_handle_from_env()).map_err(|e| format!("no graphics card for the 3D: {e}"))?,
         };
         let info = adapter.get_info();
+        // What the picture cannot do without, asked before anything is made (as Bevy and Ruffle do): the places of the
+        // parts reach the vertex stage in a storage buffer, which an old OpenGL (3.3, ES 3.0) does not have. Said in
+        // words here; otherwise the card refuses later with a text nobody can read.
+        if !adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::VERTEX_STORAGE) {
+            return Err(format!("the graphics card is too old for the 3D ({}, {:?}): no storage buffers in the vertex stage", info.name, info.backend));
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ripieno-3d"),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
@@ -267,12 +273,14 @@ impl Engine {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
-                // the depth of the picture itself, drawn first: the contact shading reads its neighbours in it
+                // the depth of the picture itself, drawn first: the contact shading reads its neighbours in it, texel by
+                // texel, as plain numbers (28 Dec 2026: «textureLoad from depth textures is not supported in GLSL», and
+                // without Vulkan the 3D was black)
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
@@ -463,6 +471,9 @@ impl Engine {
             errors,
         };
         engine.clear();
+        // A shader or a pipeline the card's own language cannot say (28 Dec 2026: OpenGL and the depth read) is refused
+        // while it is made: told now as the reason the 3D does not start, never left as a black picture.
+        engine.take_errors().map_err(|e| format!("the graphics card cannot draw the 3D ({}, {:?}): {e}", info.name, info.backend))?;
         Ok(engine)
     }
 

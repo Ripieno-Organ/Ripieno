@@ -36,6 +36,34 @@ public sealed class OrganRanks
             }
         }
         TotalPipes = pipe;
+        DivisionOfRank = Divisions(odf);
+    }
+
+    /// <summary>
+    /// The division each rank belongs to (the index of its keyboard in the ODF's manuals; -1 = none): the first keyboard
+    /// with a sounding stop that plays it, the manuals of the console before the others and the pedalboard after them,
+    /// so a rank the pedal borrows stays with the manual it stands on. Noises and ranks no stop plays have none.
+    /// The one owner of «which pipes are a division» (29 Dec 2026, the volumes of the divisions in the couplers' bar).
+    /// </summary>
+    public IReadOnlyList<int> DivisionOfRank { get; }
+
+    private int[] Divisions(GoOrgan odf)
+    {
+        var of = new int[Ranks.Count];
+        Array.Fill(of, -1);
+        var console = ConsoleKeyboards.Of(odf).Where(i => i >= 0 && i < odf.Manuals.Count).ToList();
+        bool Pedal(int manual) => odf.HasPedals && manual == 0;
+        var order = console.Where(m => !Pedal(m))
+            .Concat(Enumerable.Range(0, odf.Manuals.Count).Where(m => !Pedal(m) && !console.Contains(m)))
+            .Concat(odf.HasPedals && odf.Manuals.Count > 0 ? [0] : Array.Empty<int>());
+        foreach (int manual in order)
+            foreach (var stop in odf.Manuals[manual].Stops)
+            {
+                if (stop.NoiseKind != GoNoiseKind.None) continue;
+                foreach (var link in LinksOf(stop))
+                    if (of[link.RankIndex] < 0) of[link.RankIndex] = manual;
+            }
+        return of;
     }
 
     public List<EffectiveRank> Ranks { get; } = new();

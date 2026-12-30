@@ -48,9 +48,51 @@ public static class SystemMemory
     {
         var mode = aggressive ? GCCollectionMode.Aggressive : GCCollectionMode.Forced;
         GC.Collect(2, mode, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
-        GC.Collect(2, mode, blocking: true, compacting: true);
+        // An organ leaves in a chain: the finalizer of the native organ lets go of its samples, whose own finalizers let go of
+        // their arrays, so two passes left 450 MB behind (29 Dec 2026). Again until a pass gives nothing more
+        for (int pass = 0; pass < 5; pass++)
+        {
+            long before = GC.GetTotalMemory(false);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, mode, blocking: true, compacting: true);
+            if (pass > 0 && before - GC.GetTotalMemory(false) < 1 << 20) break;
+        }
+        ReturnNativeRest();
     }
+
+    /// <summary>
+    /// What the native engine freed and the system's allocator keeps aside for the next time: asked to give it back. 29 Dec 2026,
+    /// Azzio closed eleven times: 25 MB in use, yet the program held 845 MB, 112 after asking. The same call for each system
+    /// (Android has none: its C library knows neither).
+    /// </summary>
+    private static void ReturnNativeRest()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var optimize = new HeapOptimize { Version = 1 };
+                HeapSetInformation(0, HeapOptimizeResources, ref optimize, (nuint)Marshal.SizeOf<HeapOptimize>());   // 0 = every heap
+            }
+            else if (OperatingSystem.IsLinux()) _ = malloc_trim(0);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { } // another C library than glibc
+    }
+
+    private const int HeapOptimizeResources = 3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HeapOptimize
+    {
+        public uint Version, Flags;
+    }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool HeapSetInformation(nint heap, int what, ref HeapOptimize value, nuint size);
+
+    [DllImport("libc")]
+    private static extern int malloc_trim(nuint pad);
 
     // --- Windows ---
 

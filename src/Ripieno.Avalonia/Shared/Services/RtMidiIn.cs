@@ -32,7 +32,7 @@ internal sealed unsafe class RtMidiIn : IDisposable
         delegate* unmanaged[Cdecl]<double, byte*, nuint, void*, void> callback, void* user);
     [DllImport(Library)] private static extern void rtmidi_in_cancel_callback(Wrapper* device);
 
-    /// <summary>The input ports by the names RtMidi gives them, in port order.</summary>
+    /// <summary>The input ports in port order, by names that stay the same when a keyboard is plugged in again.</summary>
     public static List<string> PortNames()
     {
         var device = Create();
@@ -40,7 +40,7 @@ internal sealed unsafe class RtMidiIn : IDisposable
         {
             var names = new List<string>();
             uint count = rtmidi_get_port_count(device);
-            for (uint i = 0; i < count; i++) names.Add(PortName(device, i));
+            for (uint i = 0; i < count; i++) names.Add(StableName(PortName(device, i)));
             return names;
         }
         finally
@@ -48,6 +48,14 @@ internal sealed unsafe class RtMidiIn : IDisposable
             rtmidi_in_free(device);
         }
     }
+
+    /// <summary>
+    /// On Linux RtMidi ends the name with the ALSA numbers of the port («Digital Keyboard:Digital Keyboard MIDI 1 24:0»), given in the
+    /// order things are plugged in: a manual bound to that name lost its keyboard the next time (27 Dec 2026). Two equal
+    /// keyboards are told apart by MidiDeviceNames.MakeUnique, as on Windows.
+    /// </summary>
+    internal static string StableName(string name) =>
+        OperatingSystem.IsLinux() ? System.Text.RegularExpressions.Regex.Replace(name, @" \d+:\d+$", "") : name;
 
     private static Wrapper* Create()
     {

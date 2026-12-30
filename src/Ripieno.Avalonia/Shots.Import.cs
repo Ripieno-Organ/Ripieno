@@ -133,6 +133,19 @@ internal static partial class Shots
             window.GetVisualDescendants().OfType<Button>().Last(b => Equals(b.Content, text) && b.IsEffectivelyVisible)
                 .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
+        // «Non serve scompattare»: «Va bene» alone goes on and keeps nothing, with the tick on it is kept
+        var kept = new List<bool>();
+        foreach (bool tick in new[] { false, true })
+        {
+            bool off = false;
+            var notice = TouchChoice.TellUntilTicked(window, Ripieno.Player.Services.OrganImportFlow.NoUnpackingTitle, Ripieno.Player.Services.OrganImportFlow.NoUnpackingText, () => off = true);
+            await Task.Delay(100);
+            window.GetVisualDescendants().OfType<CheckBox>().Last(c => c.IsEffectivelyVisible).IsChecked = tick;
+            Press(window, L.T("Va bene"));
+            kept.Add(await notice && off == tick);
+        }
+        Console.WriteLine($"avviso con la spunta: senza {kept[0]}, con {kept[1]}: {(kept.All(k => k) ? "ok" : "SBAGLIATO")}");
+
         // The scan page: a rectangle, shown alone, read
         string output = Path.Combine(ScanOutput, "prova-" + Guid.NewGuid().ToString("N"));
         var asked = ScanCropperPage.AskPages(window, [SamplePage("Magnificat", 5)], output, "Magnificat.png");

@@ -63,8 +63,9 @@ public class BuildNoisesStep : IConversionStep
         {
             // The blower (the one named so first), plus a looped room noise named so (Szczecinek's Ambient.wav). Not every
             // always-on candidate: Friesach/Giubiasco list drawstop clicks and BlankLoop placeholders that way, Veendam a
-            // tremulant noise (8 Dec 2026)
-            var always = blowers.Where(b => b.Attack != null).DistinctBy(b => b.Attack!.Id)
+            // tremulant noise (8 Dec 2026). The knock of a tremulant's lever is never one (27 Dec 2026, Prudhoe Methodist: it passed
+            // for the blower, and Ripieno did not give the organ its own)
+            var always = blowers.Where(b => b.Attack != null && (IsNamedBlower(b.Attack) || !IsNamed(b.Attack, SaysTremulant))).DistinctBy(b => b.Attack!.Id)
                 .OrderBy(b => IsNamedBlower(b.Attack) ? 0 : 1).ToList();
             foreach (var b in always) context.LogInfo("Rumore sempre acceso: " + Describe(b.Attack!));
             if (always.Count > 0)
@@ -275,6 +276,8 @@ public class BuildNoisesStep : IConversionStep
 
     /// <summary>A pipe whose switch, rank or sample is called a blower: it becomes «Rumore: elettroventilatore» before the others.</summary>
     private bool IsNamedBlower(HwObject? pipe) => IsNamed(pipe, Ripieno.Core.Models.Go.GoNoise.SaysBlower);
+
+    private static bool SaysTremulant(string name) => name.Contains("tremul", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether the switch, rank or sample file of <paramref name="pipe"/> is named as <paramref name="says"/> recognises.</summary>
     private bool IsNamed(HwObject? pipe, Func<string, bool> says)

@@ -31,6 +31,9 @@ public abstract class Drawstop
     /// <summary>Some stop, coupler, tremulant or logic switch follows this one (a switch that drives nothing has no effect).</summary>
     public bool ControlsOthers => _controlled.Count > 0;
 
+    /// <summary>What follows this one.</summary>
+    internal IReadOnlyList<Drawstop> Controlled => _controlled;
+
     /// <summary>Raised on the thread that changed the state (UI or MIDI).</summary>
     public event Action<Drawstop>? StateChanged;
 
@@ -39,6 +42,12 @@ public abstract class Drawstop
         _controlling.Add(source);
         source._controlled.Add(this);
     }
+
+    /// <summary>The switches that drive this one (read-only drawstops).</summary>
+    internal IReadOnlyList<Drawstop> Controlling => _controlling;
+
+    /// <summary>Nothing draws it: an added coupler while its bar is off (<see cref="OrganController.AddedCouplersInUse"/>).</summary>
+    internal bool OutOfUse { get; set; }
 
     private readonly List<Drawstop> _excluded = new();
 
@@ -60,10 +69,14 @@ public abstract class Drawstop
     /// <summary>
     /// Whether this switch is the knob of <paramref name="stop"/> alone, so pushing it in takes away that stop and no other.
     /// The noises of the knob itself (25 Dec 2026, Giubiasco: each knob also drives its «Stop attack/release noise») are
-    /// not other stops: they go with the knob. Asked for a noise, every stop counts as before.
+    /// not other stops: they go with the knob. So do the one-pipe sounds no line of the ODF marks as noises
+    /// (29 Dec 2026, Cracov, Giubiasco, Norrfjarden as GrandOrgue has them: «Stop attack noise…»). Asked for a noise, every stop counts.
     /// </summary>
     private bool IsOwnKnobOf(Drawstop stop) =>
-        (stop is StopControl { IsNoise: true } ? Pulls : _controlled.Count(d => Pulled(d) && d is not StopControl { IsNoise: true })) == 1;
+        (stop is StopControl { IsNoise: true } ? Pulls : _controlled.Count(d => Pulled(d) && (d == stop || !GoesWithKnob(d)))) == 1;
+
+    /// <summary>A sound of the knob itself, no stop of its own: a noise, or a single pipe that sounds while drawn.</summary>
+    internal static bool GoesWithKnob(Drawstop d) => d is StopControl s && (s.IsNoise || s.IsForEffects);
 
     // GODrawstop's internal states, ORed into IsEngaged: the organist's own (_user) and the
     // layers a crescendo in add mode or the Tutti put on top of it (DrawstopLayers bits)
@@ -90,14 +103,14 @@ public abstract class Drawstop
     /// <summary>A combination sets the organist's state even under a crescendo (SetCombinationState with no name).</summary>
     internal void SetUser(bool on)
     {
-        if (IsReadOnly) return;
+        if (IsReadOnly || (on && OutOfUse)) return;
         _user = on;
         SetResult(_user || _layers != 0);
     }
 
     internal void SetLayer(int layer, bool on)
     {
-        if (IsReadOnly) return;
+        if (IsReadOnly || (on && OutOfUse)) return;
         _layers = on ? _layers | layer : _layers & ~layer;
         SetResult(_user || _layers != 0);
     }

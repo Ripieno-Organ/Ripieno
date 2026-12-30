@@ -24,6 +24,11 @@ public sealed class CouplerControl : Drawstop
         IsIntermanual = !UnisonOff && destination != source;
         Kind = UnisonOff ? CouplerKind.Normal : kind;
         _console = console;
+        Source = source;
+        Destination = UnisonOff ? null : destination;
+        Keyshift = destinationKeyshift;
+        int from = Math.Max(0, firstMidiNote - source.FirstLogicalKeyMidiNote), to = Math.Min(source.LogicalKeyCount, from + Math.Max(0, numberOfKeys));
+        KeysServed = Math.Max(0, to - from) / (double)source.LogicalKeyCount;
         int extra = (Kind == CouplerKind.Bass ? BassBit : 0) | (Kind == CouplerKind.Melody ? MelodyBit : 0)
             | (UnisonOff && unisonOffKeysOnly ? KeysOnlyBit : 0);
         _id = console.Build(NativeConsole.Coupler, source.Index, UnisonOff ? -1 : destination!.Index, UnisonOff ? 1 : 0,
@@ -32,6 +37,18 @@ public sealed class CouplerControl : Drawstop
 
     public bool UnisonOff { get; }
     public CouplerKind Kind { get; }
+
+    /// <summary>The manual whose keys it copies.</summary>
+    public ManualControl Source { get; }
+
+    /// <summary>The manual that sounds; null for a unison off.</summary>
+    public ManualControl? Destination { get; }
+
+    /// <summary>Semitones the copied keys are moved by (12 = the octave above).</summary>
+    public int Keyshift { get; }
+
+    /// <summary>How much of its keyboard it copies, 0..1.</summary>
+    public double KeysServed { get; }
 
     /// <summary>console.rs COUPLER_BASS / COUPLER_MELODY / UNISON_OFF_KEYS_ONLY, beside the CoupleToSubsequent flags.</summary>
     private const int BassBit = 32, MelodyBit = 64, KeysOnlyBit = 128;

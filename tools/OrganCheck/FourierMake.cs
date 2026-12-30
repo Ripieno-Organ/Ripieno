@@ -16,8 +16,12 @@ internal static class FourierMake
     public static int Run(string samples, CacheKind kind, string cacheRoot, bool borrow = false)
     {
         string work = Path.Combine(Path.GetTempPath(), "ripieno-check-fourier", Guid.NewGuid().ToString("N")[..8]);
-        var composition = OrganComposition.Is(samples) ? OrganComposition.Read(samples) : null;
-        string beside = composition?.Sources[0].Cache ?? samples;
+        string wanted = FourierCache.PathFor(samples, kind);
+        if (OrganComposition.Is(samples) && FourierCache.NameTaken(samples, []) is { } taken)
+        {
+            Console.WriteLine($"Il nome della composizione è già preso: {taken}. Cambiale nome.");
+            return 2;
+        }
         var clock = Stopwatch.StartNew();
         double shown = -1;
         var progress = new Progress<ImportProgress>(p =>
@@ -32,16 +36,14 @@ internal static class FourierMake
             var measured = clock.Elapsed;
             Console.WriteLine($"Misura: {measured:hh\\:mm\\:ss}; {made.Live} canne dal vivo, {made.Kept} con i campioni");
             Console.WriteLine(FourierCache.LastMeasure);
-            var importer = new OrganImporter(cacheRoot, null) { Destination = Path.GetDirectoryName(Path.GetFullPath(beside)) };
+            var importer = new OrganImporter(cacheRoot, null) { Destination = Path.GetDirectoryName(Path.GetFullPath(wanted)), Target = Path.GetFullPath(wanted) };
             var result = importer.ImportAsync([made.Organ], null, progress, CancellationToken.None).GetAwaiter().GetResult();
             if (result.Outcome != ImportOutcome.Done || result.Package == null)
             {
                 Console.WriteLine("Importazione non riuscita: " + result.Message);
                 return 2;
             }
-            string wanted = composition != null ? result.Package : OrganVariants.PathOf(samples, kind);
-            if (!string.Equals(Path.GetFullPath(result.Package), Path.GetFullPath(wanted), StringComparison.OrdinalIgnoreCase))
-                File.Move(result.Package, wanted, overwrite: true);
+            if (OrganComposition.Is(samples)) FourierCache.Claim(samples, wanted);
             Console.WriteLine($"Fatto in {clock.Elapsed:hh\\:mm\\:ss} (importazione {clock.Elapsed - measured:hh\\:mm\\:ss}): {wanted}, {new FileInfo(wanted).Length / 1e6:N0} MB");
             return 0;
         }

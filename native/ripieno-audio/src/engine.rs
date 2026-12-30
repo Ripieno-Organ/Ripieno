@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use crate::governor::{FINE_COST, Governing, fresh_extra, weight};
+use crate::governor::{FINE_COST, FINEST_COST, Governing, fresh_extra, weight};
 use crate::keys::{KeyEvent, KeyQueue, KeySettings, Meta, NetRandom, Organ};
 use crate::crew::{CALL_AT, Crew};
 use crate::mixer::{Job, Mixer, PHONE, Reserve};
@@ -54,6 +54,9 @@ pub const ALIGN_INTS: usize = 2 + 2 * 32;
 
 /// A response for a stage (the reverb, or the simulated microphones): when `change` is not the number the stage
 /// last saw, `reverb` (null = none) is swapped in with a crossfade. Same layout as NativeStageSet in C#.
+/// In `Header::wind_on`: the wind's pitch held still (a library older than 27 Dec 2026 reads the field as «on» and lets it move).
+pub const WIND_STILL: i32 = 2;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct StageSet {
@@ -101,7 +104,7 @@ pub struct PlanHeader {
     pub threads: i32,
     /// Stereo pairs mixed apart when the block has more than two channels (0 or 1 = one).
     pub buses: i32,
-    /// 1 = the wind model is on (wind.rs, `WindSet`).
+    /// Bit 0 = the wind model is on (wind.rs, `WindSet`); `WIND_STILL` = its pitch is held still.
     pub wind_on: i32,
     /// The bus what `mics` adds goes to (the simulated far microphones behind); 0 = on top of its dry sound.
     pub wet_bus: i32,
@@ -234,6 +237,8 @@ pub struct Published {
     /// every voice, at every pipe, once.
     pub events_lost: u32,
     pub low_lost: u32,
+    /// Of the `active` voices, those of a noise (blower, stops, keys): a blower sounds as long as the organ is on.
+    pub noises: i32,
 }
 
 struct PlanBuffer {
@@ -455,6 +460,13 @@ pub(crate) struct Audio {
     pub(crate) ended_cut: u32,
     pub(crate) generation: u32,
     pub(crate) free_hint: usize,
+    /// Voices taken because the block had no time for them (governor.rs, `take_oldest`).
+    pub(crate) taken_for_time: u64,
+    /// Every slot was found busy and none has been let go since: no need to search them again (`allocate`).
+    pub(crate) full: bool,
+    /// The releases as they were at frame `oldest_at`, the oldest last: (start frame, slot, generation) (`oldest_release`).
+    pub(crate) oldest: Vec<(i64, u32, u32)>,
+    pub(crate) oldest_at: i64,
     /// The organ playing (null = none) and how many were installed.
     pub(crate) organ: *mut Organ,
     pub(crate) epoch: u32,
@@ -491,7 +503,7 @@ pub(crate) struct Audio {
     wide: Vec<f32>,
     places: *mut Places,
     places_bypass: bool,
-    threads: i32,
+    pub(crate) threads: i32,
     pub(crate) rate: i32,
     tilt_db: f32,
     front: usize,
@@ -536,6 +548,10 @@ pub struct Engine {
     /// what can wait works between the blocks); null = nobody told.
     gap_count: AtomicPtr<AtomicI32>,
     gap_idle: AtomicPtr<core::ffi::c_void>,
+    /// Frames of sound the card holds beyond the block it asks for (`set_reserve`); 0 = none known.
+    reserve: AtomicU32,
+    /// Voices the governor has taken because the block had no time for them, since the engine was made (`taken_for_time`).
+    taken: AtomicU64,
     capacity: usize,
 }
 
@@ -575,6 +591,10 @@ impl Engine {
                 ended_cut: 0,
                 generation: 0,
                 free_hint: 0,
+                taken_for_time: 0,
+                full: false,
+                oldest: Vec::with_capacity(max_voices),
+                oldest_at: -1,
                 organ: std::ptr::null_mut(),
                 epoch: 0,
                 random: NetRandom::new(1),
@@ -583,7 +603,7 @@ impl Engine {
                 chest_sets: vec![ChestSet { gain: 0.0, shade: 0.0 }; CHEST_ROOM],
                 chests: vec![ChestNow::NONE; CHEST_ROOM],
                 chest_count: 0,
-                wind: WindSet { on: false, depth: 0.0, capacity: 1.0 },
+                wind: WindSet { on: false, depth: 0.0, capacity: 1.0, still: false },
                 cents: 0.0,
                 governing: Governing::new(max_voices),
                 high: 0,
@@ -624,8 +644,17 @@ impl Engine {
             signal: AtomicPtr::new(std::ptr::null_mut()),
             gap_count: AtomicPtr::new(std::ptr::null_mut()),
             gap_idle: AtomicPtr::new(std::ptr::null_mut()),
+            reserve: AtomicU32::new(0),
+            taken: AtomicU64::new(0),
             capacity: max_voices,
         }
+    }
+
+    /// The block's side, for the tests that look inside it (no block is being made meanwhile).
+    #[cfg(test)]
+    #[allow(clippy::mut_from_ref)]
+    pub(crate) fn inside(&self) -> &mut Audio {
+        unsafe { &mut *self.audio.get() }
     }
 
     pub fn capacity(&self) -> usize {
@@ -657,6 +686,23 @@ impl Engine {
     /// A key for the block, from any thread; false when the queue is full.
     pub fn push_key(&self, e: KeyEvent) -> bool {
         self.keys.push(e)
+    }
+
+    /// The card holds `frames` of sound beyond the block it asks for (a phone's deep buffer; 0 = none known, a PC): the
+    /// governor then counts a slow block as late only once that reserve is being eaten (`LoadGovernor::set_reserve`).
+    /// Voices taken so far for lack of time (the budget, the limit of a block): not those nobody could hear, nor the tails
+    /// shortened. Whoever holds the wind's pitch asks (WindHold in the control side).
+    pub fn taken_for_time(&self) -> u64 {
+        self.taken.load(Ordering::Relaxed)
+    }
+
+    pub fn set_reserve(&self, frames: u32) {
+        self.reserve.store(frames, Ordering::Release);
+    }
+
+    /// The queue of the keys, for its clock and its times.
+    pub fn keys(&self) -> &KeyQueue {
+        &self.keys
     }
 
     /// Keys pushed and not taken yet.
@@ -759,9 +805,28 @@ impl Engine {
         }
     }
 
+    /// The mixer's threads made ready before any note (see `Mixer::make_ready`). Only from the thread that asks the
+    /// blocks, between one and the next.
+    pub(crate) fn make_ready(&self) {
+        // SAFETY: the block side's own state, and no block is being made: the caller is the thread that makes them
+        unsafe { (*self.audio.get()).mixer.make_ready() };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mixer_threads(&self) -> usize {
+        // SAFETY: the tests ask between one block and the next
+        unsafe { (*self.audio.get()).mixer.started() }
+    }
+
     /// Renders the next block into `out` (interleaved stereo, overwritten). One call at a time.
     pub fn block(&self, out: &mut [f32]) {
-        self.render(out, 2, None);
+        let mut rest = out;
+        while rest.len() > 1 {
+            // Cut where a key of a piece is due: its note starts there, not at the start of the card's block
+            let (part, after) = rest.split_at_mut(2 * self.keys.until_due(rest.len() / 2));
+            self.render(part, 2, None);
+            rest = after;
+        }
     }
 
     /// The next block for a card of `channels` channels (interleaved, overwritten): every bus of the plan to the
@@ -769,7 +834,7 @@ impl Engine {
     /// stereo block would have been, for whoever records. One call at a time.
     pub fn block_wide(&self, out: &mut [f32], channels: usize, mut downmix: Option<&mut [f32]>) {
         if channels == 2 {
-            self.render(out, 2, None);
+            self.block(out);
             if let Some(down) = downmix {
                 let n = down.len().min(out.len());
                 down[..n].copy_from_slice(&out[..n]);
@@ -815,6 +880,7 @@ impl Engine {
         }
         let plan = unsafe { &*self.plans[audio.front].get() };
         let h = &plan.header;
+        audio.governing.governor.set_reserve(self.reserve.load(Ordering::Relaxed) as f64 / audio.rate.max(1) as f64);
         audio.give_back_stuck();
         // The wind of this block: the reservoirs feel what is speaking, the tremulants beat on (wind.rs)
         audio.blow(frames);
@@ -828,6 +894,7 @@ impl Engine {
         audio.feed(frames);
         // The governor, with the notes of this block already started: what must go to keep the block in time
         audio.govern(frames, started.elapsed().as_secs_f64() * audio.rate.max(1) as f64 / frames.max(1) as f64);
+        self.taken.store(audio.taken_for_time, Ordering::Relaxed);
 
         audio.jobs.clear();
         audio.job_slot.clear();
@@ -894,7 +961,11 @@ impl Engine {
         weighed += fresh_extra(fresh, weighed);
         // As few threads as the block needs, unless the plan asks for a number (a phone takes all it may: not measured there)
         let seconds = frames as f64 / audio.rate.max(1) as f64;
-        let filter = if polyphase == 2 { FINE_COST } else { 1.0 };
+        let filter = match polyphase {
+            3 => FINE_COST * FINEST_COST,
+            2 => FINE_COST,
+            _ => 1.0,
+        };
         let ceiling = audio.mixer.most_for(audio.jobs.len(), audio.threads);
         let choice = audio.threads <= 0 && !PHONE;
         let threads = if choice { audio.crew.choose(weighed, filter, ceiling, seconds) } else { ceiling };
@@ -1015,6 +1086,11 @@ impl Engine {
         audio.out.limiter_gain = audio.limiter.gain();
         audio.out.limiter_trim = audio.limiter.trim();
         audio.out.block_nanos = started.elapsed().as_nanos() as u64;
+        if crate::voice::TALLY.on.load(Ordering::Relaxed) {
+            // For the checks: the time of the blocks and how much of it was the voices (`ripieno_lane_counts`)
+            crate::voice::TALLY.frames[8].fetch_add(audio.out.block_nanos, Ordering::Relaxed);
+            crate::voice::TALLY.frames[9].fetch_add((mixing * seconds * 1e9) as u64, Ordering::Relaxed);
+        }
         if audio.out.block_nanos > frames as u64 * 1_000_000_000 / audio.rate.max(1) as u64 {
             audio.out.late_blocks += 1;
         }
@@ -1034,6 +1110,7 @@ impl Engine {
         }
         audio.governed(told, weighed, frames, mix_peak, polyphase);
 
+        self.keys.pass(frames);
         self.publish(audio);
 
         if !gap.is_null() && unsafe { (*gap).fetch_sub(1, Ordering::AcqRel) } == 1 {
@@ -1069,7 +1146,7 @@ impl Audio {
             }
             self.chest_count = chests;
         }
-        self.wind = WindSet { on: h.wind_on != 0, depth: h.wind_depth, capacity: h.wind_capacity };
+        self.wind = WindSet { on: h.wind_on != 0, depth: h.wind_depth, capacity: h.wind_capacity, still: h.wind_on & WIND_STILL != 0 };
         let count = (h.count.max(0) as usize).min(plan.entries.len());
         for e in &plan.entries[..count] {
             let s = e.slot as usize;
@@ -1105,8 +1182,8 @@ impl Audio {
     /// `mine`: the plan was made for the organ playing (else only the windchests count, and they are silent).
     fn targets(&self, s: usize, h: &PlanHeader, mine: bool, feed: &[u8]) -> ([f32; 4], f64, i32) {
         let (v, meta) = (&self.slots[s], &self.meta[s]);
-        let chest = self.chest(meta.windchest);
         let pipe = v.pipe.max(0) as usize;
+        let chest = if v.pipe >= 0 { self.chest_of(meta.windchest, pipe) } else { self.chest(meta.windchest) };
         let at = |p: *const f32, len: i32| if !mine || p.is_null() || pipe >= len.max(0) as usize { None } else { Some(unsafe { *p.add(pipe) }) };
         let kind = meta.noise_kind.clamp(0, 3) as usize;
         // The noises: their kind's level; Ripieno's own blower has its own

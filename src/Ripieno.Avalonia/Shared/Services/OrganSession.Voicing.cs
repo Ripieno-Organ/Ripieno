@@ -24,16 +24,18 @@ public sealed partial class OrganSession
 
     public static string VoicingFolder => Path.Combine(PlayerSettings.Folder, "Intonazione");
 
+    /// <summary>Where the voicing of the organ opened at <paramref name="organPath"/> is kept.</summary>
+    internal static string VoicingFileFor(string organPath) => CombinationStore.FileIn(VoicingFolder, organPath);
+
     /// <summary>Reads the voicing of the organ just loaded and hands it to the engine (also empty: the last organ's must go).</summary>
     private void LoadVoicing(LoadedOrgan loaded)
     {
         _voicingRanks = new OrganRanks(loaded.Odf);
-        _voicingFile = CombinationStore.FileIn(VoicingFolder, loaded.OrganPath);
+        _voicingFile = VoicingFileFor(loaded.OrganPath);
         Voicing = new PipeVoicing();
         try
         {
-            if (File.Exists(_voicingFile))
-                Voicing = JsonSerializer.Deserialize<PipeVoicing>(File.ReadAllText(_voicingFile), VoicingJson) ?? new PipeVoicing();
+            Voicing = Ripieno.Core.Io.SafeFile.Read(_voicingFile, text => JsonSerializer.Deserialize<PipeVoicing>(text, VoicingJson)) ?? new PipeVoicing();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -54,6 +56,31 @@ public sealed partial class OrganSession
     {
         Voicing.SetPipe(rank, pipe, gainDb, cents);
         VoicingChanged();
+    }
+
+    /// <summary>
+    /// The keyboards of the console that have pipes of their own (<see cref="OrganRanks.DivisionOfRank"/>), each with its
+    /// index in the ODF's manuals: the sliders of Controls.KeyboardVolumes. A keyboard that only plays others' has none.
+    /// </summary>
+    public IReadOnlyList<(int Division, ManualControl Manual)> Divisions()
+    {
+        if (Organ is not { } organ || _voicingRanks is not { } ranks) return [];
+        var used = ranks.DivisionOfRank.ToHashSet();
+        return organ.ConsoleManuals.Select(m => (Division: organ.Manuals.IndexOf(m), Manual: m)).Where(d => used.Contains(d.Division)).ToList();
+    }
+
+    /// <summary>The loudness of a whole division in dB, 0 = as the sample set made it.</summary>
+    public float DivisionVolume(int division) => Voicing.DivisionDb(division);
+
+    /// <summary>
+    /// Sets it: heard at once, also by the notes sounding. <paramref name="save"/> false while a slider is still being
+    /// dragged (the file is written when the hand lets go).
+    /// </summary>
+    public void SetDivisionVolume(int division, float gainDb, bool save = true)
+    {
+        Voicing.SetDivision(division, gainDb);
+        PushVoicing();
+        if (save) SaveVoicing();
     }
 
     public void ResetRankVoicing(int rank)
@@ -140,6 +167,18 @@ public sealed partial class OrganSession
         });
     }
 
+    /// <summary>The voicing as it is now, the volumes of the keyboards with it: what «Annulla» of the organ's settings gives back to <see cref="RestoreVoicing"/>.</summary>
+    public string VoicingNow() => JsonSerializer.Serialize(Voicing, VoicingJson);
+
+    /// <summary>Puts back a voicing taken with <see cref="VoicingNow"/>: heard at once and written; nothing to do when nothing moved.</summary>
+    public void RestoreVoicing(string old)
+    {
+        if (old == VoicingNow()) return;
+        Voicing = JsonSerializer.Deserialize<PipeVoicing>(old, VoicingJson) ?? new PipeVoicing();
+        VoicingChanged();
+        _ = PushFine(null);
+    }
+
     private void VoicingChanged()
     {
         PushVoicing();
@@ -158,7 +197,7 @@ public sealed partial class OrganSession
         if (_voicingFile == null) return;
         try
         {
-            if (Voicing.IsEmpty) { if (File.Exists(_voicingFile)) File.Delete(_voicingFile); return; }
+            if (Voicing.IsEmpty) { if (File.Exists(_voicingFile)) Ripieno.Core.Io.SafeFile.Delete(_voicingFile); return; }
             Directory.CreateDirectory(VoicingFolder);
             Ripieno.Core.Io.SafeFile.WriteAllText(_voicingFile, JsonSerializer.Serialize(Voicing, VoicingJson));
         }

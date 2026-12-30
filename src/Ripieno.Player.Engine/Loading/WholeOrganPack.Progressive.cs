@@ -77,7 +77,7 @@ internal sealed class ProgressiveSample
     /// <param name="first">Where part 1 starts in <paramref name="bytes"/> when they do not start at the sample's first frame
     /// (<see cref="WholeOrganPack.ReadCueWindow"/>); <paramref name="second"/>: the same for part 2.</param>
     public ProgressiveSample(byte[] bytes, int sourceChannels, int frames, bool low, bool mono, int part1, int part2, int part3,
-        DeltaBlock.Cursor first = default, DeltaBlock.Cursor second = default)
+        DeltaBlock.Cursor first = default, DeltaBlock.Cursor second = default, bool wholeAtOnce = false)
     {
         _bytes = bytes;
         _first = first;
@@ -85,8 +85,9 @@ internal sealed class ProgressiveSample
         Frames = frames;
         _sample = new PackSample { Channels = sourceChannels, Frames = frames, Low = low ? 1 : 0, Mono = mono ? 1 : 0, Part1 = part1, Part2 = part2, Part3 = part3 };
         Channels = sourceChannels == 2 && !mono ? 2 : 1;
-        Data = SampleMemory.Shorts(frames * Channels);
-        Low = low ? SampleMemory.Bytes(frames * Channels) : null;
+        // (decoded in one step right after: nobody sees the arrays before they are full, so they are not cleared first)
+        Data = wholeAtOnce ? SampleMemory.ShortsToFill(frames * Channels) : SampleMemory.Shorts(frames * Channels);
+        Low = !low ? null : wholeAtOnce ? SampleMemory.BytesToFill(frames * Channels) : SampleMemory.Bytes(frames * Channels);
     }
 
     /// <summary>Decodes about <paramref name="frames"/> more frames (rounded down to 64, or to the end); true when the sample is whole.</summary>

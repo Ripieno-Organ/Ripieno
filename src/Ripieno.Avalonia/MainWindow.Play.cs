@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         // The registration aids, the whole bar shrinking on a narrow screen instead of hiding its right end
         var bottom = BottomRow(_songBar, _memoryBar, new Controls.OneKeyboardButton(session));
         _songBar.IsVisible = true;
-        _bottomBar = new Border { Background = Look.Ground, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 6), Child = bottom };
+        _bottomBar = new Border { Background = Look.Ground, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 6), Child = new StackPanel { Spacing = 6, Children = { new Controls.CouplerBar(session), bottom } } };
         Grid.SetRow(_bottomBar, 2);
         page.Children.Add(_bottomBar);
         var status = StatusBar();
@@ -268,9 +268,8 @@ public sealed partial class MainWindow
         }, clicked: session.Panic);
         panic.Margin = new Thickness(6, 0, 0, 0);
         ToolTip.SetTip(panic, L.T("Rilascia tutti i tasti e silenzia (Esc)"));
-        var full = Look.Classic(Look.IconText("\uE685", L.T("Schermo intero")), clicked: ToggleFullScreen);
+        var full = FullScreenButton();
         full.Margin = new Thickness(6, 0, 0, 0);
-        ToolTip.SetTip(full, L.T("Schermo intero (F11)"));
         var settings = Look.Classic(Look.IconText("\uF6AA", L.T("Impostazioni organo")), clicked: () => ShowOrganSettings(session, _hasOwn));
         settings.Margin = new Thickness(6, 0, 0, 0);
         ToolTip.SetTip(settings, L.T("Impostazioni di questo organo: suono, aspetto, tastiere MIDI, schermi e ripristino (F7)"));
@@ -424,9 +423,9 @@ public sealed partial class MainWindow
         ShowRecordState();
         var engine = session.Engine;
         _statusVoices.Text = engine == null ? L.T("Voci —") : L.F("Voci {0}/{1}", engine.ActiveVoices, engine.MaxVoices);
-        _statusLoad.Text = engine == null ? "" : AudioLoadLog.StatusText(engine, session.Audio);
-        ToolTip.SetTip(_statusLoad, engine == null ? null : AudioLoadLog.StatusTip(engine, session.Audio));
-        _statusLoad.Foreground = engine != null && (engine.Load > 0.8 || engine.QualityLevel > 0) ? Look.Danger : Look.Muted;
+        _statusLoad.Text = engine == null ? "" : _loadLog.StatusText(engine, session.Audio) + (_loadLog.HeldNow is { } held ? " · " + AudioLoadLog.HeldText(held) : "");
+        ToolTip.SetTip(_statusLoad, engine == null ? null : (_loadLog.HeldNow != null ? AudioLoadLog.HeldTip + Environment.NewLine : "") + AudioLoadLog.StatusTip(engine, session.Audio));
+        _statusLoad.Foreground = engine != null && AudioLoadLog.Heard(engine.QualityLevel) ? Look.Danger : Look.Muted;
         // Late blocks, quality changes, clicks the engine heard: into audio-log (lost with WPF on 25 Nov 2026, found 11 Dec)
         _loadLog.Poll(engine, session.Audio, session.Settings, session.Loaded);
         ShowSampleMemory(session.Loaded);
@@ -631,8 +630,23 @@ public sealed partial class MainWindow
         part.IsVisible = false;
     }
 
-    /// <summary>Full screen gives the whole screen to the console (WPF ToggleFullScreen).</summary>
-    private void ToggleFullScreen() => WindowState = WindowState == WindowState.FullScreen ? WindowState.Maximized : WindowState.FullScreen;
+    /// <summary>«Schermo intero», the same on the console's bar and on the home page (27 Dec 2026, user).</summary>
+    private Button FullScreenButton()
+    {
+        var full = Look.Classic(Look.IconText("\uE685", L.T("Schermo intero")), clicked: ToggleFullScreen);
+        ToolTip.SetTip(full, L.T("Schermo intero (F11)"));
+        return full;
+    }
+
+    /// <summary>Full screen gives the whole screen to Ripieno, from any page (F11, <see cref="FullScreenButton"/>); the choice is kept for the next start.</summary>
+    private void ToggleFullScreen()
+    {
+        // Decided before the window is asked: on Linux it changes a moment later, and read back at once it is still the old state
+        bool full = WindowState != WindowState.FullScreen;
+        WindowState = full ? WindowState.FullScreen : WindowState.Maximized;
+        _settings.FullScreen = full;
+        _settings.Save();
+    }
 }
 
 public partial class MainWindow

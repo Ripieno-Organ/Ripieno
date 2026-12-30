@@ -195,6 +195,7 @@ public class OdfReader
         organ.OrganBuilder = sec.GetString("OrganBuilder", "");
         organ.OrganBuildDate = sec.GetString("OrganBuildDate", "");
         organ.OrganComments = sec.GetString("OrganComments", "");
+        organ.Wind = GoWind.Read(sec.Comments);
         organ.RecordingDetails = sec.GetString("RecordingDetails", "");
         organ.InfoFilename = sec.GetString("InfoFilename", "");
         organ.HasPedals = sec.GetBool("HasPedals");
@@ -553,6 +554,7 @@ public class OdfReader
 
             rank.Pipes.Add(pipe);
         }
+        GoWind.ReadPipes(sec.Comments, rank.Pipes);
         if (absentPipes > 0)
             _warnings.Add($"[{sec.Name}] {rank.Name}: {absentPipes} of its {rank.NumberOfLogicalPipes} pipes have no PipeNNN line and are silent (treated as DUMMY).");
 

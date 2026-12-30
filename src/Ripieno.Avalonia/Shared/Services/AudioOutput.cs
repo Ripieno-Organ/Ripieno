@@ -20,6 +20,9 @@ public sealed class AudioOutput : IDisposable
     /// <summary>Records what goes to the card; stopped when the audio restarts.</summary>
     public AudioRecorder Recorder { get; } = new();
     public string Description { get; private set; } = L.T("Audio spento");
+
+    /// <summary>The library the sound goes through with its version and the device as it names it: for the log and for who helps, never on the bar.</summary>
+    public string Library { get; private set; } = "";
     public double LatencyMs { get; private set; }
 
     /// <summary>The channels the card is playing with (2 = stereo), the most it can open, and the speakers Windows has for it (0 = nobody can tell): what <see cref="SurroundRouting"/> chose from.</summary>
@@ -39,6 +42,7 @@ public sealed class AudioOutput : IDisposable
     /// <summary>Something the user should know about how the card was opened (a fallback, a muted endpoint); null when all is as asked.</summary>
     public string? Notice { get => _muted == null ? _notice : Join(_notice, _muted); private set => _notice = value; }
     private string? _notice;
+    private Timer? _systemVolumeTimer;
     private volatile string? _muted;          // the Windows endpoint muted or nearly silent, kept up to date while playing
     private MMDevice? _endpoint;              // the WASAPI endpoint whose volume is watched
 
@@ -108,6 +112,7 @@ public sealed class AudioOutput : IDisposable
     {
         Stop();
         Notice = null;
+        Library = "";
         _muted = null;
         if (Filmed is { } shown) return StartFilmed(settings, shown);
         UsingFallback = fallback;
@@ -126,8 +131,9 @@ public sealed class AudioOutput : IDisposable
         {
             // Linux/macOS: the system's side of PortAudio; the native engine is called by the card as with WASAPI.
             // A device that is not there (or the fallback) = PortAudio's default device.
+            LinuxCardHolder.AskIfFree(fallback ? null : settings.AudioDevice);
             var system = new PortAudioOut(fallback ? null : settings.AudioDevice, settings.BufferFrames, PortAudioHost.System);
-            if (!fallback && !string.IsNullOrEmpty(settings.AudioDevice) && system.DeviceName != settings.AudioDevice)
+            if (!fallback && !string.IsNullOrEmpty(settings.AudioDevice) && PortAudioOut.IndexOf([system.DeviceName], settings.AudioDevice) < 0)
             {
                 UsingFallback = true;
                 Notice = L.F("«{0}» non c'è su questo PC: suono su «{1}»", settings.AudioDevice, system.DeviceName);
@@ -135,7 +141,13 @@ public sealed class AudioOutput : IDisposable
             try { rate = system.Negotiate(rate); }
             catch { system.Dispose(); throw; }
             player = system;
-            Description = $"{system.EngineName} · {system.DeviceName}";
+            // PortAudio calls the desktop's output «default», «pipewire», «pulse»: the user reads the card's own name
+            // (28 Dec 2026, user: the bar was «ALSA · PortAudio V19.6.0-devel, revision 396fe4b6… · default»)
+            string card = system.DeviceName is "default" or "pipewire" or "pulse" or "" ? LinuxSystemVolume.CardName() ?? system.DeviceName : system.DeviceName;
+            Description = card.Length > 0 ? card : system.EngineName;
+            Library = $"{system.EngineName} · {PortAudioOut.Version} · {system.DeviceName}";
+            // The desktop's own volume and the «no card» output, asked now and every few seconds (LinuxSystemVolume = owner)
+            if (OperatingSystem.IsLinux()) _systemVolumeTimer = new Timer(_ => _muted = LinuxSystemVolume.Notice(), null, 0, 5000);
         }
         else if (!fallback && settings.Driver == AudioDriver.Asio)
         {
@@ -145,6 +157,7 @@ public sealed class AudioOutput : IDisposable
             player = new PortAudioOut(name, settings.BufferFrames);
             if (rate <= 0) rate = player.Negotiate(rate);   // the ASIO driver's own rate
             Description = $"{player.EngineName} · {name}";
+            Library = PortAudioOut.Version;
         }
         else
         {
@@ -167,11 +180,15 @@ public sealed class AudioOutput : IDisposable
             speakers = mix.Channels;
             CurrentDeviceId = device.ID;
             WatchVolume(device);
+            AskIfFree(device);
             (player, rate) = OpenWasapi(device.FriendlyName, exclusive, rate, settings.BufferFrames);
             Description = exclusive ? L.F("WASAPI esclusivo · {0}", device.FriendlyName) : L.F("WASAPI condiviso · {0}", device.FriendlyName);
         }
 
-        var engine = EngineFor(settings, rate);
+        // The engine at the rate of the organ's samples when the card's is another (EngineRates = owner of the choice)
+        CardRate = rate;
+        int engineRate = EngineRates.For(OrganRate, rate);
+        var engine = EngineFor(settings, engineRate);
         var provider = new EngineSource(engine, rate, Recorder, _played);
         int channels = SurroundRouting.ChannelsFor(settings.Surround, player.MaxChannels, speakers);
         try
@@ -188,6 +205,8 @@ public sealed class AudioOutput : IDisposable
                 Failed?.Invoke(ex);
             };
             player.Play();
+            // Linux: the second buffer in the card is a reserve the governor may count on (27 Dec 2026, the phone's way)
+            engine.CardReserveFrames = (int)((long)player.ReserveFrames * engineRate / rate);   // in the engine's frames
         }
         catch
         {
@@ -201,9 +220,20 @@ public sealed class AudioOutput : IDisposable
         WatchForStall(player, Description);
         LatencyMs = player.LatencyFrames * 1000.0 / rate;
         Description += L.F(" · {0} Hz · {1} campioni", rate, player.BufferFrames);
+        if (player.CardFormat is { } format) Description += " · " + format;
+        if (engineRate != rate) Description += " · " + L.F("organo a {0} Hz", engineRate);
         if (Channels > 2) Description += " · " + L.F("surround a {0} canali", Channels);
         return engine;
     }
+
+    /// <summary>The rate the loaded organ's samples were recorded at (<see cref="EngineRates.Of"/>); 0 = no organ, or not known. Told by the session before <see cref="Start"/>.</summary>
+    public int OrganRate { get; set; }
+
+    /// <summary>The rate the card was opened at; 0 = not open.</summary>
+    public int CardRate { get; private set; }
+
+    /// <summary>The engine that is playing was made at another rate than <see cref="OrganRate"/> now asks for: the audio must start again.</summary>
+    public bool WantsAnotherEngineRate => Engine is { } engine && Filmed == null && CardRate > 0 && EngineRates.For(OrganRate, CardRate) != engine.SampleRate;
 
     private static SoundEngine EngineFor(PlayerSettings settings, int rate) => new(rate, settings.MaxPolyphony)
     {
@@ -252,6 +282,18 @@ public sealed class AudioOutput : IDisposable
 
     private void ShowAs(string card, int frames) =>
         Description = L.F("WASAPI esclusivo · {0}", card) + L.F(" · {0} Hz · {1} campioni", FilmRate, frames);
+
+    /// <summary>
+    /// Another program holds the card for itself: said here, by Windows, before PortAudio is asked. PortAudio fails four times
+    /// over a card in use and spoils its own memory: the next Pa_Initialize, that of the fallback, closed Ripieno without a
+    /// word (29 Dec 2026, seen with two Ripieno; it was so in 0.9.197 too). Any other doubt is left to the real opening.
+    /// </summary>
+    private static void AskIfFree(MMDevice device)
+    {
+        using var client = device.AudioClient;
+        try { client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.None, 2_000_000, 0, client.MixFormat, Guid.Empty); }
+        catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult != AudioErrors.DeviceInUse) { }
+    }
 
     /// <summary>
     /// WASAPI through PortAudio, whose thread calls the native engine: in exclusive mode a rate the card refuses is
@@ -319,6 +361,8 @@ public sealed class AudioOutput : IDisposable
         CurrentDeviceId = null;
         _stallTimer?.Dispose();
         _stallTimer = null;
+        _systemVolumeTimer?.Dispose();
+        _systemVolumeTimer = null;
         try { _endpoint?.AudioEndpointVolume.Dispose(); _endpoint?.Dispose(); } catch { /* the device may be gone already */ }
         _endpoint = null;
         Recorder.Stop();
@@ -330,6 +374,7 @@ public sealed class AudioOutput : IDisposable
         _player = null;
         Engine?.Dispose();   // stops the mixing threads
         Engine = null;
+        CardRate = 0;
         Description = L.T("Audio spento");
     }
 
@@ -411,6 +456,6 @@ public sealed class AudioOutput : IDisposable
         public int SampleRate => rate;
 
         public INativeFeed Detach(int frames, int channels) =>
-            new EngineFeed(engine.Detach(frames, channels) ?? throw new InvalidOperationException("il motore audio non si stacca per la scheda"), engine, recorder, played);
+            new EngineFeed(engine.Detach(frames, channels, rate) ?? throw new InvalidOperationException("il motore audio non si stacca per la scheda"), engine, recorder, played);
     }
 }

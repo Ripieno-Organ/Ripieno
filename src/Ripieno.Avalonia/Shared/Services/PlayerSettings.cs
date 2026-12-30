@@ -33,6 +33,14 @@ public sealed class PlayerSettings
     /// <summary>The organ loaded when the program starts (with its own saved settings); null = start on the library.</summary>
     public string? StartupOrgan { get; set; }
 
+    /// <summary>The main window was left on the full screen: it opens there again (27 Dec 2026, user). Written only by the
+    /// user's own choice (F11, «Schermo intero»), never by a page that takes the screen for a while.</summary>
+    public bool FullScreen { get; set; }
+
+    /// <summary>Ripieno's entry in the menu and icon on the desktop of a Linux: null = not decided yet (the first start makes
+    /// them), false = taken away by the user. <see cref="LinuxLauncher"/> is the owner and the only writer.</summary>
+    public bool? Launcher { get; set; }
+
     // The first start's audio (9 Dec 2026, the user): WASAPI exclusive (low latency; AudioOutput falls back to shared
     // when the card refuses it), automatic rate, 512 frames
     public AudioDriver Driver { get; set; } = AudioDriver.WasapiExclusive;
@@ -73,12 +81,13 @@ public sealed class PlayerSettings
     /// What the engine may give up when the computer cannot keep up: Automatic (balanced, default)
     /// steps the sound down only when a dropout is coming; Maximum never; Performance from the start.
     /// </summary>
-    /// <summary>The user's choice: Automatic or Performance. Anything else saved (the «Massima qualità» of before
-    /// 11 Dec 2026, which crackled on heavy organs) is Automatic.</summary>
+    /// <summary>The user's choice: Automatic, Performance or Maximum (the finest filter, since 29 Dec 2026). Anything
+    /// else saved (the «Massima qualità» of before 11 Dec 2026, value 1, which never reduced and crackled on heavy
+    /// organs) is Automatic.</summary>
     public Engine.Sound.QualityMode Quality
     {
         get;
-        set => field = value == Engine.Sound.QualityMode.Performance ? value : Engine.Sound.QualityMode.Automatic;
+        set => field = value is Engine.Sound.QualityMode.Performance or Engine.Sound.QualityMode.Maximum ? value : Engine.Sound.QualityMode.Automatic;
     } = Engine.Sound.QualityMode.Automatic;
 
     /// <summary>
@@ -194,6 +203,12 @@ public sealed class PlayerSettings
     /// <summary>The data folders were made once (Canti, Organi, Cache in <see cref="DataFolder"/>): never forced again.</summary>
     public bool DataFoldersMade { get; set; }
 
+    /// <summary>The pieces shipped with Ripieno were put into the archive, or it was the user's own: never again (<see cref="ShippedCanti"/>).</summary>
+    public bool ShippedCantiDone { get; set; }
+
+    /// <summary>«Non dirmelo più» ticked on the notice that archives need no unpacking (28 Dec 2026, OrganImportFlow.NoUnpackingText).</summary>
+    public bool NoUnpackingNoticeOff { get; set; }
+
     /// <summary>"it", "en", "hu"... (12 Nov 2026, the codes of Languages); null until the first start asked it.</summary>
     public string? Language { get; set; }
 
@@ -202,6 +217,9 @@ public sealed class PlayerSettings
     /// Registrazioni inside. Every one can be moved from Impostazioni › Cartelle.
     /// </summary>
     public static string DataFolder => DataFolderMove.DocumentsFolder;
+
+    /// <summary>The song archive made at the first start, «Canti» in <see cref="DataFolder"/>.</summary>
+    public static string DefaultSongsFolder => Path.Combine(DataFolder, "Canti");
 
     /// <summary>
     /// Where the organ packages live: «Organi» in <see cref="DataFolder"/>, the same folder the library reads (8 Nov 2026, user:
@@ -223,6 +241,9 @@ public sealed class PlayerSettings
     /// where they are and are still read (their folder stays among the organ folders).
     /// </summary>
     public string? PackagesFolder { get; set; }
+
+    /// <summary>The user chose the default folder by hand (<see cref="PackagesFolder"/> null): another with caches inside is not taken in its place.</summary>
+    public bool DefaultCachesChosen { get; set; }
 
     /// <summary>
     /// The folders where packages live (12 Nov 2026, user: an import asks which one when there are more): the packages folder
@@ -261,7 +282,14 @@ public sealed class PlayerSettings
         string old = OldPackagesFolder, now = DefaultPackagesFolder;
         try
         {
-            if (Directory.Exists(old) && !Directory.Exists(now)) Directory.Move(old, now);
+            // Both there: «Organi» is a folder the user made, with organs of their own; it stays, and stays listed (30 Dec 2026)
+            if (Directory.Exists(old) && Directory.Exists(now)) return;
+            // Only the one Ripieno made, with its caches inside, takes the new name
+            if (Directory.Exists(old))
+            {
+                if (!Directory.EnumerateFiles(old, "*" + Ripieno.Player.Engine.Loading.WholeOrganPack.Extension).Any()) return;
+                Directory.Move(old, now);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -317,7 +345,7 @@ public sealed class PlayerSettings
         // The organ folder the user set up is where packages go (11 Nov 2026, user: «devi usare quella cartella impostata su
         // Ripieno»): the first of their own organ folders that already holds packages, unless one was chosen in Cartelle
         RenameOldOrganiFolder();
-        if (string.IsNullOrWhiteSpace(PackagesFolder) && OwnPackagesFolder() is { } own)
+        if (string.IsNullOrWhiteSpace(PackagesFolder) && !DefaultCachesChosen && OwnPackagesFolder() is { } own)
         {
             PackagesFolder = own;
             Save();
@@ -327,7 +355,7 @@ public sealed class PlayerSettings
         if (DataFoldersMade) return;
         try
         {
-            string songs = Path.Combine(DataFolder, "Canti"), organs = DefaultPackagesFolder;
+            string songs = DefaultSongsFolder, organs = DefaultPackagesFolder;
             Directory.CreateDirectory(songs);
             SongsFolder ??= songs;
             // 14 Nov 2026, user: with the packages in a folder of their own (D:\RipienoCache) an empty «RipienoCache» in
@@ -425,21 +453,17 @@ public sealed class PlayerSettings
     {
         try
         {
-            if (File.Exists(FilePath))
+            if (Ripieno.Core.Io.SafeFile.Read(FilePath, text => JsonSerializer.Deserialize<PlayerSettings>(text, Json)) is { } settings)
             {
-                var settings = JsonSerializer.Deserialize<PlayerSettings>(File.ReadAllText(FilePath), Json) ?? new PlayerSettings();
                 settings.Migrate();
                 return settings;
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            // A damaged settings file must not stop the player: start from defaults
+            // A damaged settings file must not stop the player: start from defaults. The next save keeps the file that could
+            // not be read beside (SafeFile, «.rotto»), to be mended by hand
             AudioLoadLog.AppendError("impostazioni non lette", ex);
-            // The next save writes the defaults over it: the file that could not be read is kept beside, to be mended by hand
-            if (ex is JsonException)
-                try { File.Copy(FilePath, FilePath + ".rotto", overwrite: true); }
-                catch (Exception copy) when (copy is IOException or UnauthorizedAccessException) { }
         }
         return new PlayerSettings { OnDemandOnByDefault = true, LevelsEvened = true };
     }
@@ -503,9 +527,9 @@ public sealed class PlayerSettings
         string package = organPath.EndsWith(Ripieno.Player.Engine.Loading.WholeOrganPack.Extension, StringComparison.OrdinalIgnoreCase)
             ? organPath
             : Ripieno.Player.Engine.Loading.WholeOrganPack.PackageNextTo(organPath) ?? organPath;
-        if (!package.EndsWith(Ripieno.Player.Engine.Loading.WholeOrganPack.Extension, StringComparison.OrdinalIgnoreCase)) return organPath;
+        if (Ripieno.Player.Services.OrganImportFlow.SoundsOf(package) is not { } sounds) return organPath;
         var wanted = OrganLoads.TryGetValue(LoadKey(package), out var load) ? load.Sound : null;
-        var (path, kind, fellBack) = Ripieno.Player.Engine.Loading.Import.OrganVariants.Of(package).Resolve(wanted);
+        var (path, kind, fellBack) = sounds.Resolve(wanted);
         if (fellBack)
             AudioLoadLog.AppendNote("qualità del suono", $"{wanted} scelta ma non c'è più per {Path.GetFileName(package)}: apro {kind?.ToString() ?? "nulla"}");
         return path ?? organPath;
@@ -523,6 +547,13 @@ public sealed class PlayerSettings
             organPath.EndsWith(Ripieno.Player.Engine.Loading.WholeOrganPack.Extension, StringComparison.OrdinalIgnoreCase)
                 ? organPath
                 : Ripieno.Player.Engine.Loading.WholeOrganPack.PackageNextTo(organPath) ?? organPath);
+
+    /// <summary>The loading choices of this organ go, however it was opened: at its next load they are asked again.</summary>
+    public void ForgetLoad(string organPath)
+    {
+        OrganLoads.Remove(LoadKey(organPath));
+        OrganLoads.Remove(organPath);
+    }
 
     /// <summary>Keeps <paramref name="load"/> as this organ's choices and as the start for the next new organ.</summary>
     public void KeepLoad(string organPath, OrganLoad load)
@@ -595,6 +626,24 @@ public sealed class PlayerSettings
         var view = new OrganView();
         if (organPath != null) OrganViews[organPath] = view;
         return view;
+    }
+
+    /// <summary>
+    /// The Fourier of a composition opened for the first time looks and sounds as the composition is set (30 Dec 2026: one organ,
+    /// two sounds); from then on its choices are its own, as those of every organ's Fourier are.
+    /// </summary>
+    public void StartAs(string fourierOrgan, string compositionOrgan)
+    {
+        if (!OrganViews.ContainsKey(fourierOrgan) && OrganViews.TryGetValue(compositionOrgan, out var view))
+        {
+            // on its original console the composition shows that look: here it is simply the organ's
+            var look = view.Themed != true && view.Original is { } original ? Views.CompositionConsole.DrawnView(view, original) : view;
+            var copy = JsonSerializer.Deserialize<OrganView>(JsonSerializer.Serialize(look)) ?? new OrganView();
+            copy.Original = null;
+            OrganViews[fourierOrgan] = copy;
+        }
+        if (!OrganAudios.ContainsKey(fourierOrgan) && OrganAudios.TryGetValue(compositionOrgan, out var audio)
+            && JsonSerializer.Deserialize<OrganAudio>(JsonSerializer.Serialize(audio)) is { } same) OrganAudios[fourierOrgan] = same;
     }
 
     /// <summary>A score or canto opened or saved in the Editor partiture goes first in <see cref="RecentScores"/> (at most 10).</summary>
@@ -974,6 +1023,9 @@ public sealed class OrganView
     /// </summary>
     public Dictionary<string, List<string>>? StopOrders { get; set; }
 
+    /// <summary>The couplers' bar over the registration bar (29 Dec 2026): off until chosen in the organ settings. OrganSession.CouplerBar.</summary>
+    public bool CouplerBar { get; set; }
+
     /// <summary>
     /// A composition's «Console originale» (20 Dec 2026, user: «solo quella scelta in fase di creazione diventa la sua
     /// originale»): the look chosen in its «Aspetto» step, as <see cref="LookOnly"/>; null for every other organ. The
@@ -991,6 +1043,7 @@ public sealed class OrganView
         copy.MainConsole = null;
         copy.HomeShowsLastUse = null;
         copy.StopOrders = null;
+        copy.CouplerBar = false;
         copy.Original = null;
         return copy;
     }

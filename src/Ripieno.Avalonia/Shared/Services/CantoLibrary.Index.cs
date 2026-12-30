@@ -60,8 +60,9 @@ public static partial class CantoLibrary
             && p.First.FolderMoment == p.Second.FolderMoment);
 
     /// <summary>The packages under <paramref name="root"/> with their write times, from the listing itself; the bin and hidden folders not entered.</summary>
-    private static List<(string Path, DateTime Written)> Packages(string root)
+    private static List<(string Path, DateTime Written)> Packages(string root, out bool listed)
     {
+        listed = true;
         try
         {
             var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
@@ -71,7 +72,7 @@ public static partial class CantoLibrary
                 ShouldRecursePredicate = (ref FileSystemEntry e) => IsShownFolder(e.FileName.ToString()),
             }.ToList();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { listed = false; return []; }
     }
 
     /// <summary>The tags of one package, its write time asked to the disk.</summary>
@@ -98,7 +99,9 @@ public static partial class CantoLibrary
     {
         var index = Index.Value;
         if (index.TryGetValue(path, out var known) && known.Written.Ticks == written.Ticks) return known.Tags;
-        var tags = CantoPackage.TagsOf(path);
+        // Not read now: what was known of it stays, and nothing is kept, so it is asked again (30 Dec 2026: kept as «no moments»,
+        // the canto was out of its moments for ever)
+        if (CantoPackage.ReadTags(path) is not { } tags) return known.Tags ?? CantoPackage.Tags.None;
         index[path] = (written, tags);
         _indexChanged = true;
         return tags;

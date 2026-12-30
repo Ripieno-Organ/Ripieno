@@ -42,7 +42,7 @@ public sealed class HwSwitchLogic
         _engaging = _rows.Where(r => r.Action == Engages && r.Source > 0).ToLookup(r => r.Dest);
         _controlRows = graph.GetObjectsByType("ContinuousControlLinkage").ToLookup(l => A(l, "DestControlID", "b"),
             l => new ControlRow(A(l, "SourceControlID", "a"), A(l, "ConditionSwitchID", "h"), HwDisplayResolver.ConditionOn(l, "i"),
-                B(l, "InvertSourceControlValue", "k"), D(l, "SourceControlValueIncrement", "l", 0), D(l, "SourceControlValueCoefficient", "m", 1)));
+                B(l, "InvertSourceControlValue", "j"), D(l, "SourceControlValueIncrement", "k", 0), D(l, "SourceControlValueCoefficient", "l", 1)));
         _productRows = graph.GetObjectsByType("ContinuousControlDoubleLinkage").ToLookup(l => A(l, "DestControl_ID", "i"),
             l => new ProductRow(A(l, "FirstSourceControl_ID", "c"), D(l, "FirstSourceControl_Increment", "d", 0), D(l, "FirstSourceControl_Coefficient", "e", 1),
                 A(l, "SecondSourceControl_ID", "f"), D(l, "SecondSourceControl_Increment", "g", 0), D(l, "SecondSourceControl_Coefficient", "h", 1),

@@ -14,6 +14,7 @@ public class ConversionPipeline
         _steps.Add(new BuildManualsStep());
         _steps.Add(new BuildEnclosuresStep());
         _steps.Add(new BuildWindchestsStep());   // needs enclosures
+        _steps.Add(new BuildWindStep());
         _steps.Add(new BuildTremulantsStep());
         _steps.Add(new BuildSwitchesStep());     // must run before stops/couplers (they reference switches)
         _steps.Add(new BuildStopsStep());

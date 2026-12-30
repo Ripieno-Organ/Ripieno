@@ -31,6 +31,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Rust tests
         run: cargo test --release --manifest-path native/ripieno-audio/Cargo.toml
+      # the same without optimisation: the compiler then checks every pointer read (29 Dec 2026: a place not aligned, by luck
+      # good on Windows, was a crash on Linux)
+      - name: Rust tests, pointers checked
+        run: cargo test --manifest-path native/ripieno-audio/Cargo.toml
       # the 3D renderer (wgpu) is only built, not run: the runners have no graphics card to draw with
       - name: Libraries for Linux / macOS (audio engine + 3D renderer)
         if: runner.os != 'Windows'
@@ -107,11 +111,44 @@ jobs:
         with:
           name: test-${{ env.RID }}
           path: risultati
+      # Linux: the one file people download, the same script the release uses
+      - name: AppImage
+        if: always() && runner.os == 'Linux'
+        run: sudo apt-get install -y python3-pil && tools/publish-linux.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: Ripieno-AppImage
+          path: publish/*.AppImage
+          compression-level: 0
+      # The kit of the night tests (tools/prove-notte.sh) for a Linux PC with nothing installed, and the script tried here in
+      # its short form on a made organ: a night is not to be lost for a slip in it (no card and no screen here: those tests are left out)
+      - name: Night tests kit
+        if: runner.os == 'Linux'
+        run: |
+          tools/kit-prove-linux.sh publish/Ripieno-*.AppImage src/Ripieno.Player.Engine/Native/libripieno_audio.so
+          mkdir -p "$RUNNER_TEMP/organi" && unzip -q publish/ripieno-prove-notte-*.zip -d "$RUNNER_TEMP"
+          check="$RUNNER_TEMP/ripieno-prove-notte/RipienoCheck/RipienoCheck"
+          "$check" sintetico --out "$RUNNER_TEMP/sintetico" --registri 6
+          "$check" importa "$(find "$RUNNER_TEMP/sintetico" -name '*.organ' | head -1)" --cache "$RUNNER_TEMP/organi" || true
+          find "$RUNNER_TEMP/organi" -name '*.ripienoCache' | grep .
+          rm -rf "$RUNNER_TEMP/sintetico"; df -h "$RUNNER_TEMP"
+          echo "{\"PackagesFolder\": \"$RUNNER_TEMP/organi\"}" > "$RUNNER_TEMP/settings.json"
+          APPIMAGE_EXTRACT_AND_RUN=1 CORTO=1 SETTINGS="$RUNNER_TEMP/settings.json" SALTA='autodiagnosi|barra|scatti|chiusura' \
+            "$RUNNER_TEMP/ripieno-prove-notte/prove-notte.sh" "$RUNNER_TEMP/notte"
+          cat "$RUNNER_TEMP/notte/rapporto.md"
+          grep -q 'non riuscite: 0' "$RUNNER_TEMP/notte/rapporto.md"
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: Ripieno-prove-notte
+          path: publish/ripieno-prove-notte-*.zip
+          compression-level: 0
       - name: Publish the Avalonia program
-        if: always()
+        if: always() && runner.os != 'Linux'
         run: dotnet publish src/Ripieno.Avalonia -c Release -r ${{ env.RID }} --self-contained true -o publish/Ripieno-${{ env.RID }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && runner.os != 'Linux'
         with:
           name: Ripieno-${{ env.RID }}
           path: publish/Ripieno-${{ env.RID }}

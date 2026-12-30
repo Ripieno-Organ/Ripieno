@@ -34,6 +34,7 @@ public sealed partial class MainWindow
         switch (answer.Verdict)
         {
             case Verdict.Open:
+                LastSession.Note(page: to.ToString());
                 if (answer.DropEditor && _cantiWriter is { } saved)
                 {
                     saved.StopMusic();

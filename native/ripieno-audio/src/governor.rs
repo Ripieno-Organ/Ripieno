@@ -14,7 +14,8 @@
 //! voices cannot shorten a pause of the system - it would only strip the organ for nothing.
 //!
 //! Levels, each adding to the one before (cheapest to hear first):
-//! 0 = full quality: the 32-tap interpolation;
+//! 0 = full quality: the 32-tap interpolation (the finest, 64 taps with blended rows, when the user asked for it and the
+//!     block has time to spare: `FINEST_LOAD`);
 //! 1 = the 16-tap interpolation (it differs only above ~15 kHz, at -50 dB), and only releases nobody can hear (-70 dB
 //!     under the mix) are dropped: nothing audible changes, so a single spiky block or a prediction may switch it on
 //!     (and the oldest tails of a block forecast late, `voice_limit`);
@@ -62,6 +63,17 @@ pub const MIN_VOICE_BUDGET: i32 = 64;
 /// one filter from the other until blocks mixed with it have taught its own (`VoiceCost`). Measured 8 Dec 2026 (home PC, 1000 stereo 24-bit voices of a 44.1 kHz set on 48 kHz): x1.37 on
 /// one core, x1.26 on all of them; 1.35 errs on the safe side (the 16 taps come back a little early).
 pub const FINE_COST: f64 = 1.35;
+/// What a voice costs with the finest filter (64 taps, rows blended) over the 32 taps. Measured 29 Dec 2026 (i7-12700T,
+/// 1000 stereo voices, the engine alone, `cost_of_a_voice`): 24.8 ns a voice and frame against 9.7, x2.55.
+pub const FINEST_COST: f64 = 2.6;
+/// The finest filter is for a PC with time to spare: a block is mixed with it only while its forecast with that
+/// filter stays under `FINEST_LOAD`, and once given up it comes back under `FINEST_BACK` (so it does not come and go
+/// block by block). Above, the 32 taps of «Automatica», and its levels as ever: the old «Massima qualità» never gave
+/// anything up and crackled for seconds (11 Dec 2026).
+/// Half a block and no more: on Pibrac at its fullest on one core (29 Dec 2026) 0.6 gave no late block but a p99 of 81 %
+/// against the 70 % of «Automatica».
+pub const FINEST_LOAD: f64 = 0.5;
+pub const FINEST_BACK: f64 = 0.35;
 /// Load of a block `voice_limit` keeps under: below 1 by what the model does not see (voices just started read
 /// memory never touched and cost more than the learnt figure; a mixing thread woken late).
 pub const LIMIT_LOAD: f64 = 0.85;
@@ -83,6 +95,13 @@ pub const FRESH_MOST: f64 = 0.15;
 pub(crate) fn fresh_extra(fresh: i32, voices: i32) -> i32 {
     (fresh * FRESH_EXTRA).min((voices as f64 * FRESH_MOST) as i32)
 }
+
+/// The share of the sound the card holds in reserve (`set_reserve`) that the blocks may eat before one of them counts as
+/// late: the rest is for what the engine does not see (the card's own thread woken late, the system busy elsewhere).
+pub const RESERVE_SHARE: f64 = 0.25;
+/// Of what is left of that share, how much one block may take beyond its own length (`voice_limit`): half, so a few
+/// heavy blocks in a row each find some room.
+const RESERVE_AT_ONCE: f64 = 0.5;
 
 const SMOOTH_SECONDS: f64 = 0.3;
 const PEAK_HALF_LIFE_SECONDS: f64 = 0.25;
@@ -132,7 +151,8 @@ pub struct LoadGovernor {
     plain: VoiceCost,
     /// Share of a block that does not depend on the voices (reverb, windchests, keys).
     pub base_load: f64,
-    /// Blocks that took longer than they last (each one a likely crackle).
+    /// Blocks that took longer than they last (each one a likely crackle); with a reserve in the card, those that
+    /// found it eaten (`set_reserve`).
     pub late_blocks: u64,
     /// Late blocks that the voices do not explain: the system paused the audio.
     pub stalls: u64,
@@ -150,6 +170,14 @@ pub struct LoadGovernor {
     wait: f64,
     since_down: f64,
     since_climb: f64,
+    /// Seconds of sound the card holds beyond the block it asks for (0 = none known: a PC's small buffer).
+    reserve: f64,
+    /// Seconds of that reserve the blocks slower than their length have eaten, given back by the quicker ones.
+    debt: f64,
+    /// The length of the last block observed, in seconds.
+    block_seconds: f64,
+    /// The block about to be mixed has the time for the finest filter (`FINEST_LOAD`).
+    finest_fits: bool,
 }
 
 impl LoadGovernor {
@@ -173,6 +201,10 @@ impl LoadGovernor {
             wait: CALM_SECONDS,
             since_down: f64::MAX,
             since_climb: f64::MAX,
+            reserve: 0.0,
+            debt: 0.0,
+            block_seconds: 0.0,
+            finest_fits: true,
         };
         g.set_mode(mode);
         g
@@ -190,6 +222,30 @@ impl LoadGovernor {
 
     pub fn mode(&self) -> i32 {
         self.mode
+    }
+
+    /// The card holds `seconds` of sound beyond the block it asks for (a phone: 140 ms; 0 = none known). A block slower
+    /// than its length then harms nobody until the blocks together have eaten `RESERVE_SHARE` of it: 27 Dec 2026, Galaxy
+    /// A13, Passacaglia on the Fourier Azzio: blocks of 22 ms on 20, not one gap, and the level climbed to the audible ones
+    /// and stayed there («sembra che riduca la qualità di tanto dopo un po'»). With no reserve every block is judged
+    /// against its own length, as ever.
+    pub fn set_reserve(&mut self, seconds: f64) {
+        self.reserve = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
+        self.debt = self.debt.min(self.reserve);
+    }
+
+    /// Smoothed load above which the level goes up: `HIGH_LOAD`, whose margin is for the blocks the system makes slow;
+    /// where the reserve's share holds a whole block that margin is in the card, and only a load near the whole block is high.
+    fn high_load(&self) -> f64 {
+        if self.block_seconds > 0.0 && self.reserve * RESERVE_SHARE >= self.block_seconds { DANGER_LOAD } else { HIGH_LOAD }
+    }
+
+    /// The share of a block's length the reserve still lends to one block.
+    fn room(&self) -> f64 {
+        if self.block_seconds <= 0.0 {
+            return 0.0;
+        }
+        (self.reserve * RESERVE_SHARE - self.debt).max(0.0) * RESERVE_AT_ONCE / self.block_seconds
     }
 
     pub fn set_mode(&mut self, mode: i32) {
@@ -229,6 +285,8 @@ impl LoadGovernor {
     pub fn polyphase(&self, allowed: i32) -> i32 {
         if allowed <= 0 || !self.allow_polyphase() {
             0
+        } else if allowed >= 3 && self.fine_filter() && (self.mode == MODE_EXACT || self.finest_fits) {
+            3
         } else if allowed >= 2 && self.fine_filter() {
             2
         } else {
@@ -254,6 +312,8 @@ impl LoadGovernor {
         }
         let known = self.load_per_voice(false) > 0.0;
         if known {
+            let finest = self.base_load + voices as f64 * self.load_per_voice(true) * FINEST_COST;
+            self.finest_fits = finest <= if self.finest_fits { FINEST_LOAD } else { FINEST_BACK };
             let predicted = self.base_load + voices as f64 * self.load_per_voice(self.fine_filter());
             if predicted > DANGER_LOAD && self.level == 0 {
                 self.level = 1;
@@ -294,7 +354,7 @@ impl LoadGovernor {
             return NO_LIMIT;
         }
         let load = if self.cap_voices() { LIMIT_LOAD } else { DANGER_LOAD };
-        Self::voices_for(load - spent.max(0.0) - self.base_load, per_voice)
+        Self::voices_for(load + self.room() - spent.max(0.0) - self.base_load, per_voice)
     }
 
     /// After a block. `load`: its render time divided by its duration (1 = exactly on time); `voices`: those mixed
@@ -303,7 +363,11 @@ impl LoadGovernor {
         if load.is_nan() || load < 0.0 || block_seconds <= 0.0 {
             return;
         }
-        let mut late = load > 1.0;
+        // Late = the card is left short: slower than its length, and the reserve (when there is one) eaten that far
+        let debt = self.debt + (load - 1.0) * block_seconds;
+        let mut late = load > 1.0 && debt > self.reserve * RESERVE_SHARE;
+        self.debt = debt.clamp(0.0, self.reserve);
+        self.block_seconds = block_seconds;
         if late {
             self.late_blocks += 1;
         }
@@ -327,7 +391,7 @@ impl LoadGovernor {
         self.smoothed_load += (load - self.smoothed_load) * alpha;
         self.peak_load = load.max(self.peak_load * 0.5f64.powf(block_seconds / PEAK_HALF_LIFE_SECONDS));
         self.since_raise += block_seconds;
-        late = load > 1.0;
+        late &= load > 1.0;
 
         // Until the cost of a voice is known a late block cannot be blamed on the voices: level 1 at most
         let max = if self.load_per_voice(fine) > 0.0 { self.max_level() } else { self.max_level().min(1) };
@@ -340,7 +404,7 @@ impl LoadGovernor {
         self.idle = if late { 0.0 } else { self.idle + block_seconds };
         if late && self.since_raise >= LATE_COOLDOWN_SECONDS && self.level < if hiccup { max.min(1) } else { max } {
             self.raise(if load > 1.5 && !hiccup { 2 } else { 1 }, max);
-        } else if self.smoothed_load > HIGH_LOAD && self.since_raise >= RAISE_COOLDOWN_SECONDS && self.level < max {
+        } else if self.smoothed_load > self.high_load() && self.since_raise >= RAISE_COOLDOWN_SECONDS && self.level < max {
             self.raise(1, max);
         } else if self.peak_load > DANGER_LOAD && self.level == 0 && max > 0 {
             // A single spiky block only earns the inaudible level: cutting audible tails for it was heard as pumping
@@ -576,6 +640,9 @@ impl Audio {
         let mut order = std::mem::take(&mut self.governing.order);
         self.oldest_first(hurried, &mut order);
         for (_, s) in order.iter().take(excess.max(0) as usize) {
+            if self.slots[*s as usize].stolen == 0 {
+                self.taken_for_time += 1;
+            }
             self.steal(*s as usize, fade);
         }
         self.governing.order = order;
@@ -645,7 +712,9 @@ impl Audio {
         let seconds = frames as f64 / self.rate.max(1) as f64;
         let g = &mut self.governing;
         g.mix_peak_held = mix_peak.max(g.mix_peak_held * 0.5f64.powf(seconds / 0.5) as f32);
-        g.governor.observe(g.test_load.unwrap_or(load), voices, seconds, polyphase == 2);
+        // A block mixed with the finest filter teaches the cost of the 32 taps: each voice counted for what it cost more
+        let voices = if polyphase == 3 { (voices as f64 * FINEST_COST) as i32 } else { voices };
+        g.governor.observe(g.test_load.unwrap_or(load), voices, seconds, polyphase >= 2);
         let (g, out) = (&g.governor, &mut self.out);
         out.governed_late = g.late_blocks;
         out.stalls = g.stalls;
@@ -716,6 +785,29 @@ mod tests {
         assert!(!LoadGovernor::new(MODE_PERFORMANCE).fine_filter());
         assert_eq!(LoadGovernor::new(MODE_PERFORMANCE).polyphase(2), 0);
         assert_eq!(LoadGovernor::new(MODE_EXACT).polyphase(0), 0);
+        assert_eq!(LoadGovernor::new(MODE_EXACT).polyphase(3), 3);
+        assert_eq!(LoadGovernor::new(MODE_PERFORMANCE).polyphase(3), 0);
+    }
+
+    #[test]
+    fn the_finest_filter_only_while_the_block_has_time_to_spare() {
+        // A voice costs 0.1 % of a block with 16 taps: 0.135 % with 32, 0.351 % with the finest
+        let mut g = learnt();
+        g.voice_budget(100);
+        assert_eq!(g.polyphase(3), 3);
+        assert_eq!(g.polyphase(2), 2);
+        // 250 voices would take 88 % of the block with it: the 32 taps, and no level goes up for that
+        g.voice_budget(250);
+        assert_eq!(g.polyphase(3), 2);
+        assert_eq!(g.level, 0);
+        // Back only well under the line (120 voices = 42 %: not yet; 90 = 32 %)
+        g.voice_budget(120);
+        assert_eq!(g.polyphase(3), 2);
+        g.voice_budget(90);
+        assert_eq!(g.polyphase(3), 3);
+        // At any level above 0 the filter is that of «Automatica»
+        g.level = 1;
+        assert_eq!(g.polyphase(3), 1);
     }
 
     #[test]
@@ -1066,5 +1158,107 @@ mod tests {
         g.observe(0.5, 100, 0.0, false);
         assert_eq!(g.level, 0);
         assert_eq!(g.late_blocks, 0);
+    }
+
+    const PHONE_BLOCK: f64 = 960.0 / 48000.0; // 20 ms
+    /// What a phone's card holds beyond the block it asks for: 160 ms less that block.
+    const PHONE_RESERVE: f64 = 0.14;
+
+    /// A phone that has learnt a voice costs 0.5 % of its block (100 voices = 50 %), with `reserve` seconds in the card.
+    fn phone(reserve: f64) -> LoadGovernor {
+        let mut g = LoadGovernor::new(MODE_AUTOMATIC);
+        g.set_reserve(reserve);
+        for _ in 0..50 {
+            g.observe(0.0, 0, PHONE_BLOCK, false);
+        }
+        for _ in 0..100 {
+            g.observe(0.5, 100, PHONE_BLOCK, false);
+        }
+        g
+    }
+
+    /// The Passacaglia on the phone: blocks at 60 %, and now and then one at 110 % that its voices explain.
+    fn a_few_slow_blocks(g: &mut LoadGovernor) {
+        for _ in 0..3 {
+            g.voice_budget(220);
+            g.observe(1.1, 220, PHONE_BLOCK, false);
+            for _ in 0..5 {
+                g.observe(0.6, 120, PHONE_BLOCK, false);
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_reserve_a_few_slow_blocks_of_a_phone_reach_the_audible_levels() {
+        // 27 Dec 2026, Galaxy A13: 11 blocks of 22 ms on 20 in 81 s, not one gap (160 ms in the card), and the sound got poor
+        let mut g = phone(0.0);
+        a_few_slow_blocks(&mut g);
+        assert_eq!(g.late_blocks, 3);
+        assert!(g.cap_voices(), "level {}", g.level);
+        assert!(g.release_limit_ms() > 0);
+    }
+
+    #[test]
+    fn with_a_reserve_in_the_card_a_few_slow_blocks_cut_nothing_that_is_heard() {
+        let mut g = phone(PHONE_RESERVE);
+        a_few_slow_blocks(&mut g);
+        assert_eq!(g.late_blocks, 0);
+        assert!(!g.cap_voices(), "level {}", g.level);
+        assert_eq!(g.release_limit_ms(), 0);
+        // the inaudible level may be on (the 16 taps), but it ends no tail for a block that the reserve covers:
+        // 300 voices are 150 % of the block
+        assert!(g.voice_limit(0.0) > 300, "limit {}", g.voice_limit(0.0));
+        // and it holds the level at a load that a small buffer would not bear
+        for _ in 0..200 {
+            g.observe(0.85, 170, PHONE_BLOCK, false);
+        }
+        assert!(!g.cap_voices(), "level {}", g.level);
+    }
+
+    #[test]
+    fn a_reserve_that_is_being_eaten_still_brings_the_audible_levels() {
+        let mut g = phone(PHONE_RESERVE);
+        // 120 % for good: every block eats 4 ms; past a quarter of the reserve (35 ms) the blocks are late
+        let mut blocks = 0;
+        while g.late_blocks == 0 && blocks < 100 {
+            g.observe(1.2, 240, PHONE_BLOCK, false);
+            blocks += 1;
+        }
+        assert!((8..=10).contains(&blocks), "late after {blocks} blocks");
+        for _ in 0..10 {
+            g.observe(1.2, 240, PHONE_BLOCK, false);
+        }
+        assert!(g.cap_voices(), "level {}", g.level);
+        // nothing more is lent meanwhile: the limit of a block is the one of a card without a reserve
+        let mut bare = phone(0.0);
+        for _ in 0..20 {
+            bare.observe(1.2, 240, PHONE_BLOCK, false);
+        }
+        assert!(bare.cap_voices());
+        between(g.voice_limit(0.0) as f64, bare.voice_limit(0.0) as f64 * 0.9, bare.voice_limit(0.0) as f64 * 1.1);
+        // quick blocks give the reserve back
+        for _ in 0..50 {
+            g.observe(0.3, 60, PHONE_BLOCK, false);
+        }
+        g.observe(1.1, 220, PHONE_BLOCK, false);
+        let late = g.late_blocks;
+        g.observe(1.1, 220, PHONE_BLOCK, false);
+        assert_eq!(g.late_blocks, late);
+    }
+
+    #[test]
+    fn a_small_reserve_counts_for_little() {
+        // The phone's quick path for a keyboard: 10 ms beyond blocks of 5; a block at 150 % eats its quarter at once
+        let quick = 240.0 / 48000.0;
+        let mut g = LoadGovernor::new(MODE_AUTOMATIC);
+        g.set_reserve(0.01);
+        for _ in 0..400 {
+            g.observe(0.5, 100, quick, false);
+        }
+        g.observe(1.2, 240, quick, false);
+        assert_eq!(g.late_blocks, 0);
+        g.observe(1.5, 300, quick, false);
+        assert_eq!(g.late_blocks, 1);
+        assert_eq!(g.high_load(), HIGH_LOAD);
     }
 }

@@ -43,7 +43,11 @@ public sealed partial class OrganSession
                 {
                     _recoveryNotice = L.F("riapro l'audio… tentativo {0} di {1}", attempt + 1, RetryDelaysMs.Length);
                     await Task.Delay(RetryDelaysMs[attempt]).ConfigureAwait(false);
-                    if (TryStartAudio(fallback: false)) { _recoveryNotice = L.T("audio riaperto dopo un'interruzione"); return; }
+                    if (TryStartAudio(fallback: false)) {
+                        // (gone to another output: which one is said too)
+                        _recoveryNotice = L.T("audio riaperto dopo un'interruzione") + (Audio.UsingFallback && Audio.Notice is { } elsewhere ? " · " + elsewhere : "");
+                        return;
+                    }
                 }
                 _recoveryNotice = null;
                 if (TryStartAudio(fallback: true)) _recoveryNotice = L.T("il dispositivo scelto non risponde: ") + Audio.Notice;

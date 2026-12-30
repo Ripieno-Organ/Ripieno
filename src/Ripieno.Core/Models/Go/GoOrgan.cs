@@ -45,6 +45,9 @@ public class GoOrgan
     // Header comments
     public List<string> HeaderComments { get; } = new();
 
+    /// <summary>The wind system the organ brings with it (a conversion from Hauptwerk); null = none.</summary>
+    public GoWind? Wind { get; set; }
+
     /// <summary>What the reader had to drop or repair while reading the file (never written back); shown to the user.</summary>
     public List<string> LoadWarnings { get; } = new();
 }

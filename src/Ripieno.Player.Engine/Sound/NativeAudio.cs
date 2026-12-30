@@ -13,7 +13,7 @@ internal static unsafe class NativeAudio
     private const string Library = "ripieno_audio";
 
     /// <summary>The ABI this code was written for (ABI_VERSION in lib.rs).</summary>
-    private const int Abi = 26;
+    private const int Abi = 29;
 
     [DllImport(Library)] private static extern nint ripieno_reverb_new(float* left, float* right, int frames, int background);
     [DllImport(Library)] private static extern void ripieno_reverb_free(nint reverb);
@@ -126,7 +126,13 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern int ripieno_engine_plan_chests(nint engine, NativeChestSet** chests);
     [DllImport(Library)] internal static extern int ripieno_engine_key(nint engine, int kind, int index, nint pointer);
     [DllImport(Library)] internal static extern int ripieno_engine_keys_waiting(nint engine);
+    [DllImport(Library)] internal static extern void ripieno_engine_reserve(nint engine, int frames);
+    [DllImport(Library)] internal static extern ulong ripieno_engine_taken(nint engine);
+    [DllImport(Library)] internal static extern long ripieno_engine_clock(nint engine);
+    [DllImport(Library)] internal static extern void ripieno_engine_keys_due(nint engine, long frame, int obey);
+    [DllImport(Library)] internal static extern int ripieno_engine_key_times(nint engine, long* times, int room);
     [DllImport(Library)] internal static extern void ripieno_engine_take_keys(nint engine, NativeKeySettings* settings, int frames);
+    [DllImport(Library)] internal static extern int ripieno_organ_wind(nint organ, int* ofPipe, float* need, float* pitchShare, float* levelShare, int pipes, NativeWindShape* shapes, int count);
     [DllImport(Library)] internal static extern nint ripieno_organ_new(NativePipeDesc* pipes, int pipeCount, NativeAttackDesc* attacks, int attackCount,
         NativeReleaseDesc* releases, int releaseCount, NativeSampleDesc* samples, int sampleCount, NativeLoopDesc* loops, int loopCount,
         int* aligners, int alignerInts, int windchests, NativeTremulantDesc* tremulants, int tremulantCount, int* links, int linkCount);
@@ -207,6 +213,41 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern nint ripieno_card_new(nint engine, int ringFrames);
     [DllImport(Library)] internal static extern void ripieno_card_free(nint card);
     [DllImport(Library)] internal static extern void ripieno_card_channels(nint card, int channels);
+    [DllImport(Library)] private static extern int ripieno_rates_can(int from, int to);
+    [DllImport(Library)] private static extern int ripieno_card_rates(nint card, int engineRate, int cardRate);
+
+    /// <summary>
+    /// What the engine renders at <paramref name="from"/> Hz can be given to a card at <paramref name="to"/> Hz
+    /// (resample.rs). False also with a library older than 27 Dec 2026, which has no such thing: the engine is then
+    /// made at the card's rate, as before.
+    /// </summary>
+    internal static bool CanResample(int from, int to)
+    {
+        try { return ripieno_rates_can(from, to) != 0; }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException) { return false; }
+    }
+
+    /// <summary>Tells a card that its engine renders at another rate; false when that cannot be done.</summary>
+    internal static bool CardRates(nint card, int engineRate, int cardRate)
+    {
+        try { return ripieno_card_rates(card, engineRate, cardRate) != 0; }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+    [DllImport(Library)] private static extern unsafe void ripieno_lane_counts(int on, ulong* to, int count);
+
+    /// <summary>
+    /// How the frames of the voices were made since the last call (voice.rs, <c>TALLY</c>), counting on from now when
+    /// <paramref name="on"/>: attacks then releases, each: copied, filtered in stretches, one by one, and in stretches
+    /// with the level still; then the nanoseconds of the blocks and those of them spent on the voices. Null with a library
+    /// older than 29 Dec 2026. For the checks (RipienoCheck perf).
+    /// </summary>
+    public static unsafe long[]? LaneCounts(bool on)
+    {
+        var counts = new ulong[10];
+        try { fixed (ulong* p = counts) ripieno_lane_counts(on ? 1 : 0, p, counts.Length); }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException) { return null; }
+        return Array.ConvertAll(counts, c => (long)c);
+    }
     [DllImport(Library)] internal static extern nint ripieno_card_portaudio();
     [DllImport(Library)] internal static extern void ripieno_card_stop(nint card, int stop);
     [DllImport(Library)] internal static extern void ripieno_card_tap(nint card, int on);
@@ -262,8 +303,20 @@ internal static unsafe class NativeAudio
             int abi = ripieno_audio_init(coefs, PolyphaseTable.Coefs.Length, fine, PolyphaseTable.FineCoefs.Length);
             if (abi != Abi) throw new InvalidOperationException($"ripieno_audio.dll: ABI {abi}, expected {Abi}");
         }
+        // A library built before 29 Dec 2026 has not got the finest filter: «Massima qualità» then plays as «Automatica»
+        try
+        {
+            fixed (float* finest = PolyphaseTable.FinestCoefs) Finest = ripieno_audio_finest(finest, PolyphaseTable.FinestCoefs.Length) == 1;
+        }
+        catch (EntryPointNotFoundException) { }
         return true;
     });
+
+    [DllImport(Library)]
+    private static extern int ripieno_audio_finest(float* coefs, int count);
+
+    /// <summary>The engine has the finest filter (set once, when the library is made ready).</summary>
+    public static bool Finest { get; private set; }
 
     /// <summary>Why the native engine cannot be used (library missing, another version of it), or null when it is ready: for the self-check.</summary>
     public static string? Fault()

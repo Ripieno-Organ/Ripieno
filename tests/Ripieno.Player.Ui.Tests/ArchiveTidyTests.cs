@@ -1,4 +1,5 @@
 using System.IO;
+using Ripieno.Core.Io;
 using Ripieno.Player.Engine.Liturgy;
 using Ripieno.Player.Services;
 using Xunit;
@@ -16,7 +17,7 @@ public sealed class ArchiveTidyTests : IDisposable
     public ArchiveTidyTests()
     {
         foreach (string folder in new[] { @"Ingresso\Natale", "Comunione", "Mariani", "Offertorio", "Musica", "_Cestino" })
-            Directory.CreateDirectory(Path.Combine(_root, folder));
+            Directory.CreateDirectory(Path.Combine(_root, OrganPath.Local(folder)));
     }
 
     public void Dispose()
@@ -28,7 +29,7 @@ public sealed class ArchiveTidyTests : IDisposable
     {
         var canto = new Canto { Round = [] };
         set?.Invoke(canto);
-        string path = Path.Combine(_root, folder, name + CantoPackage.Extension);
+        string path = Path.Combine(_root, OrganPath.Local(folder), name + CantoPackage.Extension);
         CantoPackage.Save(path, [1, 2, 3], ".mid", canto);
         return path;
     }
@@ -37,7 +38,7 @@ public sealed class ArchiveTidyTests : IDisposable
     public void TheDryRunSaysEverythingAndTouchesNothingThenTheCantosMoveWithTheirTags()
     {
         string adeste = Package(@"Ingresso\Natale", "Adeste fideles");
-        File.WriteAllText(Path.Combine(_root, @"Ingresso\Natale", "Adeste fideles.pdf"), "stampa");
+        File.WriteAllText(Path.Combine(_root, "Ingresso", "Natale", "Adeste fideles.pdf"), "stampa");
         string mira = Package("Mariani", "Mira il tuo popolo", c => c.AlsoFor = ["Comunione"]);
         string gloriaA = Package("Comunione", "Gloria");
         string gloriaB = Package("Offertorio", "Gloria");

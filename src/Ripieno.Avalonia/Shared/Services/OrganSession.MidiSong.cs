@@ -337,7 +337,7 @@ public sealed partial class OrganSession
         public void Stop(string name, bool on)
         {
             var organ = session.Organ;
-            var stop = organ?.AllDrawstops.FirstOrDefault(d => !d.IsReadOnly && string.Equals(d.Name, name, StringComparison.Ordinal));
+            var stop = organ?.EveryDrawstop.FirstOrDefault(d => !d.IsReadOnly && string.Equals(d.Name, name, StringComparison.Ordinal));
             stop?.Set(on);
         }
 

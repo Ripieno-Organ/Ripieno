@@ -65,6 +65,21 @@ public abstract class ImportSource : IDisposable
     }
 
     /// <summary>
+    /// What the user is told of a chosen file nothing could open: one that starts as an archive is an archive cut short
+    /// (27 Dec 2026: a RAR still being copied was said not to be a RAR), any other is not an archive at all.
+    /// </summary>
+    public static string WhyNotOpened(string path)
+    {
+        Span<byte> head = stackalloc byte[6];
+        using (var f = File.OpenRead(path)) head = head[..f.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)];
+        bool archive = head.StartsWith("PK"u8) || head.StartsWith("Rar!"u8) || head.StartsWith((ReadOnlySpan<byte>)[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
+        string name = Path.GetFileName(path);
+        return archive
+            ? L.F("«{0}» è incompleto o danneggiato. Se lo stai ancora copiando o scaricando, aspetta che finisca e riprova.", name)
+            : L.F("Non so aprire «{0}»: non è un organo, un archivio zip, RAR o 7z.", name);
+    }
+
+    /// <summary>
     /// Volumes after the first of a split archive (7-Zip opens them from the first one): name.part2.rar, name.r00,
     /// name.7z.002, name.z01. A .part1.rar or .001 is a first volume.
     /// </summary>

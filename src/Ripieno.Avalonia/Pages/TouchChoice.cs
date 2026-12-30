@@ -18,6 +18,24 @@ internal static class TouchChoice
     /// <summary>A notice with one «Va bene». <paramref name="owner"/> may be null when no window is up yet.</summary>
     public static Task Tell(Window? owner, string title, string message) => Ask(owner, title, message, L.T("Va bene"));
 
+    /// <summary>
+    /// A notice that can be told never to come back: «Va bene» and, over it, a tick. <paramref name="never"/> runs when it is
+    /// left with the tick on. False when the box was left with Esc: nothing is kept, and what follows it does not start.
+    /// </summary>
+    public static async Task<bool> TellUntilTicked(Window? owner, string title, string message, Action never)
+    {
+        var tick = NeverAgain();
+        bool on = await TouchBox.Show(owner, done => AskContent(title, message, [L.T("Va bene")], _ => done(true), tick: tick), false);
+        if (on && tick.IsChecked == true) never();
+        return on;
+    }
+
+    /// <summary>The tick of <see cref="TellUntilTicked"/> (the shots draw it too).</summary>
+    public static CheckBox NeverAgain() => new()
+    {
+        Content = L.T("Non dirmelo più"), FontSize = 15, Foreground = Look.Ink, MinHeight = 40, Margin = new Thickness(0, 0, 0, 14),
+    };
+
     /// <summary>A yes/no question whose buttons say what they do; true only for the first one.</summary>
     public static async Task<bool> Confirm(Window? owner, string title, string message, string yes, string no) =>
         await Ask(owner, title, message, yes, no) == 0;
@@ -85,8 +103,8 @@ internal static class TouchChoice
         finally { Busy--; }
     }
 
-    /// <summary>The question box: title, message, one big button per answer (the first one highlighted).</summary>
-    public static Control AskContent(string title, string message, string[] answers, Action<int> chosen, int lit = 0)
+    /// <summary>The question box: title, message, <paramref name="tick"/> if there is one, one big button per answer (the first one highlighted).</summary>
+    public static Control AskContent(string title, string message, string[] answers, Action<int> chosen, int lit = 0, CheckBox? tick = null)
     {
         var stack = new StackPanel();
         stack.Children.Add(TouchBox.Title(title));
@@ -94,12 +112,16 @@ internal static class TouchChoice
         stack.Children.Add(new ScrollViewer
         {
             MaxHeight = 300, Margin = new Thickness(0, 10, 0, 22),
-            Content = new TextBlock { Text = message, FontSize = 15, Foreground = Look.Muted, TextWrapping = TextWrapping.Wrap },
+            Content = new TextBlock { Text = message, FontSize = 15, Foreground = Look.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 18, 0) /* clear of the scroll bar */ },
         });
+        if (tick != null) stack.Children.Add(tick);
         for (int i = 0; i < answers.Length; i++)
         {
             int index = i;
-            stack.Children.Add(TouchBox.Row(answers[i], primary: i == lit, () => chosen(index)));
+            var row = TouchBox.Row(answers[i], primary: i == lit, () => chosen(index));
+            // A long answer (the file names of «Quale organo?») goes on a second line instead of being cut
+            if (answers[i].Length > 48) row.Content = new TextBlock { Text = answers[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            stack.Children.Add(row);
         }
         return TouchBox.Frame(stack, Width);
     }

@@ -66,6 +66,28 @@ public sealed class OrganComposition
     /// <summary>Per source (its <see cref="CompositionSource.Id"/>): the measured pitch and reference level.</summary>
     public Dictionary<string, SourceMeasure> SourceMeasures { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The highest number the sources of this composition ever had («F03» = 3), also of one whose stops were all taken off and
+    /// whose measures stayed: a new source counts from here (30 Dec 2026: counted from how many there are, a new organ could
+    /// take the name of one already in, and its stops with it).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int LastSource => Sources.Select(s => s.Id).Concat(SourceMeasures.Keys).Concat(Measures.Keys.Select(k => k.Split('\\', '/')[0]))
+        .Select(id => id.StartsWith('F') && int.TryParse(id.AsSpan(1), out int n) ? n : 0).DefaultIfEmpty(0).Max();
+
+    /// <summary>The Fourier made of it (30 Dec 2026), written down because a name proves nothing: null = none. Belongs to this PC, as the caches' paths do.</summary>
+    public string? FourierFile { get; set; }
+
+    /// <summary>The <see cref="SoundMark"/> its Fourier was made with (30 Dec 2026): another one now = the Fourier is older than the last change. null = not known.</summary>
+    public string? FourierMark { get; set; }
+
+    /// <summary>What a change of makes the Fourier another one: stops, keyboards, couplers, tuning, levels; not the name, the look, the room or where the caches are.</summary>
+    public string SoundMark()
+    {
+        string what = JsonSerializer.Serialize(new { Sources = Sources.Select(s => new { s.Id, s.OrganName }), Divisions, Stops, Couplers, PitchHz, Missing, AlignLevels, EqualTemperament }, Json);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(what)), 0, 8);
+    }
+
     [JsonIgnore]
     public bool HasPedal => Divisions.Count > 0 && Divisions[0].Pedal;
 
@@ -87,6 +109,8 @@ public sealed class OrganComposition
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // A source with no reference level is NaN (a pedal stop alone, no principal): without this it could not be saved (30 Dec 2026)
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
 
     public static OrganComposition Read(string path)
@@ -114,6 +138,49 @@ public sealed class OrganComposition
         string path = Path.Combine(folder, safe + Extension);
         for (int n = 2; File.Exists(path); n++) path = Path.Combine(folder, $"{safe} ({n}){Extension}");
         return path;
+    }
+
+    /// <summary>
+    /// A composition file chosen in «Carica nuovo organo» (27 Dec 2026) put among those of this PC. A cache that is not where
+    /// the file says is looked for by its name among <paramref name="caches"/>. The one already here, or the same one taken
+    /// in before, is not made twice; another of the same name is never replaced.
+    /// </summary>
+    /// <param name="missing">The organs of the composition that are not on this PC.</param>
+    public static string TakeIn(string file, string workFolder, IReadOnlyCollection<string> caches, out IReadOnlyList<string> missing)
+    {
+        var c = Read(file);
+        bool here = string.Equals(Path.GetDirectoryName(Path.GetFullPath(file)), Path.GetFullPath(FolderIn(workFolder)), StringComparison.OrdinalIgnoreCase);
+        bool moved = false;
+        foreach (var s in c.Sources.Where(s => !File.Exists(s.Cache)))
+            if (caches.FirstOrDefault(f => string.Equals(Path.GetFileName(f), Ripieno.Core.Io.OrganPath.FileName(s.Cache), StringComparison.OrdinalIgnoreCase)) is { } found)
+            {
+                s.Cache = found;
+                moved = true;
+            }
+        missing = c.Sources.Where(s => !File.Exists(s.Cache)).Select(s => s.OrganName).ToList();
+        if (here)
+        {
+            if (moved) c.Write(file);
+            return file;
+        }
+        (c.FourierFile, c.FourierMark) = (null, null);   // the other PC's
+        string text = JsonSerializer.Serialize(c, Json);
+        if (All(workFolder).FirstOrDefault(f => SameText(f, text)) is { } same) return same;
+        string path = FreePath(workFolder, c.Name.Length > 0 ? c.Name : Path.GetFileNameWithoutExtension(file));
+        c.Write(path);
+        return path;
+    }
+
+    private static bool SameText(string file, string text)
+    {
+        try
+        {
+            // (its Fourier made meanwhile does not make it another composition)
+            var c = Read(file);
+            (c.FourierFile, c.FourierMark) = (null, null);
+            return JsonSerializer.Serialize(c, Json) == text;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return false; }
     }
 
     public CompositionSource? Source(string id) => Sources.FirstOrDefault(s => s.Id == id);

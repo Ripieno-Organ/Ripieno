@@ -87,6 +87,8 @@ internal sealed unsafe class PortAudioOut : IDisposable
         public int Passthrough0, Passthrough1, Passthrough2, Passthrough3;
     }
 
+    /// <summary>paInvalidDevice: no buffer would help, and every refused opening is a risk (AudioOutput.AskIfFree).</summary>
+    private const int InvalidDevice = -9996;
     private static readonly uint[] WasapiSizes = [72, 56, 48];
 
     [DllImport(Dll, EntryPoint = "Pa_Initialize")] private static extern int PaInitializeRaw();
@@ -115,6 +117,8 @@ internal sealed unsafe class PortAudioOut : IDisposable
     [DllImport(Dll)] private static extern int Pa_AbortStream(IntPtr stream);
     [DllImport(Dll)] private static extern int Pa_IsStreamActive(IntPtr stream);
     [DllImport(Dll)] private static extern StreamInfo* Pa_GetStreamInfo(IntPtr stream);
+    // pa_win_wasapi.h: fills a WAVEFORMATEXTENSIBLE with the format the stream really has; returns the bytes written
+    [DllImport(Dll)] private static extern int PaWasapi_GetDeviceCurrentFormat(IntPtr stream, void* format, uint formatSize, int output);
 
     public static string Version => Marshal.PtrToStringAnsi(Pa_GetVersionText()) ?? "?";
 
@@ -182,6 +186,22 @@ internal sealed unsafe class PortAudioOut : IDisposable
     private INativeFeed? _card;
     private Thread? _drain;
 
+    /// <summary>
+    /// The place of the device saved as <paramref name="wanted"/>, -1 = not there. On Linux ALSA puts the card's number in the
+    /// name, «M-Track: USB Audio (hw:2,0)», and another start or socket gives another number: the same name without it is the
+    /// same card, when only one has it.
+    /// </summary>
+    internal static int IndexOf(IReadOnlyList<string> names, string? wanted)
+    {
+        if (string.IsNullOrEmpty(wanted)) return -1;
+        for (int i = 0; i < names.Count; i++) if (names[i] == wanted) return i;
+        static string Card(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"\s*\(hw:\d+,\d+\)$", "");
+        string card = Card(wanted);
+        if (card == wanted) return -1;
+        var same = Enumerable.Range(0, names.Count).Where(i => names[i] != card && Card(names[i]) == card).ToList();
+        return same.Count == 1 ? same[0] : -1;
+    }
+
     /// <param name="deviceName">The device wanted; for WASAPI and the system side null (or one that is not there) = the default.</param>
     /// <param name="exclusive">WASAPI only: the card for this program alone.</param>
     public PortAudioOut(string? deviceName, int bufferFrames, PortAudioHost host = PortAudioHost.Asio, bool exclusive = false)
@@ -195,8 +215,7 @@ internal sealed unsafe class PortAudioOut : IDisposable
         _device = NoDevice;
         _name = deviceName ?? "";
         var devices = HostDevices(host, out int defaultDevice);
-        foreach (var (index, name) in devices)
-            if (name == deviceName) { _device = index; break; }
+        if (IndexOf(devices.Select(d => d.Name).ToList(), deviceName) is >= 0 and int at) (_device, _name) = devices.ElementAt(at);
         if (_device == NoDevice && host is PortAudioHost.Wasapi or PortAudioHost.System && defaultDevice != NoDevice)
         {
             _device = defaultDevice;
@@ -214,7 +233,8 @@ internal sealed unsafe class PortAudioOut : IDisposable
         }
     }
 
-    public string EngineName => $"{_host switch { PortAudioHost.Asio => "ASIO", PortAudioHost.Wasapi => "WASAPI", _ => SystemHostName() }} · {Version}";
+    /// <summary>The side of the system the sound goes through, as the user knows it; the library's own version is <see cref="Version"/>, for the log.</summary>
+    public string EngineName => _host switch { PortAudioHost.Asio => "ASIO", PortAudioHost.Wasapi => "WASAPI", _ => SystemHostName() };
 
     /// <summary>The name PortAudio gives its default side (ALSA, JACK, Core Audio...).</summary>
     private static string SystemHostName()
@@ -238,6 +258,42 @@ internal sealed unsafe class PortAudioOut : IDisposable
     public int BufferFrames { get; private set; }
     public int LatencyFrames { get; private set; }
 
+    /// <summary>
+    /// What the card really gets (WASAPI): Ripieno hands PortAudio float, and PortAudio turns it into what the card
+    /// accepts (to 16 bit with dither). «24 bit», «16 bit», «32 bit float»…; null where it cannot be known (ASIO, Linux,
+    /// a PortAudio without the call). 29 Dec 2026: nobody could say whether a card played 24 or 16 bit.
+    /// </summary>
+    public string? CardFormat { get; private set; }
+
+    /// <summary>Reads the stream's WAVEFORMATEXTENSIBLE: valid bits, and whether whole numbers or float.</summary>
+    private string? ReadCardFormat(IntPtr stream)
+    {
+        if (_host != PortAudioHost.Wasapi || !OperatingSystem.IsWindows()) return null;
+        try
+        {
+            byte* format = stackalloc byte[40];
+            new Span<byte>(format, 40).Clear();
+            if (PaWasapi_GetDeviceCurrentFormat(stream, format, 40, 1) < 18) return null;
+            int tag = *(ushort*)format, container = *(ushort*)(format + 14), valid = container;
+            bool isFloat = tag == 3;
+            // WAVE_FORMAT_EXTENSIBLE: the bits that count and the kind are in the extension
+            if (tag == 0xFFFE)
+            {
+                valid = *(ushort*)(format + 18) is > 0 and var v ? v : container;
+                isFloat = *(uint*)(format + 24) == 3;
+            }
+            return FormatText(container, valid, isFloat);
+        }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    internal static string? FormatText(int container, int valid, bool isFloat)
+    {
+        if (container <= 0) return null;
+        if (isFloat) return L.F("{0} bit in virgola mobile", container);
+        return valid != container ? L.F("{0} bit (in {1})", valid, container) : L.F("{0} bit", valid);
+    }
+
     /// <summary>Blocks the card reported as underflows (counted on the native side).</summary>
     public int Underruns => _card?.Underruns ?? 0;
     public bool Playing { get; private set; }
@@ -245,12 +301,26 @@ internal sealed unsafe class PortAudioOut : IDisposable
     /// <summary>The stream ended by itself (device unplugged, driver giving up): raised on the drain thread.</summary>
     public event Action<Exception>? Stopped;
 
+    /// <summary>
+    /// How many buffers wait before the card. One on Windows, where the thread feeding the card comes before all others.
+    /// Two on Linux (27 Dec 2026, first real one): with one, a full organ left the card empty some 20 times in 14 s though
+    /// the blocks were nearly all in time; with two, never. A smaller buffer in the settings gives the delay back.
+    /// </summary>
+    private int QueuedBuffers => _host == PortAudioHost.System && OperatingSystem.IsLinux() ? 2 : 1;
+
+    /// <summary>
+    /// The sound the card holds beyond the block it asks for, in frames: what the buffers queued here add, and no more
+    /// than the card says it really holds. 0 with one buffer (Windows). Told to the engine (SoundEngine.CardReserveFrames),
+    /// as the phone does: a block a little slower than its length that leaves no hole is then no reason to lower the quality.
+    /// </summary>
+    public int ReserveFrames => Math.Clamp(LatencyFrames - BufferFrames, 0, (QueuedBuffers - 1) * BufferFrames);
+
     private StreamParameters Output(int frames, int rate, WasapiStreamInfo* wasapi)
     {
         var output = new StreamParameters
         {
             Device = _device, ChannelCount = _channels, SampleFormat = Float32,
-            SuggestedLatency = (double)frames / rate,
+            SuggestedLatency = (double)frames * QueuedBuffers / rate,
         };
         if (_host != PortAudioHost.Wasapi) return output;
         *wasapi = new WasapiStreamInfo
@@ -333,7 +403,7 @@ internal sealed unsafe class PortAudioOut : IDisposable
         while (true)
         {
             frames = _requestedFrames;
-            while ((error = Ask(frames, rate, &stream, callback, user)) != 0
+            while ((error = Ask(frames, rate, &stream, callback, user)) != 0 && error != InvalidDevice
                    && _host is PortAudioHost.Wasapi or PortAudioHost.System && (long)frames * 2 * 1000 / rate <= 100)
                 frames *= 2;
             // Surround refused: the organ must sound all the same, in stereo
@@ -350,6 +420,7 @@ internal sealed unsafe class PortAudioOut : IDisposable
         BufferFrames = frames;
         var info = Pa_GetStreamInfo(stream);
         LatencyFrames = info == null ? frames : (int)Math.Round(info->OutputLatency * rate);
+        CardFormat = ReadCardFormat(stream);
     }
 
     public void Play()

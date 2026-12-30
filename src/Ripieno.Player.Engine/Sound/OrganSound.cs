@@ -11,6 +11,12 @@ public sealed class OrganSound
     public IReadOnlyList<string> Microphones { get; set; } = [];
     public TremulantSettings[] Tremulants { get; init; } = [];
 
+    /// <summary>
+    /// The wind the organ brings with it (a Hauptwerk organ's compartments and the air of its pipes, <see cref="WindNetwork"/>);
+    /// null = none, and the engine's classic wind as ever.
+    /// </summary>
+    public OrganWind? Wind { get; init; }
+
     /// <summary>For each windchest, the tremulants (0-based) acting on it.</summary>
     public required int[][] WindchestTremulants { get; init; }
 

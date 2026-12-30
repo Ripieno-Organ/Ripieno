@@ -22,6 +22,9 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
     // the keys pushed right after SetOrgan (the blower OrganController.Start engages) belong to it
     private readonly Queue<NativeOrgan> _pendingOrgans = new();
     private NativeOrgan? _table;            // the organ playing, as the native engine has it
+
+    /// <summary>The organ playing brings its own wind (a Hauptwerk organ's compartments, <see cref="WindNetwork"/>) and the engine has taken it.</summary>
+    public bool RealWind => _table?.RealWind == true;
     private uint _epoch;                    // organs installed here so far (NativePublished.Epoch)
     private float[] _windchestGain = [];    // set by other threads (enclosures)
     private float[] _windchestClosed = [];  // set by other threads: how far the swell box of the windchest is closed, 0..1
@@ -29,7 +32,7 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
     private float _blockWidth;
     private bool _blockSmoothLoops;              // LoopSmoothing on this block                   // simulated stereo width this block, gliding to its target
     private long _frame;
-    private int _activeVoices;
+    private int _activeVoices, _notesSounding;
     private double _load;
 
     public SoundEngine(int sampleRate, int maxVoices = 4096)
@@ -58,6 +61,13 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
 
     /// <summary>False = the 16-tap table even where <see cref="LoadGovernor.FineFilter"/> gives the 32-tap one (to measure one against the other).</summary>
     public bool FineFilter { get; set; } = true;
+
+    /// <summary>
+    /// The finest filter (64 taps, rows blended) where the governor finds the time for it: what «Massima qualità»
+    /// (<see cref="QualityMode.Maximum"/>) asks for by itself; set by hand to measure it in an exact engine, which then
+    /// uses it always.
+    /// </summary>
+    public bool FinestFilter { get; set; }
 
     /// <summary>Per-organ linear gain on top of <see cref="MasterGain"/>.</summary>
     public float OrganGain { get; set; } = 1f;
@@ -183,6 +193,9 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
     /// <summary>Tests: the last block was mixed with the 32-tap filter.</summary>
     internal bool FineFilterNow => _governed.Polyphase == 2;
 
+    /// <summary>The last block was mixed with the finest filter (64 taps, rows blended).</summary>
+    public bool FinestFilterNow => _governed.Polyphase == 3;
+
     /// <summary>
     /// Threads the native engine mixes the voices on, the card's thread included: 0 = every core but one (at most 8),
     /// 1 = the card's thread alone. Few voices always stay on the card's thread.
@@ -224,6 +237,13 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
     public void SetTemperament(float[] centsByNote) =>
         Volatile.Write(ref _temperament, centsByNote.Length == 12 ? centsByNote.ToArray() : []);
 
+    /// <summary>The temperament as the list gives it: its cents, and whether each pipe sounds as recorded (<see cref="RecordedPitch"/>).</summary>
+    public void SetTemperament(Temperament temperament)
+    {
+        SetTemperament(temperament.Cents);
+        _asRecorded = temperament.AsRecorded;
+    }
+
     /// <summary>
     /// The metronome is not mixed by <see cref="Render"/>: whoever feeds the card adds
     /// <c>Metronome.Render</c> after it, before or after the recorder tap depending on
@@ -233,11 +253,25 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
 
     public int ActiveVoices => Volatile.Read(ref _activeVoices);
 
+    /// <summary>The frames rendered since the engine was made, at its own rate: what was played, not the time gone by.</summary>
+    public long FramesPlayed => Volatile.Read(ref _frame);
+
+    /// <summary>
+    /// The voices of real pipes, without the noises: 0 = nobody is playing. Not <see cref="ActiveVoices"/>, which never
+    /// comes to 0 on an organ whose blower is heard as long as it is on (27 Dec 2026, Azzio).
+    /// </summary>
+    public int NotesSounding => Volatile.Read(ref _notesSounding);
+
     /// <summary>Share of the buffer time spent mixing, 0..1 (above 1 the audio drops out).</summary>
     public double Load => Volatile.Read(ref _load);
 
     /// <summary>Peak of the last block (before the limiter), for a level meter.</summary>
     public float Peak { get; private set; }
+
+    /// <summary>The highest <see cref="Peak"/> and the lowest gain of the limiter (1 = never at work) since <see cref="ForgetPeaks"/>, for the trials.</summary>
+    public float MostPeak { get; private set; }
+    public float LeastLimiterGain { get; private set; } = 1f;
+    public void ForgetPeaks() => (MostPeak, LeastLimiterGain) = (0, 1);
 
     /// <summary>
     /// Installs a loaded organ. The engine swaps it in at the start of its next block and silences what was playing,
@@ -247,6 +281,7 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
     public void SetOrgan(OrganSound organ)
     {
         PrepareForPlaying();
+        _windHold.Reset();   // another organ starts with its wind whole
         if (_nativeDisposed || _native is not { } native) return;
         var table = new NativeOrgan(organ);
         bool taken;

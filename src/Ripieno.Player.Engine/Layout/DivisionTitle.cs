@@ -111,7 +111,8 @@ public static class DivisionTitle
         };
     }
 
-    private static string Roman(int n) => n switch { 2 => "II", 3 => "III", 4 => "IV", 5 => "V", 6 => "VI", 7 => "VII", _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+    /// <summary>The number of a manual as organs write it.</summary>
+    public static string Roman(int n) => n switch { 1 => "I", 2 => "II", 3 => "III", 4 => "IV", 5 => "V", 6 => "VI", 7 => "VII", _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture) };
 
     /// <summary>Title of the drawstops that belong to no keyboard (couplers, tremulants, general controls).</summary>
     public static string General(OrganLanguage language) => language switch

@@ -90,7 +90,7 @@ public sealed partial class MainWindow
     /// the canto's music <paramref name="file"/> opens in «Scrivi»; «Fatto ›» hands the saved file to
     /// <paramref name="back"/> and shows the Canti again, the canto still open in its editor.
     /// </summary>
-    internal void ShowScoreWriterOnCanto(OrganSession session, string file, Func<string, Task> back)
+    internal void ShowScoreWriterOnCanto(OrganSession session, string file, Func<string, Task<string?>> back)
     {
         if (session.Organ == null) return;
         if (OpenScoreWork != null) { ReopenScoreWork(session); return; }

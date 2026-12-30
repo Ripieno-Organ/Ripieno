@@ -32,13 +32,15 @@ public static class RepertoireStore
         }
     }
 
-    public static Repertoire? Load(string name)
+    /// <summary>The repertoire of this name; null = none, or one that is there and could not be read (<paramref name="why"/> says it).</summary>
+    public static Repertoire? Load(string name) => Load(name, out _);
+
+    public static Repertoire? Load(string name, out string? why)
     {
+        why = null;
         try
         {
-            string path = PathOf(name);
-            if (!File.Exists(path)) return null;
-            var r = JsonSerializer.Deserialize<Repertoire>(File.ReadAllText(path), Json);
+            var r = Ripieno.Core.Io.SafeFile.Read(PathOf(name), text => JsonSerializer.Deserialize<Repertoire>(text, Json));
             if (r != null)
             {
                 r.Name = name;
@@ -50,20 +52,29 @@ public static class RepertoireStore
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             AudioLoadLog.AppendError("repertorio non letto", ex);
+            why = ex.Message;
             return null;
         }
     }
 
-    public static void Save(Repertoire repertoire)
+    /// <summary>A repertoire of this name is there (whatever its capitals); <paramref name="except"/> = the one being renamed.</summary>
+    public static bool Taken(string name, string? except = null) =>
+        SafeName(name) is { Length: > 0 } safe && !string.Equals(safe, except, StringComparison.OrdinalIgnoreCase)
+        && Names().Contains(safe, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>False = not written (a full disk, no rights), said in the log.</summary>
+    public static bool Save(Repertoire repertoire)
     {
         try
         {
             Directory.CreateDirectory(Folder);
             Ripieno.Core.Io.SafeFile.WriteAllText(PathOf(repertoire.Name), JsonSerializer.Serialize(repertoire, Json));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AudioLoadLog.AppendError("repertorio non salvato", ex);
+            return false;
         }
     }
 
@@ -73,13 +84,20 @@ public static class RepertoireStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AudioLoadLog.AppendError("repertorio non eliminato", ex); }
     }
 
-    public static void Rename(Repertoire repertoire, string newName)
+    /// <summary>The new name written first, then the old file goes: false = nothing changed (a name taken, a disk that does not write).</summary>
+    public static bool Rename(Repertoire repertoire, string newName)
     {
+        string old = repertoire.Name;
         newName = SafeName(newName);
-        if (newName.Length == 0 || newName == repertoire.Name) return;
-        Delete(repertoire.Name);
+        if (newName.Length == 0 || newName == old || Taken(newName, except: old)) return false;
+        bool onlyCapitals = string.Equals(newName, old, StringComparison.OrdinalIgnoreCase);
+        if (onlyCapitals)
+            try { if (File.Exists(PathOf(old))) File.Move(PathOf(old), PathOf(newName)); }   // one file on Windows, whatever its capitals
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AudioLoadLog.AppendError("repertorio non rinominato", ex); return false; }
         repertoire.Name = newName;
-        Save(repertoire);
+        if (!Save(repertoire)) { repertoire.Name = old; return false; }
+        if (!onlyCapitals) Delete(old);
+        return true;
     }
 
     /// <summary>A name that can be a file name.</summary>

@@ -616,7 +616,9 @@ public sealed partial class Editor
         return syllables;
     }
 
-    public int SetLyricsFromSelection(int verse, string text)
+    /// <param name="keepRest">The words after the last syllable given stay (a stanza dictated, the refrain written after it);
+    /// false = the text given is the whole of it, what is left under the notes after goes.</param>
+    public int SetLyricsFromSelection(int verse, string text, bool keepRest = false)
     {
         if (Selected == null) return 0;
         var syllables = Syllables(text);
@@ -625,7 +627,8 @@ public sealed partial class Editor
         foreach (var (_, e) in LyricTargets())
         {
             if (k < syllables.Count) e.SetLyric(verse, syllables[k++]);
-            else e.SetLyric(verse, "");
+            else if (!keepRest) e.SetLyric(verse, "");
+            else break;
         }
         Commit();
         return k;

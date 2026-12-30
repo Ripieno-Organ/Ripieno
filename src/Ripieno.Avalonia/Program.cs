@@ -11,7 +11,13 @@ internal static class Program
     public static int Main(string[] args)
     {
         // tools\publish-app.ps1 starts the published exe once with this: it proves the exe finds .NET in dotnet\ beside it
-        if (args.Contains("--prova-avvio")) return 0;
+        // and that the native libraries load on this system (the sound engine, the 3D, off Windows PortAudio and RtMidi too)
+        if (args.Contains("--prova-avvio"))
+        {
+            var missing = Ripieno.Player.Services.NativeLibraryNames.Missing();
+            if (missing.Count > 0) Console.Error.WriteLine("Ripieno: librerie native che non si caricano: " + string.Join(", ", missing));
+            return missing.Count > 0 ? 4 : 0;
+        }
         // «Sistema l'archivio» from the command line (dry run unless --davvero): ArchiveTidy, no window
         if (args.Contains("--sistema-archivio")) return Ripieno.Player.Services.ArchiveTidy.Run(args);
         // Ripieno's own C++ runtime before any native library asks Windows for it (24 Nov 2026: Windows' old one broke the OCR)
@@ -25,9 +31,16 @@ internal static class Program
         int close = Array.IndexOf(args, "--prova-chiusura");
         if (close >= 0 && close + 1 < args.Length)
             return CloseCheck.Run(args[close + 1], close + 2 < args.Length && int.TryParse(args[close + 2], out int n) ? n : 4);
+        int memory = Array.IndexOf(args, "--prova-memoria");
+        if (memory >= 0 && memory + 2 < args.Length)
+            return CloseCheck.Memory(args[memory + 1], args[memory + 2], memory + 3 < args.Length && int.TryParse(args[memory + 3], out int r) ? r : 4, memory + 4 < args.Length && double.TryParse(args[memory + 4], System.Globalization.CultureInfo.InvariantCulture, out double s) ? s : 20);
         // One Ripieno at a time: a second start brings the running one to the front and ends here
-        if (!SingleInstance.IsToolRun(args) && !SingleInstance.TryBecomeFirst()) return 0;
-        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        if (!SingleInstance.IsToolRun(args) && !SingleInstance.TryBecomeFirst(args)) return 0;
+        // The user's own Ripieno leaves a mark while it runs: found again at the next start, it closed by itself
+        if (!SingleInstance.IsToolRun(args)) Ripieno.Player.Services.LastSession.Begin();
+        int code = BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        Ripieno.Player.Services.LastSession.End();
+        return code;
     }
 
     /// <summary>

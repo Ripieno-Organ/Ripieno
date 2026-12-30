@@ -74,6 +74,7 @@ public sealed class AudioRecorder : IDisposable
 
     private void WriteLoop()
     {
+        var kept = System.Diagnostics.Stopwatch.StartNew();
         while (_running || !_queue.IsEmpty)
         {
             _signal.WaitOne(200);
@@ -92,6 +93,11 @@ public sealed class AudioRecorder : IDisposable
                 }
                 ArrayPool<float>.Shared.Return(block.Buffer);
             }
+            // The length is written in the file's head only here and at the end: Ripieno killed in the middle leaves a take that opens
+            if (kept.ElapsedMilliseconds < 5000 || Failure != null) continue;
+            kept.Restart();
+            try { _writer?.Flush(); }
+            catch (Exception ex) { Failure = ex; AudioLoadLog.AppendError("registrazione", ex); _running = false; }
         }
     }
 

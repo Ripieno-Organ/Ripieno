@@ -12,7 +12,7 @@ pedalboard, and it can also accompany the hymns by itself, stanza after stanza, 
   prepare and run a celebration; a page for choir rehearsals.
 - **Scores**: a score editor, and a reader that turns scans and PDFs into playable scores.
 
-The program speaks Italian, English and Hungarian. It is still a 0.x version: things change from one release to the next.
+The program speaks Italian, English, French, German, Hungarian and Spanish. It is still a 0.x version: things change from one release to the next.
 
 ## Download
 
@@ -23,16 +23,18 @@ Organ sample sets are not included: free ones are listed at the bottom of the [w
 
 ## Building
 
-You need the .NET 10 SDK and Rust; on Windows also the Visual Studio C++ Build Tools, for PortAudio.
+You need the .NET 10 SDK and [Rust](https://rustup.rs); on Windows also git and the Visual Studio C++ Build Tools, for PortAudio.
 
-Three commands, in this order. The solution alone (`Ripieno.sln`) does not build the parts in Rust and C++; once the first
+Three commands, in this order, from the folder of the sources. The solution alone (`Ripieno.sln`) does not build the parts in Rust and C++; once the first
 two have been run, it can be used as usual.
 
 ```
-pwsh tools/build-native.ps1                               # audio engine and 3D renderer
-src\Ripieno.Avalonia\Native\build-portaudio.cmd           # PortAudio with ASIO and WASAPI
-pwsh tools/publish-app.ps1                                # the program, in publish\app
+powershell -ExecutionPolicy Bypass -File tools\build-native.ps1   # audio engine and 3D renderer
+src\Ripieno.Avalonia\Native\build-portaudio.cmd                   # PortAudio with ASIO and WASAPI
+powershell -ExecutionPolicy Bypass -File tools\publish-app.ps1    # the program, in publish\app
 ```
+
+If something is missing, each command stops and says what. The program is ready when the last line says "published in".
 
 Linux and macOS: [docs/LINUX-MAC.md](docs/LINUX-MAC.md). Releases are built by
 [.github/workflows/release.yml](.github/workflows/release.yml), from the sources of this repository.

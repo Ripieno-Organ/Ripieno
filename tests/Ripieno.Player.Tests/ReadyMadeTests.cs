@@ -188,12 +188,31 @@ public sealed class ReadyMadeTests
 
     // ------------------------------------------------------------------ knobs that are switches (Azzio, Giubiasco)
 
+    /// <summary>27 Dec 2026, user on Azzio: «Tutti» lit and no stop came on, for there the knobs are switches.</summary>
+    [Fact]
+    public void Tutti_plays_an_organ_whose_knobs_are_switches_and_gives_the_registration_back()
+    {
+        var o = SwitchOrgan();
+        Switch(o, "Pomello Tromba 8").Set(true);
+        var before = Sounding(o);
+        o.Tutti = true;
+        var all = Sounding(o);
+        Assert.Contains("P Subbasso 16", all);
+        Assert.Contains("G Principale 8", all);
+        Assert.Contains("G Ripieno 4 file", all);
+        Assert.True(o.Manuals[1].Couplers[0].IsEngaged);
+        Assert.False(Switch(o, "Pomello Bordone 8").IsEngaged && Switch(o, "Pomello Flauto 4").IsEngaged, "two positions of one lever are never both on");
+        o.Tutti = false;
+        Assert.Equal(before, Sounding(o));
+        Assert.False(o.Manuals[1].Couplers[0].IsEngaged);
+    }
+
     /// <summary>
     /// An organ as Giubiasco and Azzio are written (25 Dec 2026: «Registrazioni pronte» did nothing there): every knob is a
     /// switch, its stop follows it together with ONE switch common to all the stops, and with two noises of the knob itself;
     /// a coupler is a switch too; «Bordone 8» and «Flauto 4» of the Espressivo are two positions of one lever.
     /// </summary>
-    private static OrganController SwitchOrgan(bool commonOn = true)
+    internal static OrganController SwitchOrgan(bool commonOn = true)
     {
         var odf = new GoOrgan { HasPedals = true, ChurchName = "Interruttori" };
         odf.WindchestGroups.Add(new GoWindchestGroup());
@@ -238,6 +257,48 @@ public sealed class ReadyMadeTests
         var organ = new OrganController(odf, new NullSink());
         organ.Start();
         return organ;
+    }
+
+    /// <summary>
+    /// NEOCLASSIC on the Xeon (28 Dec 2026): the six couplers are all called «KEY_ACT», the name of the Hauptwerk key
+    /// action, and their knobs are switches of the same name. Each is engraved with what it joins, in the divisions'
+    /// own marks; a coupler with a name of its own keeps it.
+    /// </summary>
+    [Fact]
+    public void CouplersWithNoNameOfTheirOwnAreEngravedByWhatTheyJoin()
+    {
+        var odf = new GoOrgan { HasPedals = true, ChurchName = "Unioni" };
+        odf.WindchestGroups.Add(new GoWindchestGroup());
+        var rank = new GoRank { Name = "R", NumberOfLogicalPipes = 61 };
+        for (int i = 1; i <= 61; i++) rank.Pipes.Add(new GoPipe { PipeNumber = i, SamplePath = $"p{i}.wav" });
+        odf.Ranks.Add(rank);
+        GoManual Manual(string name, params string[] stops)
+        {
+            var manual = new GoManual { Name = name };
+            foreach (string stop in stops) manual.Stops.Add(Stop(stop));
+            odf.Manuals.Add(manual);
+            return manual;
+        }
+        var pedal = Manual("Pedal", "P - UNTERSATZ 32", "P - PRAESTANT 16");
+        var great = Manual("Hauptwerk", "HW - PRAESTANT 8", "HW - OCTAVE 4");
+        Manual("Rueckpositiv", "RP - GEDACKT 8", "RP - CYMBEL");
+        void Switched(GoManual on, int destination, string name, int shift = 0)
+        {
+            odf.Switches.Add(new GoSwitch { Name = name });
+            var c = new GoCoupler { Name = name, DestinationManual = destination, DestinationKeyshift = shift, NumberOfKeys = 127, Function = "And" };
+            c.SwitchRefs.Add(odf.Switches.Count);
+            on.Couplers.Add(c);
+        }
+        Switched(pedal, 1, "KEY_ACT");
+        Switched(pedal, 2, "KEY_ACT");
+        Switched(great, 2, "KEY_ACT", 12);
+        Switched(great, 2, "Koppel Rueckpositiv");
+        var organ = new OrganController(odf, new NullSink());
+        organ.Start();
+
+        Assert.Equal(["HW/P", "RP/P", "RP/HW 4'", "Koppel Rueckpositiv"], organ.Switches.Select(organ.EngravedName));
+        Assert.Equal("RP/P", Ripieno.Player.Engine.Layout.StopLabel.Parse(organ.EngravedName(organ.Switches[1])).Name);
+        Assert.Equal("Untersatz", Ripieno.Player.Engine.Layout.StopLabel.Parse(organ.EngravedName(organ.Manuals[0].Stops[0])).Name);
     }
 
     /// <summary>The speaking stops that sound, each with the letter of its keyboard.</summary>

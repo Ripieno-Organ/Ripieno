@@ -35,7 +35,8 @@ internal sealed class OrganistStand
     /// <summary>The piece on the stand, null when none.</summary>
     public RepertoireItem? OnStand { get; private set; }
 
-    private static DateTime Today => DateTime.Today;
+    /// <summary>The day of a celebration: it turns at four in the morning, so the Mass of Christmas night keeps its ticks past midnight.</summary>
+    private static DateTime Today => DateTime.Now.AddHours(-4).Date;
 
     // ------------------------------------------------------------------ repertoires
 
@@ -72,15 +73,26 @@ internal sealed class OrganistStand
     {
         OnStand = null;
         if (!_keeps) return;
-        Repertoire = RepertoireStore.Load(name) ?? Repertoire.New(name);
+        Repertoire = RepertoireStore.Load(name, out _unread) ?? Repertoire.New(name);
         _session.Settings.LastRepertoire = name;
         _session.Settings.Save();
     }
 
     public void Save()
     {
-        if (_keeps) RepertoireStore.Save(Repertoire);
+        if (_keeps && _unread == null) RepertoireStore.Save(Repertoire);
     }
+
+    // Why the repertoire open could not be read: what is shown is an empty list, never written over the real one
+    private string? _unread;
+
+    /// <summary>What to tell when the repertoire open could not be read, null = it was.</summary>
+    public string? UnreadMessage => _unread == null ? null
+        : L.F("Il repertorio «{0}» c'è ma adesso non si legge: {1}\n\nLa lista che vedi è vuota e non viene salvata al suo posto. Riaprilo fra un momento; se non torna, il file è in {2}.", Repertoire.Name, _unread, RepertoireStore.Folder);
+
+    /// <summary>A new or changed name that another repertoire has: said, never put in its place (30 Dec 2026: the other was lost).</summary>
+    public static string? TakenMessage(string? typed, string? except = null) => typed != null && RepertoireStore.Taken(typed, except)
+        ? L.F("C'è già un repertorio «{0}». Scegli un altro nome.", RepertoireStore.SafeName(typed)) : null;
 
     /// <summary>The last repertoire used (opened first).</summary>
     public string? Last => _session.Settings.LastRepertoire;
@@ -104,7 +116,7 @@ internal sealed class OrganistStand
     public string? Create(string? typed, Celebration celebration)
     {
         string name = typed == null ? "" : RepertoireStore.SafeName(typed);
-        if (name.Length == 0) return null;
+        if (name.Length == 0 || (_keeps && RepertoireStore.Taken(name))) return null;
         if (_keeps) RepertoireStore.Save(Celebrations.NewRepertoire(name, celebration));
         return name;
     }
@@ -117,7 +129,9 @@ internal sealed class OrganistStand
     {
         string name = typed == null ? "" : RepertoireStore.SafeName(typed);
         if (name.Length == 0 || name == Repertoire.Name) return null;
-        if (_keeps) RepertoireStore.Rename(Repertoire, name); else Repertoire.Name = name;
+        if (_keeps && _unread != null) return null;
+        if (!_keeps) Repertoire.Name = name;
+        else if (!RepertoireStore.Rename(Repertoire, name)) return null;
         return name;
     }
 
@@ -406,14 +420,14 @@ internal sealed class OrganistStand
         try
         {
             // 7 Nov 2026: a canto moved to another moment with «Sposta…» left the repertoire pointing at its old folder
-            if (!File.Exists(path) && CantoLibrary.Find(_session.Settings, Path.GetFileName(path)) is { } moved) path = moved;
+            if (!File.Exists(path) && CantoLibrary.Find(_session.Settings, Ripieno.Core.Io.OrganPath.FileName(path)) is { } moved) path = moved;
             // ReadCanto: a canto that cannot be read is said («canto non letto»), never played with guessed stanzas (19 Dec 2026)
             var canto = CantoPackage.IsPackage(path) ? CantoPackage.ReadCanto(path) : Canto.Beside(path);
             int verses = item.HasVerses ? item.EffectiveVerses : canto?.WrittenStanzas ?? 1;   // as VersesFor
             var built = OrganSession.ReadHymn(path, verses, item.Reduce, item.Speed, canto, item.SkipStanzas?.ToArray() ?? []);
             return new StandRead(path, verses, Canto.Answers(canto, item.Moment), built, null);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or System.Xml.XmlException or ArgumentException or InvalidOperationException)
         {
             AudioLoadLog.AppendError("canto non letto", ex);
             return new StandRead(path, 0, false, null, ex.Message);
@@ -515,24 +529,43 @@ internal sealed class OrganistStand
     /// </summary>
     public bool Memorize()
     {
+        MemorizeProblem = null;
         var item = OnStand;
         if (item == null) return true;
+        // The refrain or the last round is sounding with stops of its own: they are not the canto's (30 Dec 2026)
+        if (_session.HymnPartDrawn != null)
+        {
+            MemorizeProblem = L.T("Adesso suonano i registri scelti solo per questa parte del canto. Premi «Memorizza registri» quando è finita, o a canto fermo.");
+            return true;
+        }
         var drawn = _session.CaptureRegistration();
         if (drawn.Count(e => !e.StartsWith("@", StringComparison.Ordinal)) == 0) return false;
         item.Registrations[_session.OrganKey] = drawn;
         Save();
         // Into the canto too, when the song has one: it would bring back its own stops at the next load
-        if (Canto.Beside(item.Path!) is { } canto)
+        try
         {
-            canto.Registrations[_session.OrganName] = drawn;
-            try { canto.Save(item.Path!); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AudioLoadLog.AppendError("registri del canto non salvati", ex); }
+            if (CantoPackage.IsPackage(item.Path!)) CantoPackage.SaveRegistration(item.Path!, _session.OrganName, drawn);
+            else if (Canto.Beside(item.Path!) is { } canto)
+            {
+                canto.Registrations[_session.OrganName] = drawn;
+                canto.Save(item.Path!);
+            }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            AudioLoadLog.AppendError("registri del canto non salvati", ex);
+            MemorizeProblem = L.F("I registri valgono per oggi, ma non sono stati scritti nel canto: {0}\n\nLa prossima volta tornano quelli di prima: memorizzali di nuovo quando il file si può scrivere.", ex.Message);
+        }
+        _session.RememberHymnStops(drawn);   // the canto starting again (a second Alleluia, a psalm's next answer) draws these
         // the stops are on the console already: reloading would cut the canto under way (28 Nov 2026, user)
         // nor a piece «a risposta» waiting for the next reading: it would start again with its introduction
         if (!_session.HymnUnderway && !Answering) Load(item, drawn);
         return true;
     }
+
+    /// <summary>Why the last <see cref="Memorize"/> did not keep the stops, or not in the canto; null = all well.</summary>
+    public string? MemorizeProblem { get; private set; }
 
     public static string NoStopsTitle => L.T("Nessun registro acceso");
     public static string NoStopsMessage => L.T("Torna all'organo, accendi i registri che vuoi per questo canto (tastiera e pedaliera) e poi premi di nuovo «Memorizza registri».");
@@ -588,7 +621,7 @@ internal sealed class OrganistStand
             // «Continua a suonare» is off on an empty stand (19 Dec 2026, review #13): it took the first canto and improvised on it unasked
             bool any = Repertoire.Items.Any(i => !string.IsNullOrEmpty(i.Path));
             return new StandLook(true, L.T("Leggio"), L.T("Tocca un canto del repertorio"), "",
-                any ? "" : L.T("Scegli i file MIDI dei canti con «Scegli MIDI…»"), 0, "",
+                any ? "" : L.T("Scegli i canti con «Scegli canto…»"), 0, "",
                 L.T("▶  Avvia"), any, L.T("▶  Avvia"), false, any, false, false, false, false, false, "", RegistersButton.Text, false, dropped);
         }
         // A piece that started and came to its end (or was stopped) counts as played once: the row gets «1/2» or ✓

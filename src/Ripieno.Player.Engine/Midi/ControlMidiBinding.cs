@@ -102,6 +102,8 @@ public static class ControlMidi
                 return new ControlTarget(ControlKind.Stop, m, s + 1, drawstop.Name);
             if (drawstop is CouplerControl coupler && organ.Manuals[m].Couplers.IndexOf(coupler) is int c and >= 0)
                 return new ControlTarget(ControlKind.Coupler, m, c + 1, drawstop.Name);
+            if (drawstop is CouplerControl added && organ.AddedCouplers.Where(a => a.Source == organ.Manuals[m]).ToList().IndexOf(added) is int a and >= 0)
+                return new ControlTarget(ControlKind.Coupler, m, organ.Manuals[m].Couplers.Count + a + 1, drawstop.Name);
         }
         if (drawstop is TremulantControl t) return new ControlTarget(ControlKind.Tremulant, -1, organ.Tremulants.IndexOf(t) + 1, drawstop.Name);
         return new ControlTarget(ControlKind.Switch, -1, organ.Switches.IndexOf((SwitchControl)drawstop) + 1, drawstop.Name);
@@ -199,7 +201,7 @@ public static class ControlMidi
     private static IReadOnlyList<Drawstop>? Drawstops(OrganController organ, ControlTarget t) => t.Kind switch
     {
         ControlKind.Stop when (uint)t.Manual < (uint)organ.Manuals.Count => organ.Manuals[t.Manual].Stops,
-        ControlKind.Coupler when (uint)t.Manual < (uint)organ.Manuals.Count => organ.Manuals[t.Manual].Couplers,
+        ControlKind.Coupler when (uint)t.Manual < (uint)organ.Manuals.Count => [.. organ.Manuals[t.Manual].Couplers, .. organ.AddedCouplers.Where(c => c.Source == organ.Manuals[t.Manual])],
         ControlKind.Tremulant => organ.Tremulants,
         ControlKind.Switch => organ.Switches,
         ControlKind.Stop or ControlKind.Coupler => [],

@@ -36,6 +36,18 @@ internal static class NativeLibraryNames
         NativeLibrary.SetDllImportResolver(typeof(NativeLibraryNames).Assembly, Resolve);
     }
 
+    /// <summary>
+    /// The native libraries Ripieno cannot play without that this PC does not load, none when all is well: what «--prova-avvio»
+    /// answers with (28 Dec 2026: on Ubuntu 20.04 the engine asks a newer system library than is there, and the check said 0).
+    /// </summary>
+    public static List<string> Missing()
+    {
+        var own = typeof(NativeLibraryNames).Assembly;
+        var missing = new[] { "ripieno_audio", "ripieno_3d" }.Where(name => !NativeLibrary.TryLoad(name, own, null, out _)).ToList();
+        if (!OperatingSystem.IsWindows()) missing.AddRange(Candidates.Keys.Where(name => Resolve(name, own, null) == IntPtr.Zero));
+        return missing;
+    }
+
     private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
     {
         if (!Candidates.TryGetValue(name, out var names)) return IntPtr.Zero;   // the usual search

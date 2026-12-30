@@ -57,7 +57,7 @@ public sealed partial class MainWindow
         {
             settings.SongsFolder = Path.GetDirectoryName(Path.GetFullPath(piece));
             // What the pages say of the recordings is a folder of the film's library; the metronome is heard in the film
-            settings.Recording.Folder = Path.Combine(Path.GetPathRoot(settings.SongsFolder)!, L.Pick("Registrazioni", "Recordings"));
+            settings.Recording.Folder = Path.Combine(Ripieno.Core.Io.Disk.RootOf(settings.SongsFolder), L.Pick("Registrazioni", "Recordings"));
             settings.Metronome.IncludeInRecording = true;
         }
         if (guide == null || memory != null)

@@ -21,6 +21,32 @@ public sealed class OrganCompositionTests : IDisposable
 
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
+    [Fact]
+    public void A_composition_from_another_PC_finds_its_organs_by_name_and_replaces_nothing()
+    {
+        Directory.CreateDirectory(Cache);
+        string here = Path.Combine(Cache, "Azzio" + WholeOrganPack.Extension), from = Path.Combine(_dir, "scaricata" + OrganComposition.Extension);
+        File.WriteAllText(here, "x");
+        var c = new OrganComposition { Name = "Demo" };
+        c.Sources.Add(new CompositionSource { Id = "F01", OrganName = "Azzio", Cache = @"D:\Altrove\Azzio" + WholeOrganPack.Extension });
+        c.Sources.Add(new CompositionSource { Id = "F02", OrganName = "Giubiasco", Cache = @"D:\Altrove\Giubiasco" + WholeOrganPack.Extension });
+        c.Write(from);
+        string taken = OrganComposition.TakeIn(from, Work, [here], out var missing);
+        Assert.Equal(["Giubiasco"], missing);
+        Assert.Equal(here, OrganComposition.Read(taken).Sources[0].Cache);
+        Assert.Equal(@"D:\Altrove\Azzio" + WholeOrganPack.Extension, OrganComposition.Read(from).Sources[0].Cache);   // the user's file untouched
+        Assert.Equal(taken, OrganComposition.TakeIn(from, Work, [here], out _));   // twice: not doubled
+        c.PitchHz = 415;
+        c.Write(from);
+        Assert.NotEqual(taken, OrganComposition.TakeIn(from, Work, [here], out _));   // another of the same name: beside it
+        Assert.Equal(440, OrganComposition.Read(taken).PitchHz);
+        // Its organ imported later, the same composition chosen where it is: it finds it
+        string later = Path.Combine(Cache, "Giubiasco" + WholeOrganPack.Extension);
+        File.WriteAllText(later, "x");
+        Assert.Equal(taken, OrganComposition.TakeIn(taken, Work, [here, later], out var none));
+        Assert.Empty(none);
+    }
+
     private static double Hz(int midi, double a) => a * Math.Pow(2, (midi - 69) / 12.0);
 
     /// <summary>A pipe as a real one is, with its first harmonics (a pure sine is the hardest case for a pitch measure): 3 s at 48 kHz.</summary>
@@ -266,6 +292,101 @@ public sealed class OrganCompositionTests : IDisposable
         Assert.All(odf.Ranks.SelectMany(r => r.Pipes).Where(p => !p.IsDummy), p => Assert.True(LiveStops.IsLive(p.SamplePath), p.SamplePath));
         // The two microphones are still one stop of two microphones
         Assert.Equal(["Vicino", "Medio"], Assert.Single(PerspectiveFinder.Find(odf, new OrganRanks(odf))).Members.Select(m => m.Label));
+    }
+
+    [Fact]
+    public void A_source_with_no_reference_level_is_saved_and_read_back()
+    {
+        var c = new OrganComposition { Name = "Solo pedale" };
+        c.SourceMeasures["F01"] = new SourceMeasure(0, double.NaN, "");
+        string path = Path.Combine(_dir, "Solo pedale" + OrganComposition.Extension);
+        c.Write(path);
+        Assert.True(double.IsNaN(OrganComposition.Read(path).SourceMeasures["F01"].ReferenceDb));
+    }
+
+    /// <summary>30 Dec 2026, user at the office: the caches there were consoles only, and the composition of their stops could not be made.</summary>
+    [Fact]
+    public void Stops_whose_recordings_are_not_in_the_cache_are_known()
+    {
+        var (_, c, _) = MakeComposition(MissingNotes.Silent);
+        var whole = SourceOrgan.Open("F01", c.Sources[0].Cache, Work);
+        Assert.All(whole.Odf.Manuals.SelectMany(m => m.Stops), s => Assert.True(whole.HasSound(s), s.Name));
+        // The same organ as a console only: its .organ in a cache that holds no sample
+        string organ = Path.Combine(whole.BaseDir, WholeOrganPack.TryOpen(c.Sources[0].Cache) is { } p ? Name(p) : "");
+        string console = Path.Combine(_dir, "Console" + WholeOrganPack.Extension);
+        using (var b = WholeOrganPack.Builder.Open(console))
+        {
+            string key = Path.GetFileName(organ);
+            b.AddAttachment(key, File.ReadAllBytes(organ), DateTime.UtcNow.Ticks);
+            (b.OrganName, b.OrganFile) = ("Console", key);
+            b.Commit();
+        }
+        var mute = SourceOrgan.Open("F02", console, Work);
+        Assert.All(mute.Odf.Manuals.SelectMany(m => m.Stops), s => Assert.False(mute.HasSound(s), s.Name));
+
+        // Every stop on one and the same recording: a console tried with a placeholder
+        string folder = Path.Combine(_dir, "Finto");
+        var fake = new GoOrgan { ChurchName = "Finto" };
+        fake.WindchestGroups.Add(new GoWindchestGroup { Name = "W" });
+        fake.Ranks.Add(Rank(folder, "X", "Uno", 36, 1, 440, 0.3));
+        fake.Ranks.Add(Rank(folder, "X", "Due", 36, 1, 440, 0.3));
+        var keys = new GoManual { Name = "I", NumberOfLogicalKeys = 36, NumberOfAccessibleKeys = 36, FirstAccessibleKeyMIDINoteNumber = 36 };
+        keys.Stops.Add(Stop("Uno", (1, 1)));
+        keys.Stops.Add(Stop("Due", (2, 1)));
+        fake.Manuals.Add(keys);
+        var tried = SourceOrgan.Open("F03", Write(fake, folder, "Finto"), Work);
+        Assert.All(tried.Odf.Manuals[0].Stops, s => Assert.False(tried.HasSound(s), s.Name));
+
+        // A rank that borrows its pipes sounds when the one it takes them from does
+        string lending = Path.Combine(_dir, "Presta");
+        var lender = new GoOrgan { ChurchName = "Presta" };
+        lender.WindchestGroups.Add(new GoWindchestGroup { Name = "W" });
+        lender.Ranks.Add(Rank(lending, "V", "Vero", 36, 2, 440, 0.3));
+        lender.Ranks.Add(new GoRank { Name = "Muto", FirstMidiNoteNumber = 36, NumberOfLogicalPipes = 1, HarmonicNumber = 8, Pipes = { new GoPipe { PipeNumber = 1, SamplePath = "DUMMY" } } });
+        foreach (string at in new[] { "REF:001:001:001", "REF:001:002:001" })
+            lender.Ranks.Add(new GoRank { Name = at, FirstMidiNoteNumber = 36, NumberOfLogicalPipes = 1, HarmonicNumber = 8, Pipes = { new GoPipe { PipeNumber = 1, SamplePath = at } } });
+        var one = new GoManual { Name = "I", NumberOfLogicalKeys = 36, NumberOfAccessibleKeys = 36, FirstAccessibleKeyMIDINoteNumber = 36 };
+        one.Stops.Add(Stop("Vero", (1, 2)));
+        one.Stops.Add(Stop("Muto", (2, 1)));
+        one.Stops.Add(Stop("Dal vero", (3, 1)));
+        one.Stops.Add(Stop("Dal muto", (4, 1)));
+        lender.Manuals.Add(one);
+        var lent = SourceOrgan.Open("F04", Write(lender, lending, "Presta"), Work);
+        string how = string.Join(", ", lent.Odf.Manuals[0].Stops.Select(s => $"{s.Name}={lent.HasSound(s)}"));
+        Assert.Equal("Vero=True, Muto=False, Dal vero=True, Dal muto=False", how);
+
+        static string Name(WholeOrganPack pack) { using (pack) return pack.OrganFile!; }
+    }
+
+    [Fact]
+    public void The_Fourier_of_a_composition_is_named_after_it_beside_its_first_organ()
+    {
+        var (path, c, _) = MakeComposition(MissingNotes.Silent);
+        string folder = Path.GetDirectoryName(c.Sources[0].Cache)!;
+        Assert.Equal(Path.Combine(folder, "Prova (Fourier fedele)" + WholeOrganPack.Extension), FourierCache.PathFor(path, CacheKind.FourierFaithful));
+        // Renamed, its file keeps the first name: the phone shows the file's, so that is made from the new one
+        c.Name = "Piccolo: telefono";
+        c.Write(path);
+        string renamed = FourierCache.PathFor(path, CacheKind.FourierFaithful);
+        Assert.StartsWith("Piccolo", Path.GetFileName(renamed));
+        Assert.DoesNotContain(':', Path.GetFileName(renamed));
+        // An organ's own Fourier stays beside its samples
+        Assert.Equal(OrganVariants.PathOf(c.Sources[0].Cache, CacheKind.FourierFaithful), FourierCache.PathFor(c.Sources[0].Cache, CacheKind.FourierFaithful));
+    }
+
+    [Fact]
+    public void A_composition_named_as_an_organ_would_take_the_place_of_its_Fourier()
+    {
+        var (path, c, _) = MakeComposition(MissingNotes.Silent);
+        string elsewhere = Path.Combine(_dir, "altri organi");
+        Directory.CreateDirectory(elsewhere);
+        Assert.Null(FourierCache.NameTaken(path, [elsewhere]));
+        string organ = Path.Combine(elsewhere, "Prova" + WholeOrganPack.Extension);
+        File.WriteAllBytes(organ, [1]);
+        Assert.Equal(organ, FourierCache.NameTaken(path, [elsewhere]));
+        c.Name = Path.GetFileNameWithoutExtension(c.Sources[0].Cache);
+        c.Write(path);
+        Assert.Equal(c.Sources[0].Cache, FourierCache.NameTaken(path, []));
     }
 
     [Fact]

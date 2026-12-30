@@ -8,6 +8,8 @@ public class StopLabelTests
     [InlineData("Flûte-Harmonique 8'", "Flûte-\nHarmonique\n8'")]
     [InlineData("Contrabbasso 16'", "Contrab-\nbasso\n16'")]
     [InlineData("Principale 8'", "Principale\n8'")]
+    [InlineData("Sesquialtera", "Sesquial-\ntera")]
+    [InlineData("Ripieno 3-4 file", "Ripieno 3-4 file")]
     public void Breaks_names_for_small_plates(string raw, string expected)
     {
         Assert.Equal(expected, StopLabel.Parse(raw).Text(true, broken: true));
@@ -29,6 +31,8 @@ public class StopLabelTests
     [InlineData("Plein jeu harm.", "Plein jeu harm.", "")]
     [InlineData("Tremulant", "Tremulant", "")]
     [InlineData("II/I", "II/I", "")]
+    [InlineData("II-I", "II-I", "")]
+    [InlineData("II-PED", "II-PED", "")]
     [InlineData("DrawStop P. Flute 4", "Flute", "4'")]
     [InlineData("DrawStop 1. Prestant", "Prestant", "")]
     [InlineData("DrawStop 2. Trompette 2eme", "Trompette 2eme", "")]
@@ -85,6 +89,17 @@ public class StopLabelTests
         string[] swell = ["Sw Bourdon 8", "Sw Hautbois 8", "Dw Fluit 4", "Dw Prestant 8"];
         marks = StopLabel.DivisionMarks("Swell", swell);
         Assert.Equal(["Bourdon 8", "Hautbois 8", "Fluit 4", "Prestant 8"], swell.Select(n => StopLabel.WithoutMark(n, marks)));
+    }
+
+    [Fact]
+    public void The_separator_after_a_division_mark_goes_with_it()
+    {
+        // NEOCLASSIC on the Xeon (28 Dec 2026): the knobs read «- Untersatz 32'», the dash wrapped the long names
+        string[] pedal = ["P - UNTERSATZ 32", "P - PRAESTANT 16", "P: SUBBASS 16"];
+        var marks = StopLabel.DivisionMarks("Pedal", pedal);
+        var labels = pedal.Select(n => StopLabel.Parse(StopLabel.WithoutMark(n, marks))).ToList();
+        Assert.Equal(["Untersatz", "Praestant", "Subbass"], labels.Select(l => l.Name));
+        Assert.Equal(["32'", "16'", "16'"], labels.Select(l => l.Footage));
     }
 
     [Fact]

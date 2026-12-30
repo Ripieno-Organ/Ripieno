@@ -93,7 +93,8 @@ public sealed class MidiInput : IDisposable
                 DateTime? service = MidiServiceStart();
                 if (seen != _seen || service > _openedAt)
                 {
-                    AudioLoadLog.AppendError("MIDI riaperto", $"dispositivi «{seen}», servizio MIDI di Windows avviato {service:HH:mm:ss}");
+                    // A note, not an error: this is the keyboard found again (and only Windows has a MIDI service to name)
+                    AudioLoadLog.AppendNote("MIDI riaperto", $"dispositivi «{seen}»" + (service != null ? $", servizio MIDI di Windows avviato {service:HH:mm:ss}" : ""));
                     OpenCore(_wanted);
                 }
             }
@@ -120,14 +121,20 @@ public sealed class MidiInput : IDisposable
         _seen = string.Join("|", devices.Select(d => d.Name));
         _watch ??= new System.Threading.Timer(Watch, null, 3000, 3000);
         // The slots are the devices as listed now: the router learns where each manual listens before any is open
+        string[] before = _slots;
         _slots = devices.Select(d => d.Name).ToArray();
         var router = Router();
+        // A keyboard unplugged with keys down sends no more note-offs: its keys go up now, by the message a keyboard sends for it
+        // (all notes off), before the slots change place (30 Dec 2026)
+        for (int slot = 0; slot < before.Length; slot++)
+            if (!_slots.Contains(before[slot], StringComparer.OrdinalIgnoreCase)) router.Feed(slot, 0xB0 | 123 << 8);
         PushRoute();
         var opened = new List<string>();
         for (int slot = 0; slot < devices.Count; slot++)
         {
             var (i, name) = devices[slot];
-            if (wanted.Count > 0 && !wanted.Contains(name)) continue;
+            // (the inputs ticked in Impostazioni; one of them come back under another name is opened too, StandIn = owner of when)
+            if (wanted.Count > 0 && !wanted.Contains(name) && !wanted.Any(w => MidiDeviceNames.StandIn(w, wanted, _slots) == name)) continue;
             if (OperatingSystem.IsWindows())
             {
                 // Refused = taken by another program (a DAW, GrandOrgue): left alone
@@ -191,7 +198,7 @@ public sealed class MidiInput : IDisposable
             var b = _manuals[i];
             routes[i] = new MidiRoute
             {
-                Slot = b.Device == null ? MidiRouter.AnyDevice : SlotOf(b.Device) is >= 0 and int slot ? slot : MidiRouter.NoDevice,
+                Slot = b.Device == null ? MidiRouter.AnyDevice : SlotOf(b.Device) is >= 0 and int slot ? slot : StandInSlot(b.Device),
                 Channel = b.IsSet ? b.Channel : 0,
             };
         }
@@ -201,6 +208,23 @@ public sealed class MidiInput : IDisposable
 
     private int SlotOf(string device) =>
         Array.FindIndex(_slots, name => string.Equals(name, device, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The slot of the keyboard that came back under another name (<see cref="MidiDeviceNames.StandIn"/> = owner of when),
+    /// so that it is never mute without a word; <see cref="MidiRouter.NoDevice"/> when there is a doubt. Said once in the log.
+    /// </summary>
+    private int StandInSlot(string missing)
+    {
+        if (MidiDeviceNames.StandIn(missing, _manuals.Select(m => m.Device), _slots) is not { } now) return MidiRouter.NoDevice;
+        if (_stoodIn != (missing, now))
+        {
+            _stoodIn = (missing, now);
+            AudioLoadLog.AppendNote("MIDI", $"«{missing}» non è collegato: le sue tastiere ascoltano «{now}», il solo dispositivo collegato senza tastiere");
+        }
+        return SlotOf(now);
+    }
+
+    private (string Missing, string Now) _stoodIn;
 
     /// <summary>
     /// While on, the router does not play the notes: a listener («premi un tasto», «Scrivi») decides first, and what it

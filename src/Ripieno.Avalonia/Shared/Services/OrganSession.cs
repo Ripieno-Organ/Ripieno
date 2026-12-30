@@ -44,6 +44,7 @@ public sealed partial class OrganSession : IDisposable
         CacheFolder = settings.CacheRoot;
         PackageFolders = settings.PackageFolders;
         Organ = new OrganController(odf, new SilentPipes());
+        _voicingRanks = new Ripieno.Player.Engine.Model.OrganRanks(odf);   // the divisions of Controls.KeyboardVolumes; nothing is read or saved
         Organ.Start();   // as a loaded organ opens: pictures that follow a «Not» are wrong until then (Azzio's lever)
     }
 
@@ -56,6 +57,7 @@ public sealed partial class OrganSession : IDisposable
     private void StartupHousekeeping()
     {
         Settings.MakeDataFolders();
+        ShippedCanti.Run(Settings);
         Ripieno.Player.Engine.Loading.Import.OrganImporter.SynthesisFolder = System.IO.Path.Combine(WorkFolder, "Sintesi");
         // The working files left beside the packages before 13 Nov 2026 move to the work folder (the settings files are
         // rewritten on disk, so they are read again)
@@ -117,6 +119,10 @@ public sealed partial class OrganSession : IDisposable
 
     private void StartAudioCore(bool fallback)
     {
+        // Off Windows the driver's name is the system's audio, whatever the setting is called
+        string device = fallback || string.IsNullOrWhiteSpace(Settings.AudioDevice) ? "predefinita" : Settings.AudioDevice;
+        LastSession.Note(card: $"{(OperatingSystem.IsWindows() ? Settings.Driver.ToString() : "audio di sistema")} {device}");
+        using var doing = LastSession.During("apre la scheda audio");
         var organ = Organ;
         if (organ != null) lock (organ.Sync) organ.ReleaseAllKeys();
         try
@@ -129,6 +135,7 @@ public sealed partial class OrganSession : IDisposable
             if (Loaded != null && organ != null)
             {
                 engine.SetOrgan(Loaded.Sound);
+                PushVoicing();   // a new engine knows nothing of it: the volumes of the keyboards and the voicing were lost until the next load (29 Dec 2026)
                 if (Loaded.MicrophoneSimulation != null) engine.SetMicrophoneSimulation(Loaded.Sound, Loaded.MicrophoneSimulation);
                 lock (organ.Sync) ResendState(organ, engine);
                 ApplyOrganAudio();
@@ -180,7 +187,7 @@ public sealed partial class OrganSession : IDisposable
         engine.RandomDetuneCents = (float)(audio?.RandomDetuneCents ?? 1);
         engine.ReleaseTailMs = audio?.ReleaseTailMs ?? Settings.ReleaseTailMs;
         engine.PitchCents = (float)Math.Clamp(audio?.PitchCents ?? 0, -100, 100);
-        engine.SetTemperament(Temperaments.ByName(audio?.Temperament).Cents);
+        engine.SetTemperament(Temperaments.ByName(audio?.Temperament, Loaded?.OrganPath, WorkFolder));
         var microphones = Loaded?.Sound.Microphones ?? [];
         for (int m = 0; m < microphones.Count; m++)
             engine.SetMicrophoneLevel(m, audio?.MicrophoneLevelsDb?.GetValueOrDefault(microphones[m]) ?? 0);
@@ -263,8 +270,8 @@ public sealed partial class OrganSession : IDisposable
     /// devono essere solo i .ripieno»; before, all this lived beside the packages).
     /// </summary>
     /// <remarks>RIPIENO_CARTELLA_LAVORO: another one, for the pictures of the videos (no composition nor cache of the user in them).</remarks>
-    public static string WorkFolder { get; } = Environment.GetEnvironmentVariable("RIPIENO_CARTELLA_LAVORO") is { Length: > 0 } other ? other : System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.FolderName);
+    public static string WorkFolder { get; } = Environment.GetEnvironmentVariable("RIPIENO_CARTELLA_LAVORO") is { Length: > 0 } other ? other
+        : WorkFolderChoice.Current();   // the default, or the disk the user chose for them (28 Dec 2026)
 
     /// <summary>Every folder where packages live, the packages folder first (12 Nov 2026: packages can live in any organ folder).</summary>
     public static Func<IReadOnlyList<string>> PackageFolders { get; set; } = () => [CacheFolder];
@@ -377,8 +384,10 @@ public sealed partial class OrganSession : IDisposable
 
     public async Task LoadAsync(string organPath, IProgress<LoadProgress> progress, CancellationToken cancel)
     {
+        using var doing = LastSession.During("carica l'organo");
         // The organ before gives its memory back first: the free RAM shown with the microphones is then the real one
         await UnloadAndFreeAsync(cancel);
+        LastSession.Note(organ: System.IO.Path.GetFileName(organPath));   // after the unloading, which empties the name (30 Dec 2026: «organo «»» in a report)
         AudioLoadLog.AppendMemory("prima del caricamento");
         var odf = await Task.Run(() => OrganLoader.ReadOdf(organPath), cancel);
         var plan = await Task.Run(() => MicrophoneSelection.Labels(odf), cancel);
@@ -424,16 +433,35 @@ public sealed partial class OrganSession : IDisposable
             (t, on) => _sink.Target?.SetTremulant(t, on),
             (w, g) => _sink.Target?.SetWindchestGain(w, g),
             (w, c) => _sink.Target?.SetWindchestClosed(w, c));
-        foreach (var d in organ.AllDrawstops) d.StateChanged += moved => { SoundStopAction(moved); RaiseStateChanged(); };
+        foreach (var d in organ.EveryDrawstop) d.StateChanged += moved => { SoundStopAction(moved); RaiseStateChanged(); };
         foreach (var m in organ.Manuals) m.KeyChanged += (_, _) => StateChanged?.Invoke();
 
+        // The engine plays at the rate of this organ's samples when the card's is another (EngineRates): made again for it,
+        // before the organ is given to it. Nobody is playing: the organ before is gone and this one is not there yet.
+        Audio.OrganRate = EngineRates.Of(loaded.Sound);
+        if (Audio.WantsAnotherEngineRate)
+        {
+            StartAudio();
+            if (Engine is { } made)
+            {
+                string said = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"organo registrato a {Audio.OrganRate} Hz, scheda a {Audio.CardRate} Hz: il motore suona a {made.SampleRate} Hz");
+                if (made.SampleRate != Audio.CardRate) said += " e il suono finito è portato alla frequenza della scheda una volta sola";
+                AudioLoadLog.AppendNote("frequenza del motore", said);
+            }
+        }
         Engine?.SetOrgan(loaded.Sound);
         organ.PlayThrough(Engine);
         organ.ReadAhead(loaded.Sound);
-        lock (organ.Sync) organ.Start();
+        lock (organ.Sync)
+        {
+            organ.Start();
+            organ.AddedCouplersInUse = Settings.ViewFor(organPath).CouplerBar;
+        }
         CombinationStore.Attach(organ, organPath);
 
         Loaded = loaded;
+        _performance.Hold();
         LoadVoicing(loaded);
         Organ = organ;
         ApplyOrganAudio();
@@ -470,17 +498,21 @@ public sealed partial class OrganSession : IDisposable
         if (loaded.MicrophoneSimulation != null) Engine?.SetMicrophoneSimulation(loaded.Sound, loaded.MicrophoneSimulation);
         ApplyEnrichment(loaded);
         ApplyOrganAudio();
+        Settings.Save();   // decided once: kept even if nothing else is saved before the program closes
         RaiseStateChanged();
         _levelWork = MeasureLevelAsync(loaded, _work?.Token ?? default);
     }
 
-    /// <summary>Returns once no pipe has sounded for <see cref="SilenceBeforeChange"/> (or the organ is gone).</summary>
+    /// <summary>
+    /// Returns once no pipe has sounded for <see cref="SilenceBeforeChange"/> (or the organ is gone). A blower is no
+    /// pipe: waited for, an organ with its own (Azzio) never got its enrichment nor its repairs (27 Dec 2026).
+    /// </summary>
     private async Task WaitForSilenceAsync(LoadedOrgan loaded)
     {
         var quietSince = DateTime.UtcNow;
         while (ReferenceEquals(Loaded, loaded) && Engine is { } engine)
         {
-            if (engine.ActiveVoices > 0) quietSince = DateTime.UtcNow;
+            if (engine.NotesSounding > 0) quietSince = DateTime.UtcNow;
             else if (DateTime.UtcNow - quietSince >= SilenceBeforeChange) return;
             await Task.Delay(200);
         }
@@ -585,6 +617,8 @@ public sealed partial class OrganSession : IDisposable
 
     public void Unload()
     {
+        LastSession.Note(organ: "");
+        StopHymn();   // a canto on the stand goes with its organ (a psalm waiting held every page on the next one)
         StopSong();
         _song = null;
         _parkedSong = null;
@@ -609,12 +643,14 @@ public sealed partial class OrganSession : IDisposable
         organ?.PlayThrough(null);
         Organ = null;
         Loaded = null;
+        _performance.Release();
         _stopSound = null;   // the next organ's console tells its own
         RouteMidi();
         // The volume of the top bar is kept per organ but not written at every step of the slider: written on leaving it
         Settings.Save();
     }
 
+    private readonly PerformanceHold _performance = new();
     private CancellationTokenSource? _work;
     private WeakReference<LoadedOrgan>? _left;
 
@@ -667,12 +703,23 @@ public sealed partial class OrganSession : IDisposable
             catch (AggregateException) { } // cancelled or failed: stopped all the same
         }
         Ripieno.Player.Engine.Loading.SystemMemory.GiveBack(aggressive: true);
-        if (_left?.TryGetTarget(out _) == true)
+        // A thread on its way out may hold it for an instant more, and 450 MB stayed until the next organ (29 Dec 2026, two closings
+        // out of five; a dump taken then finds no holder any more): looked at again for a moment, only when it is still there
+        for (int i = 0; i < 15 && StillHeld(); i++)
+        {
+            Thread.Sleep(200);
+            Ripieno.Player.Engine.Loading.SystemMemory.GiveBack(aggressive: true);
+        }
+        if (StillHeld())
             AudioLoadLog.AppendNote("organo precedente ancora in memoria",
                 (Engine?.OrganPending == true ? "la scheda audio non lo ha ancora lasciato; " : "")
                 + (stopped ? "" : "la sua analisi non si è fermata in 15 s; ") + "qualcosa lo tiene ancora");
         _left = null;
     }
+
+    // Apart, so that no frame waiting above keeps the organ it asks about
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool StillHeld() => _left?.TryGetTarget(out _) == true;
 
     public IReadOnlyList<MidiBinding> ManualMidi => _manualMidi;
     public IReadOnlyList<EnclosureMidiBinding> EnclosureMidi => _enclosureMidi;
@@ -849,6 +896,7 @@ public sealed partial class OrganSession : IDisposable
     public void Dispose()
     {
         _deviceWatcher.Dispose();
+        _performance.Dispose();
         Midi.Dispose();
         Audio.Dispose();
         Settings.Save();

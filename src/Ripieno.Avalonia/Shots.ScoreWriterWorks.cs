@@ -24,9 +24,13 @@ internal static partial class Shots
     private static void Say(string what, bool ok, string detail = "") =>
         Console.WriteLine($"editor partiture - {what}{(detail.Length > 0 ? ": " + detail : "")}: {(ok ? "ok" : "SBAGLIATO")}");
 
+    /// <summary>Where the checks print their PDFs: a folder of this run, so two checks at once do not write over each other
+    /// (28 Dec 2026: three languages checked together on Linux, all in the one /tmp/ripieno-stampa).</summary>
+    private static string PrintFolder { get; } = Path.Combine(Path.GetTempPath(), "ripieno-stampa-" + Environment.ProcessId);
+
     private static async Task ScoreWriterWorks(OrganSession session)
     {
-        string folder = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_EDITOR") is { Length: > 0 } f ? f : Path.Combine(Path.GetTempPath(), "ripieno-stampa");
+        string folder = Environment.GetEnvironmentVariable("RIPIENO_SCATTI_EDITOR") is { Length: > 0 } f ? f : PrintFolder;
         Directory.CreateDirectory(folder);
         var page = new ScoreWriterPage(session);
         var window = new Window

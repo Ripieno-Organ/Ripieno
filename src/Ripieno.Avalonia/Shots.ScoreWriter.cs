@@ -76,7 +76,7 @@ internal static partial class Shots
             ed.Select(new EventRef(5, 1, 0, 0), -1, false);
             ed.MakeTuplet(5);
             ed.ExitInput();
-            string folder = Path.Combine(Path.GetTempPath(), "ripieno-stampa");
+            string folder = PrintFolder;
             Directory.CreateDirectory(folder);
             var printed = global::Ripieno.ScoreWriter.Engraving.Engraver.Render(ed.Score, new global::Ripieno.ScoreWriter.Engraving.RenderOptions());
             ScoreWriterPage.WritePdf(printed, Path.Combine(folder, "partitura.pdf"));

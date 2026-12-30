@@ -79,6 +79,36 @@ public sealed partial class SoundEngine
         }
     }
 
+    /// <summary>Voices the governor has taken because a block had no time for them (not those nobody could hear).</summary>
+    public long VoicesTakenForTime => _native?.TakenForTime() ?? 0;
+
+    private readonly WindHold _windHold = new();
+    private long _takenForTime;
+
+    /// <summary>The wind's pitch is held still because this PC did not keep up with this organ (<see cref="WindHold"/> = owner of the rule).</summary>
+    public bool WindPitchHeldByLoad => _windHold.Held;
+
+    /// <summary>
+    /// The wind's pitch stands still: by the rule above, or because the user chose «Massime prestazioni» (computers that
+    /// are slow anyway). The wind's loudness goes on moving. Taken by the engine with the next plan.
+    /// </summary>
+    public bool WindPitchHeld => Quality == QualityMode.Performance || HoldWindPitch || _windHold.Held;
+
+    /// <summary>
+    /// The wind's pitch held from the first note, whatever the load and with the quality still «Automatica» (releases
+    /// whole, the fine filter): for a device that is short of processor by nature, the phone (29 Dec 2026). There a
+    /// pipe at its own pitch then copies its sample from the start, instead of after the first late blocks have been
+    /// heard. The loudness goes on breathing with the wind.
+    /// </summary>
+    public bool HoldWindPitch { get; set; }
+
+    /// <summary>
+    /// The random detune the next notes get: none while the wind's pitch is held. It is drawn again at every note, so it
+    /// cannot be written into a sample, and a cent of it is enough to make every pipe work its frames out one by one:
+    /// held, a pipe at its own pitch must copy (voice.rs, <c>whole</c>). Notes already sounding keep theirs.
+    /// </summary>
+    public float RandomDetuneNow => WindPitchHeld ? 0f : RandomDetuneCents;
+
     /// <summary>Tests: the load the governor is told for every block, instead of the measured one.</summary>
     internal double? TestLoad { get; set; }
 
@@ -89,6 +119,14 @@ public sealed partial class SoundEngine
     private void AfterBlock(double load, int frames, int gcBefore)
     {
         load = TestLoad ?? load;
+        // Only where Ripieno may change the sound by itself: «Exact» (measures, files rendered as fast as the PC can: a slow
+        // block there is not a PC falling behind) never does, «Massime prestazioni» holds it anyway
+        if (Quality is QualityMode.Automatic or QualityMode.Maximum)
+        {
+            long taken = _native?.TakenForTime() ?? 0;
+            _windHold.Block((double)frames / SampleRate, load > 1 && !_governed.LastWasStall && GcCount() == gcBefore, _governed.Level, taken > _takenForTime);
+            _takenForTime = taken;
+        }
         if (load <= 1) return;
         long at = _lateWritten;
         _late[at % _late.Length] = new LateBlock(DateTime.UtcNow.Ticks, frames, load, _activeVoices, MixThreadsUsed,

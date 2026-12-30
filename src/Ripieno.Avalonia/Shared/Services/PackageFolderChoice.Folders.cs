@@ -26,13 +26,21 @@ internal static partial class PackageFolderChoice
     /// <summary>The folders to offer, in order; one only = nothing to ask.</summary>
     public static List<string> FoldersFor(PlayerSettings settings, string? current) => Order(settings.PackageFolders(), current, settings.CacheRoot);
 
+    /// <summary>
+    /// One folder only is not asked about, unless the organ does not fit on its disk (28 Dec 2026, clean Ubuntu on a small
+    /// partition: the import failed as «disk full» and sent the user to the settings): then the question comes with that one
+    /// folder, marked «forse non basta», and «Altra cartella…» to take another disk at once.
+    /// </summary>
+    internal static bool MustAsk(IReadOnlyList<string> folders, long neededBytes, Func<string, long?>? freeBytes = null) =>
+        folders.Count != 1 || (neededBytes > 0 && (freeBytes ?? Ripieno.Core.Io.Disk.FreeBytes)(folders[0]) is { } free && free < neededBytes);
+
     public static string QuestionTitle => L.T("Dove metto la cache?");
 
     public static string Question(string organ, string? current, long neededBytes)
     {
         string need = neededBytes > 0 ? L.F(" Servono circa {0}.", SizeText.Of(neededBytes)) : "";
         string now = current != null ? L.T(" Se scegli un'altra cartella, la cache di prima viene spostata lì (non resta una copia).") : "";
-        return L.F("«{0}»: in quale cartella degli organi salvo la cache Ripieno?", organ) + need + now;
+        return L.F("«{0}»: in quale cartella degli organi salvo la cache Ripieno?", organ) + need + now + L.T(" Con «Altra cartella…» la metti su un altro disco.");
     }
 
     /// <summary>One answer per folder, then «Altra cartella…» (index = folders.Count) and «Annulla».</summary>

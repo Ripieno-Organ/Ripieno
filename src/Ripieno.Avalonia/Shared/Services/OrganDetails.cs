@@ -12,6 +12,9 @@ namespace Ripieno.Player.Services;
 /// </summary>
 public sealed record OrganDetails(string? ChurchName, string Keyboards, int Stops, int Ranks, string Memory)
 {
+    /// <summary>What the user must know before loading it (an organ converted by an older converter: HwConversionLevel), or null.</summary>
+    public string? Notice { get; init; }
+
     /// <summary>Reads the organ (slow: the samples are measured); call it off the UI thread.</summary>
     public static OrganDetails Read(string path, OrganLoad load)
     {
@@ -20,7 +23,8 @@ public sealed record OrganDetails(string? ChurchName, string Keyboards, int Stop
         var odf = OrganLoader.ReadOdf(organ);
         var plan = MicrophoneSelection.Measure(organ, odf);
         double gb = plan.Estimate(plan.Complete(load.Microphones), load.Cost) / 1073741824.0;
-        return Of(odf, load.Chosen ? L.F("~{0:0.0} GB (con le impostazioni di caricamento)", gb) : L.F("~{0:0.0} GB (da scegliere al primo caricamento)", gb));
+        return Of(odf, load.Chosen ? L.F("~{0:0.0} GB (con le impostazioni di caricamento)", gb) : L.F("~{0:0.0} GB (da scegliere al primo caricamento)", gb))
+            with { Notice = HwConversionLevel.IsOld(odf.HeaderComments, File.GetLastWriteTimeUtc(path)) ? HwConversionLevel.Notice : null };
     }
 
     /// <summary>

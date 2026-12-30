@@ -88,6 +88,9 @@ public class OdfWriter
         if (organ.PitchTuning != 0) WF(w, "PitchTuning", organ.PitchTuning);
         if (organ.PitchCorrection != 0) WF(w, "PitchCorrection", organ.PitchCorrection);
         if (organ.TrackerDelay != 0) W(w, "TrackerDelay", organ.TrackerDelay);
+        // Ripieno's own, as comments GrandOrgue ignores
+        if (organ.Wind is { } wind)
+            foreach (string line in wind.Lines()) w.WriteLine(line);
         w.WriteLine();
     }
 
@@ -214,6 +217,7 @@ public class OdfWriter
     {
         W(w, "NumberOfLogicalPipes", rank.NumberOfLogicalPipes);
         W(w, "WindchestGroup", rank.WindchestGroupIndex);
+        if (GoWind.PipesLine(rank.Pipes) is { } windOfPipes) w.WriteLine(windOfPipes);
         if (rank.AmplitudeLevel != 100f) WF(w, "AmplitudeLevel", Math.Max(0, rank.AmplitudeLevel));
         if (rank.Gain != 0) WF(w, "Gain", rank.Gain);
         if (rank.PitchTuning != 0) WF(w, "PitchTuning", rank.PitchTuning);

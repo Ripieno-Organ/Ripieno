@@ -27,8 +27,8 @@ public static class WorkFolderMove
                 string old = Path.Combine(root, SampleCache.OpenedFolder);
                 if (IsOurs(old))
                 {
-                    CopyMissing(old, target);
-                    DataFolderMove.RewritePaths(DataFolderMove.SettingsFolder, old, target);
+                    WorkFolderChoice.CopyMissing(old, target);
+                    WorkFolderChoice.FollowOrgans(DataFolderMove.SettingsFolder, root, workFolder, justOpened: true);
                     rewritten = true;
                     Directory.Delete(old, recursive: true);
                     AudioLoadLog.AppendNote("cartelle", "cartella di lavoro «Aperti» spostata da " + root + " a " + workFolder);
@@ -47,19 +47,6 @@ public static class WorkFolderMove
     /// <summary>An «Aperti» folder Ripieno made: at least one organ inside carries the marker of the package it came from.</summary>
     private static bool IsOurs(string folder) =>
         Directory.Exists(folder) && Directory.EnumerateDirectories(folder).Any(d => File.Exists(Path.Combine(d, WholeOrganPack.MarkerName)));
-
-    /// <summary>Copies every file not already there (another disk: a move would be a copy anyway), keeping the dates.</summary>
-    private static void CopyMissing(string from, string to)
-    {
-        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            string dest = Path.Combine(to, Path.GetRelativePath(from, file));
-            if (File.Exists(dest)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            File.Copy(file, dest);
-            File.SetLastWriteTimeUtc(dest, File.GetLastWriteTimeUtc(file));
-        }
-    }
 
     private static string? Full(string? p)
     {

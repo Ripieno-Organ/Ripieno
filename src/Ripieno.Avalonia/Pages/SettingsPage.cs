@@ -193,7 +193,7 @@ internal sealed class SettingsPage
     /// <summary>App.xaml «Title»: Georgia 34; a title further down the column stands 28 under what is above it.</summary>
     private static TextBlock Heading(string text, bool first = true) => new()
     {
-        Text = text, FontSize = 34, FontFamily = Look.Display, Foreground = Look.Ink, Margin = new Thickness(0, first ? 0 : 28, 0, 0),
+        Text = text, FontSize = 34, FontFamily = Look.Display, Foreground = Look.Ink, Margin = new Thickness(0, first ? 0 : 28, 0, 0), TextWrapping = TextWrapping.Wrap,
     };
 
     /// <summary>App.xaml «MutedText»: 13, wrapped, a little room under it.</summary>
@@ -219,6 +219,10 @@ internal sealed class SettingsPage
         }
         foreach (var item in items) box.Items.Add(item);
         box.SelectedIndex = Math.Clamp(selected, -1, box.Items.Count - 1);
+        // A choice longer than its box is read whole under the pointer
+        void Whole() { if (ToolTip.GetTip(box) is null or string { Length: 0 } || Equals(box.Tag, ToolTip.GetTip(box))) ToolTip.SetTip(box, box.Tag = (box.SelectedItem as ComboBoxItem)?.Content ?? box.SelectedItem); }
+        Whole();
+        box.SelectionChanged += (_, _) => Whole();
         return box;
     }
 
@@ -456,8 +460,11 @@ internal sealed class SettingsPage
         words.Margin = new Thickness(16, 0, 0, 0);
         words.VerticalAlignment = VerticalAlignment.Center;
         words.MaxWidth = 520;
+        words.HorizontalAlignment = HorizontalAlignment.Left;
         button.Margin = new Thickness(0);
-        return new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, top, 0, 0), Children = { button, words } };
+        // The words go on a second line where the room is short, instead of running off the page
+        Grid.SetColumn(words, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, top, 0, 0), Children = { button, words } };
     }
 
     // ------------------------------------------------------------------ MIDI
@@ -508,6 +515,14 @@ internal sealed class SettingsPage
         // 9 Dec 2026, the user: the rows of the keyboards' connections (input, channel, «Premi un tasto…», computer keys)
         // only repeated the drawn console, where a tap opens the same «Premi un tasto…» (a MIDI key or a computer key
         // chooses), and never pleased: they are still made, they hold the bindings, but no longer shown
+        if (_organMidi && _session.Organ != null)
+        {
+            var couplers = Check(Ripieno.Player.Views.CouplerBarText.Choice, _session.CouplerBar, below: 4, above: 4);
+            couplers.IsCheckedChanged += (_, _) => _session.SetCouplerBar(couplers.IsChecked == true);
+            left.Children.Add(Heading(Ripieno.Player.Views.CouplerBarText.Title, first: false));
+            left.Children.Add(Muted(Ripieno.Player.Views.CouplerBarText.Explained));
+            left.Children.Add(couplers);
+        }
         var right = _organMidi ? OrganKeyboards() : GlobalKeyboards();
         return Columns(left, right);
     }
@@ -644,10 +659,9 @@ internal sealed class SettingsPage
         bool pedal = organ.Odf.HasPedals;
         var keyboards = new Controls.KeyboardsView(_session, GeneralSettings.PickKeysLook, GeneralSettings.PickPedalsLook)
         {
-            Compact = true, PickToConnect = true,
+            Compact = true, PickToConnect = true, RightRoom = Controls.KeyboardVolumes.RoomFor(_session),
         };
-        ToolTip.SetTip(keyboards, GeneralSettings.PickKeysTip);
-        var picture = new Border { ClipToBounds = true, Margin = new Thickness(0, 0, 0, 10), Height = 90 * Math.Max(1, organ.Manuals.Count - (pedal ? 1 : 0)) + (pedal ? 150 : 20), Child = keyboards };
+        var picture = new Border { ClipToBounds = true, Margin = new Thickness(0, 0, 0, 10), Height = 90 * Math.Max(1, organ.ConsoleManuals.Count - (pedal ? 1 : 0)) + (pedal ? 150 : 20), Child = new Controls.KeyboardVolumes(_session, keyboards) };
         var status = Muted("");
         var forget = Small(L.T("Dimentica"), () =>
         {
@@ -659,8 +673,9 @@ internal sealed class SettingsPage
         {
             Children =
             {
-                Heading(L.T("Tastiere MIDI di questo organo")),
+                Heading(L.T("Tastiere di questo organo")),
                 Muted(L.T("Le tastiere di questo organo e a quale ingresso e canale è collegata ognuna: valgono solo per lui e vincono sulle impostazioni generali. Ogni modifica si salva da sola.")),
+                Muted(Controls.KeyboardVolumes.RoomFor(_session) > 0 ? Ripieno.Player.Views.CouplerBarText.VolumesShort : ""),
                 PickLine(),
                 picture,
                 Beside(forget, status, 8),
@@ -726,7 +741,7 @@ internal sealed class SettingsPage
         ToolTip.SetTip(change, L.T("Dove vanno le cache nuove (per esempio un disco più grande). Quelle già fatte restano dove sono e si vedono lo stesso"));
         var add = Folder(L.T("+ Aggiungi una cartella di organi"), clicked: async () =>
         {
-            if (await PickFolder(L.T("Cartella che contiene gli organi (.organ)"), null) is not { } folder) return;
+            if (await PickFolder(L.T("Dove cerco gli organi già pronti?"), null) is not { } folder) return;
             GeneralSettings.AddOrganFolder(s, folder);
             FillFolders();
             _libraryChanged?.Invoke();
@@ -783,6 +798,24 @@ internal sealed class SettingsPage
         });
         defaultRecordings = Folder(L.T("Torna a Documenti"), left: 8, clicked: () => { GeneralSettings.SetRecordingsFolder(s, null); FillRight(); });
         FillRight();
+        // Ripieno's own working files on another disk (WorkFolderChoice = owner): done at the next start
+        async Task ChangeWork(string? folder)
+        {
+            if (GeneralSettings.OrganImportRunning?.Invoke() == true)
+            {
+                await TouchChoice.Tell(Owner, GeneralSettings.ImportRunningTitle, GeneralSettings.ImportRunningText);
+                return;
+            }
+            if (WorkFolderChoice.Change(folder, OrganSession.WorkFolder, s.LibraryFolders.Append(s.CacheRoot)) is { } why) await TouchChoice.Tell(Owner, WorkFolderChoice.Title, why);
+            else if (await TouchChoice.Confirm(Owner, WorkFolderChoice.Title, WorkFolderChoice.Changed, WorkFolderChoice.RestartNow, OrganImportFlow.Later)) Restart();
+        }
+        var work = Mono(OrganSession.WorkFolder);
+        work.Margin = new Thickness(0, 0, 0, 8);
+        var chooseWork = Folder(L.T("Cambia…"), clicked: async () =>
+        {
+            if (await PickFolder(WorkFolderChoice.Title, OrganSession.WorkFolder) is { } folder) await ChangeWork(folder);
+        });
+        var defaultWork = Folder(L.T("Predefinita"), left: 8, clicked: () => _ = ChangeWork(null));
         songsText.Margin = recordings.Margin = new Thickness(0, 0, 0, 8);
         moments.Margin = new Thickness(0, 8, 0, 0);
         var right = new StackPanel
@@ -793,6 +826,8 @@ internal sealed class SettingsPage
                 songsText, Row(chooseSongs, clearSongs), moments,
                 Heading(L.T("Registrazioni"), first: false), Muted(L.T("Dove finiscono i file del pulsante «Registra».")),
                 recordings, Row(chooseRecordings, defaultRecordings, Folder(L.T("Apri"), left: 8, clicked: () => _ = OpenFolder(GeneralSettings.RecordingsFolder(s)))),
+                Heading(WorkFolderChoice.Title, first: false), Muted(WorkFolderChoice.Hint),
+                work, Row(chooseWork, defaultWork, Folder(L.T("Apri"), left: 8, clicked: () => _ = OpenFolder(OrganSession.WorkFolder))),
             },
         };
         return Columns(left, right);
@@ -811,8 +846,12 @@ internal sealed class SettingsPage
     }
 
     /// <summary>A folder of the «Cartelle» tab, with Ripieno's picker.</summary>
+    /// <summary>
+    /// The standard folders (caches, organs, recordings): in the system's window, as the import asks them
+    /// (SystemFilePicker.Folder). The folder of the canti is chosen in Ripieno's own, which shows the archive by moments.
+    /// </summary>
     private Task<string?> PickFolder(string title, string? start) =>
-        TouchFilePicker.Open(Owner, new PickRequest(title, PickMode.Folder, []) { Start = start });
+        Owner is { } owner ? SystemFilePicker.Folder(owner, title, start) : Task.FromResult<string?>(null);
 
     /// <summary>The folder in the system's file manager (made first when missing).</summary>
     private async Task OpenFolder(string folder)
@@ -835,7 +874,7 @@ internal sealed class SettingsPage
     private Control MoreTab()
     {
         var s = _session.Settings;
-        var format = Box(GeneralSettings.AudioFormats, s.Recording.AudioFormat.ToString(), 420);
+        var format = Box(GeneralSettings.AudioFormats, s.Recording.AudioFormat.ToString());
         ToolTip.SetTip(format, GeneralSettings.AudioFormatTip);
         var midi = Check(GeneralSettings.MidiFileText, s.Recording.Midi, below: 6);
         var (bpmTag, metreTag) = GeneralSettings.RecordingTags(s);
@@ -846,12 +885,17 @@ internal sealed class SettingsPage
         midi.IsCheckedChanged += (_, _) => Save();
         bpm.SelectionChanged += (_, _) => Save();
         metre.SelectionChanged += (_, _) => Save();
+        // The box takes what the column leaves, up to its width: on a small screen it ran against «Lingua»
+        var audioFile = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(1, GridUnitType.Star) { MaxWidth = 420 } } };
+        audioFile.Children.AddRange([Sized(Label(GeneralSettings.AudioFormatLabel), 200), format]);
+        audioFile.Children[0].VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(format, 1);
         var left = new StackPanel
         {
             Children =
             {
                 Heading(L.T("Registrazione")), Muted(GeneralSettings.RecordingHint),
-                Row(Sized(Label(GeneralSettings.AudioFormatLabel), 200), format), midi,
+                audioFile, midi,
                 Row(Sized(Label(L.T("Tempo per MIDI e partitura")), 200), bpm, Label2(L.T("Metro")), metre),
             },
         };
@@ -897,7 +941,7 @@ internal sealed class SettingsPage
         ToolTip.SetTip(credits, L.T("Chi ha fatto quello che Ripieno contiene: codice, librerie, suoni, foto"));
         credits.HorizontalAlignment = HorizontalAlignment.Left;
         var check = Small(SelfCheck.Button, () => _ = CheckRipieno());
-        ToolTip.SetTip(check, SelfCheck.Tip);
+        // (no tip: the same words are written under it, and the tip stayed over the box that opens)
         check.HorizontalAlignment = HorizontalAlignment.Left;
         var right = new StackPanel
         {
@@ -909,6 +953,13 @@ internal sealed class SettingsPage
                 new Border { Height = 12 }, check, Muted(SelfCheck.Tip),
             },
         };
+        // Only a Ripieno started from an AppImage has an icon of its own to keep (LinuxLauncher = owner)
+        if (LinuxLauncher.Offered)
+        {
+            var launcher = Check(LinuxLauncher.Label, s.Launcher != false, LinuxLauncher.Tip, above: 12);
+            launcher.IsCheckedChanged += (_, _) => LinuxLauncher.Set(s, launcher.IsChecked == true);
+            right.Children.Add(launcher);
+        }
         return Columns(left, right);
     }
 
@@ -917,28 +968,12 @@ internal sealed class SettingsPage
     {
         IReadOnlyList<CheckLine> lines = [];
         await TouchChoice.WhileBusy(Owner, SelfCheck.Checking, _ => lines = SelfCheck.Run(_session));
-        while (true)
-        {
-            int answer = await TouchChoice.Ask(Owner, SelfCheck.Title, SelfCheck.Shown(lines), SelfCheck.Copy, SelfCheck.Save, SelfCheck.Close);
-            if (answer == 0)
-            {
-                if (Owner?.Clipboard is { } clipboard) await global::Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, SelfCheck.Report(lines));
-                await TouchChoice.Tell(Owner, SelfCheck.Title, SelfCheck.Copied);
-            }
-            else if (answer == 1)
-            {
-                var (path, error) = SelfCheck.SaveReport(SelfCheck.Report(lines));
-                await TouchChoice.Tell(Owner, SelfCheck.Title, path != null ? SelfCheck.Saved(path) : SelfCheck.NotSaved(error ?? ""));
-            }
-            else return;
-        }
+        await ReportBox.ShowAsync(Owner, SelfCheck.Title, SelfCheck.Shown(lines), () => SelfCheck.Report(lines), SelfCheck.Close);
     }
 
     /// <summary>Ripieno started again (a language chosen): this one closes, a new one opens.</summary>
-    private static void Restart()
+    private void Restart()
     {
-        if (Environment.ProcessPath is not { } exe) return;
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
-        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        if (Owner is MainWindow main) _ = main.RestartAsync(); else Ripieno.Avalonia.SingleInstance.Restart();
     }
 }

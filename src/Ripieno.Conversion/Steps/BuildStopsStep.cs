@@ -604,6 +604,7 @@ public class BuildStopsStep : IConversionStep
         }
 
         var firstLayer = layers[0];
+        BuildWindStep.Give(goPipe, hwPipe, firstLayer);
 
         var attackSamples = _index.AttacksByLayer[firstLayer.Id]
             .OrderBy(a => a.Id)

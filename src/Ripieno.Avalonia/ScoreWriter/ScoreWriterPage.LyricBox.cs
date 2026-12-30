@@ -30,6 +30,12 @@ internal sealed partial class ScoreWriterPage
     /// <summary>The pages with a layer over them for the box (the box moves and scrolls with the sheet).</summary>
     private Control PagesWithOverlay() => new Grid { Children = { _view, _overlay } };
 
+    /// <summary>What is typed in the words' box goes on its note before the score is saved or left (30 Dec 2026: the last syllable was lost).</summary>
+    private void KeepTypedWords()
+    {
+        if (_lyricBox is { IsVisible: true } box && _lyricBoxAt == (_ed.LyricNote, _ed.LyricVerse)) _ed.WriteLyricHere(box.Text ?? "");
+    }
+
     private void StartLyricBox()
     {
         if (!_ed.StartLyricEntry())

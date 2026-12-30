@@ -106,6 +106,16 @@ public class SyntheticBlowerTests
     }
 
     [Fact]
+    public void A_blower_that_sounds_is_a_voice_but_nobody_playing()
+    {
+        var (engine, _) = EngineWithBlowerOnly();
+        engine.SyntheticBlowerOn = true;
+        Rms(engine, 0.5);
+        Assert.True(engine.ActiveVoices > 0);
+        Assert.Equal(0, engine.NotesSounding);
+    }
+
+    [Fact]
     public void Switched_on_again_the_blower_starts_again_from_its_switch_on()
     {
         var (engine, _) = EngineWithBlowerOnly();

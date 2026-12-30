@@ -141,7 +141,8 @@ public static class MusicXmlReader
             if (pd.Staves.Count == 0) pd.Staves.Add(new StaffDef { Clef = ClefType.Treble });
             parts.Add(pd);
         }
-        if (tempo > 0) sc.Tempo = tempo;
+        // A file with no tempo is played by Ripieno at 100 (MusicXmlSong): written back at the editor's own 80, the canto slowed down
+        sc.Tempo = tempo > 0 ? tempo : 100;
         // A score saved by Ripieno: its bars are exactly as long as written (a bar shortened in the middle of the piece too)
         Assemble(sc, parts, own: root.Descendants("software").Any(s => s.Value.Trim() == "Ripieno"));
         return sc;
@@ -374,8 +375,11 @@ public static class MusicXmlReader
         }
         else
         {
-            var d = Dur.Decompose(Math.Max(60, ticks)).FirstOrDefault((DurationType.Quarter, 0));
-            ev.Type = d.Item1; ev.Dots = d.Item2;
+            var pieces = Dur.Decompose(Math.Max(60, ticks));
+            var d = pieces.FirstOrDefault((DurationType.Quarter, 0));
+            // A length no single value has (8 quarters, 5 eighths): kept whole here, written as tied notes by BuildVoice
+            if (note != null && pieces.Count > 1 && pieces.Sum(p => Dur.Ticks(p.Type, p.Dots)) == ticks) ev.FixedTicks = ticks;
+            else { ev.Type = d.Item1; ev.Dots = d.Item2; }
         }
         if (restEl != null && (string?)restEl.Attribute("measure") == "yes") ev.FixedTicks = -1;
         if (note != null) ev.Notes.Add(note);
@@ -521,6 +525,9 @@ public static class MusicXmlReader
             int content = parts.Where(p => mi < p.Measures.Count).Select(p => p.Measures[mi].MaxPos).DefaultIfEmpty(0).Max();
             // A short last bar (a hymn ending on 2 quarters of a 4/4) stays short, as MuseScore writes it with no new metre
             if (content > 0 && content < nominal && (own || mi == 0 || mi == count - 1 || md0?.Implicit == true)) m.LengthOverride = content;
+            // A bar really longer than its metre (a chant's phrase, with no metre at all; a free psalm bar) keeps all its notes
+            // (30 Dec 2026: cut to 4/4, and «Fatto» wrote the canto back without them)
+            else if (content >= nominal + Dur.Base(DurationType.ThirtySecond)) m.LengthOverride = content;
             int len = m.LengthOverride ?? nominal;
             sc.Measures.Add(m);
 
@@ -577,6 +584,16 @@ public static class MusicXmlReader
         }
     }
 
+    static List<MusicEvent> Tied(MusicEvent ev, int ticks)
+    {
+        var pieces = VoiceOps.SplitHead(ev, ticks);
+        for (int i = 1; i < pieces.Count; i++) { pieces[i].Lyrics.Clear(); pieces[i].Graces.Clear(); }
+        if (pieces.Count == 0) return pieces;
+        pieces[0].SlurStop = ev.SlurStop;
+        for (int n = 0; n < ev.Notes.Count; n++) pieces[^1].Notes[n].Tie = ev.Notes[n].Tie;
+        return pieces;
+    }
+
     static List<MusicEvent> BuildVoice(List<(int Pos, MusicEvent Ev)> items, int len)
     {
         var v = new List<MusicEvent>();
@@ -590,7 +607,10 @@ public static class MusicXmlReader
                 if (pos == 0) ev.FixedTicks = len;
                 else { ev.FixedTicks = null; var d = Dur.Decompose(len - pos)[0]; ev.Type = d.Type; ev.Dots = d.Dots; }
             }
-            v.Add(ev);
+            // A breve, or a note of a length no value has: tied notes of plain values (FixedTicks is a bar's rest and nothing else:
+            // left on a note, it was saved as a quarter)
+            if (!ev.IsRest && ev.FixedTicks is int whole) v.AddRange(Tied(ev, whole));
+            else v.Add(ev);
             cur = pos + ev.Ticks;
         }
         VoiceOps.Fit(v, len, true);

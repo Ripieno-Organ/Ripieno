@@ -82,7 +82,7 @@ internal static class OrganPage
             foreach (var entry in entries)
             {
                 // Never cut (rule of every page): a long name goes on two lines
-                var view = Look.Button(new TextBlock { Text = entry.Name, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 15 },
+                var view = Look.Button(new Controls.WordFit(new TextBlock { Text = entry.Name, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 15 }),
                     clicked: entry.Stop is { } stop ? () => act(_ => stop.Toggle()) : entry.Press);
                 view.HorizontalAlignment = HorizontalAlignment.Stretch;
                 view.MinWidth = 0;
@@ -149,6 +149,6 @@ internal static class OrganPage
         return lanes;
     }
 
-    private static TextBlock Title(string text) =>
-        new() { Text = text, FontSize = 20, FontFamily = Look.Display, Foreground = Look.Brass, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
+    private static Control Title(string text) =>
+        new Controls.WordFit(new TextBlock { Text = text, FontSize = 20, FontFamily = Look.Display, Foreground = Look.Brass, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap });
 }

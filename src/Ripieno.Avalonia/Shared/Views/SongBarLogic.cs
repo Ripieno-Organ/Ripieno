@@ -30,7 +30,7 @@ internal static class SongBarLogic
     /// <summary>Where the picker opens: the song archive, else the MIDI folder, else the documents.</summary>
     public static string Root(PlayerSettings s) =>
         new[] { s.SongsFolder, s.MidiFolder }.FirstOrDefault(f => !string.IsNullOrWhiteSpace(f) && Directory.Exists(f))
-            ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            ?? Ripieno.Core.Io.UserFolders.Documents;
 
     /// <summary>
     /// The play button: a piece on the stand that has not started is not the bar's, so the bar's own file comes back (true

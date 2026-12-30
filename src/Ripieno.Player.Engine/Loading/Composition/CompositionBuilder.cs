@@ -20,12 +20,30 @@ public sealed class SourceOrgan
     /// <summary>Rank -> the rank of its group that is measured (the closest microphone); the others take its pitch.</summary>
     public required IReadOnlyDictionary<int, int> MeasuredTwin { get; init; }
 
+    /// <summary>Ranks (0-based) none of whose recordings are in the cache: an organ imported as a console only (30 Dec 2026).</summary>
+    private HashSet<int> _silent = [];
+
+    /// <summary>Whether the cache has recordings for <paramref name="stop"/>: without, a composition would have a mute stop, and nothing to measure.</summary>
+    public bool HasSound(GoStop stop) => Ranks.LinksOf(stop).Any(l => !_silent.Contains(l.RankIndex));
+
     /// <summary>The .organ of a cache, unpacked into the work folder as every load does.</summary>
     public static SourceOrgan Open(string id, string cache, string workRoot)
     {
         string organ = WholeOrganPack.Unpack(cache, workRoot);
         var odf = new OdfReader().Read(organ);
-        return Of(id, odf, Path.GetDirectoryName(Path.GetFullPath(organ))!);
+        var src = Of(id, odf, Path.GetDirectoryName(Path.GetFullPath(organ))!);
+        using var pack = WholeOrganPack.TryOpen(cache);
+        // (pack null: the package of sounds it reads from is not beside it)
+        string KeyIn(GoPipe p) => WholeOrganPack.KeyFor(src.BaseDir, OrganLoader.Resolve(src.BaseDir, p.SamplePath));
+        var ranks = src.Ranks.Ranks.Select(r => r.Rank.Pipes).ToList();
+        var recorded = ranks.Select(pipes => pipes.Where(p => !p.IsDummy && !p.IsReference).Select(KeyIn).Distinct(StringComparer.OrdinalIgnoreCase).ToList()).ToList();
+        // One recording for a whole organ is the placeholder of a console tried without its sounds
+        bool placeholder = ranks.Count > 1 && recorded.SelectMany(k => k).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).Count() == 1;
+        var sounds = recorded.Select(keys => !placeholder && pack != null && keys.Any(k => CompositionMeasurer.IsPipe(pack, k, out _))).ToList();
+        // (a borrowed pipe sounds when the rank it is taken from does)
+        src._silent = Enumerable.Range(0, ranks.Count).Where(r => !sounds[r]
+            && !ranks[r].Any(p => p.IsReference && src.Ranks.ResolveReference(odf, p.SamplePath) is { } at && sounds[at.Rank])).ToHashSet();
+        return src;
     }
 
     public static SourceOrgan Of(string id, GoOrgan odf, string baseDir)
@@ -188,7 +206,7 @@ public static class CompositionBuilder
     }
 
     /// <summary>The source stop, at its place or, when the source's .organ changed, by its name in the same manual.</summary>
-    private static GoStop? Locate(SourceOrgan src, CompositionStop stop)
+    public static GoStop? Locate(SourceOrgan src, CompositionStop stop)
     {
         if (stop.SourceManual < 0 || stop.SourceManual >= src.Odf.Manuals.Count) return null;
         var stops = src.Odf.Manuals[stop.SourceManual].Stops;

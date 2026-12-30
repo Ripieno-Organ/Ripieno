@@ -142,15 +142,18 @@ internal sealed class OrganSoundPage
             a.ReleaseTailMs = OrganSoundSettings.TailOf(OrganSoundSettings.Tails[Math.Max(0, tail.SelectedIndex)].Tag);
             Changed();
         };
-        var temperaments = OrganSoundSettings.TemperamentChoices;
-        var temperament = Box(temperaments, OrganSoundSettings.TemperamentTag(a));
+        string? organPath = _session.Loaded?.OrganPath;
+        var temperaments = OrganSoundSettings.TemperamentChoices(organPath, _session.Loaded?.Sound.Pipes);
+        var temperament = Box(temperaments, OrganSoundSettings.TemperamentTag(a, organPath));
         temperament.SelectionChanged += (_, _) =>
         {
             if (temperament.SelectedIndex >= 0) a.Temperament = temperaments[temperament.SelectedIndex].Tag;
             Changed();
         };
-        var pitch = SliderRow(Muted(OrganSoundSettings.PitchText), OrganSoundSettings.PitchMin, OrganSoundSettings.PitchMax, 1, a.PitchCents,
-            OrganSoundSettings.Cents, v => { a.PitchCents = v; Changed(); }, out var pitchSlider);
+        // The row says the A the cents give (28 Dec 2026, user: «voglio 440 Hz»)
+        var pitchName = Muted(OrganSoundSettings.PitchTextAt(a.PitchCents));
+        var pitch = SliderRow(pitchName, OrganSoundSettings.PitchMin, OrganSoundSettings.PitchMax, 1, a.PitchCents,
+            OrganSoundSettings.Cents, v => { a.PitchCents = v; pitchName.Text = OrganSoundSettings.PitchTextAt(v); Changed(); }, out var pitchSlider);
         ToolTip.SetTip(pitch, OrganSoundSettings.PitchTip);
         var presets = Box(OrganSoundSettings.PitchPresets, null);
         ToolTip.SetTip(presets, OrganSoundSettings.PresetTip);
@@ -178,7 +181,8 @@ internal sealed class OrganSoundPage
                 SliderRow(OrganSoundSettings.DetuneText, 0, OrganSoundSettings.DetuneMax, OrganSoundSettings.DetuneStep, a.RandomDetuneCents, OrganSoundSettings.Detune,
                     v => { a.RandomDetuneCents = v; Changed(); }, OrganSoundSettings.DetuneTip),
                 Labelled(OrganSoundSettings.TailText, tail),
-                Labelled(OrganSoundSettings.TemperamentText, temperament, OrganSoundSettings.TemperamentTip),
+                Labelled(OrganSoundSettings.TemperamentText, temperament, OrganSoundSettings.TemperamentTipFor(_session)),
+                Labelled("", Muted(OrganSoundSettings.TemperamentNote(_session))),
                 pitch,
                 Labelled("", presets),
             },

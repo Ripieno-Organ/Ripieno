@@ -149,5 +149,42 @@
     "Music: J. S. Bach, Passacaglia and fugue in C minor BWV 582 (MIDI: The Mutopia Project, public domain)",
     "At the beginning: J. S. Bach, Wachet auf BWV 645 (MIDI: Bart Golsteijn, The Mutopia Project, CC BY-SA 2.5)",
     "Played by Ripieno on compositions of the Swedish organs of Bureå, Kalvträsk and Piteå",
-    "Samples: Lars Palo, Graham Goode and Panos Ghekas, CC BY-SA 2.5 Sweden", "This video: CC BY-SA 2.5 Sweden"]
+    "Samples: Lars Palo, Graham Goode and Panos Ghekas, CC BY-SA 2.5 Sweden", "This video: CC BY-SA 2.5 Sweden"],
+  "hu": {
+    "title": "Ripieno - építs saját orgonát, játssz rajta, öltöztesd fel a játszóasztalát",
+    "opening": [
+      "Ripieno",
+      "az ingyenes és nyílt forráskódú virtuális síporgona"
+    ],
+    "card": [
+      "Ripieno",
+      "Ingyenes és nyílt forráskódú, Windowsra · ripieno-organ.github.io/Ripieno",
+      "",
+      "Zene: J. S. Bach: c-moll passacaglia és fúga, BWV 582 (MIDI: The Mutopia Project, közkincs)",
+      "Az elején: J. S. Bach: Wachet auf, BWV 645 (MIDI: Bart Golsteijn, The Mutopia Project, CC BY-SA 2.5)",
+      "Előadja a Ripieno a svédországi Bureå, Kalvträsk és Piteå orgonáiból készült összeállításokon",
+      "Hangminták: Lars Palo, Graham Goode és Panos Ghekas, CC BY-SA 2.5 Svédország",
+      "Ez a videó: CC BY-SA 2.5 Svédország"
+    ],
+    "says": {
+      "Start from the organs you have": "Indulj ki a meglévő orgonáidból",
+      "Create a composition": "Készíts összeállítást",
+      "Take some stops from one organ…": "Vegyél néhány regisztert az egyik orgonából…",
+      "…and some from another": "…néhányat egy másikból",
+      "…and a third one": "…és egy harmadikból",
+      "Pitch and levels are aligned for you": "A hangolást és a hangerőt a program összeigazítja",
+      "Choose a simple look to begin with": "Kezdésnek válassz egyszerű megjelenést",
+      "And your organ is in the library": "És az orgonád már a könyvtárban van",
+      "Draw a few stops…": "Húzz ki néhány regisztert…",
+      "…and play": "…és játssz",
+      "Add more stops while it plays": "Játék közben is adhatsz hozzá regisztereket",
+      "Change its look while it plays": "Játék közben is módosíthatod a megjelenését",
+      "Special themes": "Különleges témák",
+      "The console in perspective": "A játszóasztal perspektívában",
+      "And the 3D organ": "És a 3D-s orgona",
+      "Turn it with the mouse": "Forgasd az egérrel",
+      "Every wood you like, in 3D too": "Bármilyen fa, 3D-ben is",
+      "Watch the keys as they play": "Figyeld a billentyűket játék közben"
+    }
+  }
 }

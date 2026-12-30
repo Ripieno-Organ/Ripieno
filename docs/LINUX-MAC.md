@@ -19,6 +19,17 @@ Ubuntu e macOS (si avvia a mano, Actions › build › Run workflow).
 Senza PortAudio non c'è suono; senza RtMidi non ci sono tastiere MIDI (il programma parte lo stesso e lo scrive
 nell'audio-log).
 
+## Chi usa l'AppImage (da scrivere nella pagina di download)
+
+- **Ubuntu 22.04 o successivo** (o un'altra distribuzione con glibc 2.34 o più nuova). Su Ubuntu 20.04 il motore del suono
+  e il 3D non si caricano: `Ripieno --prova-avvio` lo dice (codice 4 e i nomi delle librerie).
+- Il sistema deve avere `libasound.so.2` e `libfontconfig.so.1` (ci sono in ogni Ubuntu con la scrivania).
+- Il file scaricato va reso eseguibile una volta (Proprietà › «Eseguibile come programma», oppure `chmod +x`), poi doppio
+  clic: al primo avvio Ripieno si mette da solo nel menu delle applicazioni e sulla Scrivania (`LinuxLauncher`).
+  Vale per ogni ambiente: GNOME di Ubuntu, Cinnamon, MATE, Xfce (Mint, Xubuntu), KDE, LXQt. Dove la Scrivania non mostra icone
+  (GNOME di Fedora e Debian) resta la voce nel menu.
+- 3D: Vulkan, oppure OpenGL dove Vulkan manca; se la scheda non basta, Ripieno lo dice e il resto funziona.
+
 ## Compilare
 
 ```sh

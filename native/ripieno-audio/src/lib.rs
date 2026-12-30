@@ -23,7 +23,9 @@ mod mixer;
 mod pack;
 mod places;
 mod post;
+mod resample;
 mod reverb;
+mod rtkit;
 mod signal;
 mod stretch;
 mod synth;
@@ -39,10 +41,19 @@ pub const PHASES: usize = 1 << 12;
 pub const FINE_TAPS: usize = 32;
 
 /// Raised whenever `Voice` or an exported function changes shape; the C# side refuses another number.
-pub const ABI_VERSION: i32 = 26;
+pub const ABI_VERSION: i32 = 29;
+
+/// The finest interpolation (`Voice::polyphase` 3, the player's «Massima qualità» since 29 Dec 2026): 64 taps, and the
+/// two rows of the table nearest to the place are blended. With one row taken as it is (the other two filters) what is
+/// not the tone stays 75-93 dB under it however many the taps, because the place is cut to a 4096th of a frame; blended,
+/// 64 taps leave it 109-131 dB under. It costs twice the 32 taps.
+pub const FINEST_TAPS: usize = 64;
+/// Rows per frame of the finest table, which has one row more (the whole frame after) for the blend.
+pub const FINEST_PHASES: usize = 1 << 10;
 
 static TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
 static FINE_TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
+static FINEST_TABLE: OnceLock<Box<[f32]>> = OnceLock::new();
 
 /// The polyphase coefficients given by `ripieno_audio_init` (phase-major, 16 per phase); empty before it.
 pub(crate) fn table() -> &'static [f32] {
@@ -52,6 +63,26 @@ pub(crate) fn table() -> &'static [f32] {
 /// The fine ones (phase-major, 32 per phase); empty before `ripieno_audio_init`.
 pub(crate) fn fine_table() -> &'static [f32] {
     FINE_TABLE.get().map_or(&[], |t| t)
+}
+
+/// The finest ones (`FINEST_PHASES` + 1 rows of 64); empty until `ripieno_audio_finest`.
+pub(crate) fn finest_table() -> &'static [f32] {
+    FINEST_TABLE.get().map_or(&[], |t| t)
+}
+
+/// Takes a copy of the finest interpolation table (PolyphaseTable.FinestCoefs, its one owner). A voice asked for it
+/// without it plays with the 32 taps. Returns 1, or 0 when the table has the wrong size.
+///
+/// # Safety
+/// `coefs` must point to `count` floats.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_audio_finest(coefs: *const f32, count: i32) -> i32 {
+    if coefs.is_null() || count as usize != (FINEST_PHASES + 1) * FINEST_TAPS {
+        return 0;
+    }
+    let copy: Box<[f32]> = unsafe { std::slice::from_raw_parts(coefs, count as usize) }.into();
+    let _ = FINEST_TABLE.set(copy);
+    1
 }
 
 /// Takes a copy of the two interpolation tables (PolyphaseTable.Coefs and FineCoefs: computed once in C#, their one
@@ -309,7 +340,61 @@ pub unsafe extern "C" fn ripieno_engine_key(engine: *const engine::Engine, kind:
     if engine.is_null() {
         return 0;
     }
-    unsafe { (*engine).push_key(keys::KeyEvent { kind, index, ptr }) as i32 }
+    unsafe { (*engine).push_key(keys::KeyEvent { kind, index, ptr, due: 0 }) as i32 }
+}
+
+/// The card holds `frames` of sound beyond the block it asks for (0 = none known): see `Engine::set_reserve`.
+///
+/// # Safety
+/// `engine` must come from `ripieno_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_engine_reserve(engine: *const engine::Engine, frames: i32) {
+    if !engine.is_null() {
+        unsafe { (*engine).set_reserve(frames.max(0) as u32) }
+    }
+}
+
+/// Voices the governor has taken for lack of time since the engine was made (`Engine::taken_for_time`).
+///
+/// # Safety
+/// `engine` must come from `ripieno_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_engine_taken(engine: *const engine::Engine) -> u64 {
+    if engine.is_null() { 0 } else { unsafe { (*engine).taken_for_time() } }
+}
+
+/// Frames the engine has rendered since it was made: the clock of `ripieno_engine_keys_due`.
+///
+/// # Safety
+/// `engine` must come from `ripieno_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_engine_clock(engine: *const engine::Engine) -> i64 {
+    if engine.is_null() { 0 } else { unsafe { (*engine).keys().clock() } }
+}
+
+/// The keys pushed from now on are due at `frame` of the engine's clock (0 = at the next block, as ever); `obey` 0 = the
+/// time is only written down (`ripieno_engine_key_times`).
+///
+/// # Safety
+/// `engine` must come from `ripieno_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_engine_keys_due(engine: *const engine::Engine, frame: i64, obey: i32) {
+    if !engine.is_null() {
+        unsafe { (*engine).keys().set_due(frame, obey != 0) }
+    }
+}
+
+/// Of the last keys that had a time, oldest first: pipe * 2 + 1 (on) or + 0 (off), the frame due, the frame taken.
+/// Returns how many, three numbers each.
+///
+/// # Safety
+/// `engine` must come from `ripieno_engine_new`; `out` must have room for `room` numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_engine_key_times(engine: *const engine::Engine, out: *mut i64, room: i32) -> i32 {
+    if engine.is_null() || out.is_null() || room <= 0 {
+        return 0;
+    }
+    unsafe { (*engine).keys().times(std::slice::from_raw_parts_mut(out, room as usize)) as i32 }
 }
 
 /// Keys pushed that no block has taken yet.
@@ -424,6 +509,41 @@ pub unsafe extern "C" fn ripieno_organ_update(
 pub unsafe extern "C" fn ripieno_organ_free(organ: *mut keys::Organ) {
     if !organ.is_null() {
         drop(unsafe { Box::from_raw(organ) });
+    }
+}
+
+/// The wind an organ brings with it (wind.rs, `RealWind`): for each of its `pipes` pipes the compartment it draws from
+/// (-1 = none), the air it takes and how much of the wind's pitch and loudness it follows (1 = all, 0 = none), and the
+/// shape of each of the `count` compartments. Without this call, or with
+/// figures that make no sense, the organ has the classic wind. Returns 1 when taken.
+///
+/// # Safety
+/// `organ` must come from `ripieno_organ_new` and no engine may play it yet; `of_pipe`, `need`, `pitch_share` and
+/// `level_share` hold `pipes` items, `shapes` `count`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_organ_wind(
+    organ: *mut keys::Organ,
+    of_pipe: *const i32,
+    need: *const f32,
+    pitch_share: *const f32,
+    level_share: *const f32,
+    pipes: i32,
+    shapes: *const wind::WindShape,
+    count: i32,
+) -> i32 {
+    if organ.is_null() || of_pipe.is_null() || need.is_null() || pitch_share.is_null() || level_share.is_null() || shapes.is_null() || pipes <= 0 || count <= 0 {
+        return 0;
+    }
+    unsafe {
+        let n = pipes as usize;
+        (*organ).bring_wind(
+            std::slice::from_raw_parts(of_pipe, n),
+            std::slice::from_raw_parts(need, n),
+            std::slice::from_raw_parts(pitch_share, n),
+            std::slice::from_raw_parts(level_share, n),
+            std::slice::from_raw_parts(shapes, count as usize),
+        );
+        (*organ).has_real_wind() as i32
     }
 }
 
@@ -621,6 +741,45 @@ pub unsafe extern "C" fn ripieno_card_new(engine: *const engine::Engine, ring_fr
         return std::ptr::null_mut();
     }
     Box::into_raw(Box::new(card::Card::new(engine, ring_frames as usize)))
+}
+
+/// Starts (`on` 1) or stops counting how the frames of the voices are made, and gives what was counted since the last
+/// call, which starts again from nothing: for attacks then for releases, frames copied, filtered in stretches, worked
+/// out one by one, and frames in stretches whose level stood still; then the nanoseconds of the blocks and those spent
+/// on the voices (`voice::TALLY`). For the checks, not the player.
+/// # Safety
+/// `out` holds `count` values (10 are written at most), or is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_lane_counts(on: i32, out: *mut u64, count: i32) {
+    use std::sync::atomic::Ordering;
+    voice::TALLY.on.store(on != 0, Ordering::Relaxed);
+    for (k, c) in voice::TALLY.frames.iter().enumerate() {
+        let n = c.swap(0, Ordering::Relaxed);
+        if !out.is_null() && (k as i32) < count {
+            unsafe { *out.add(k) = n };
+        }
+    }
+}
+
+/// 1 when what is rendered at `from` Hz can be given to a card at `to` Hz (`ripieno_card_rates`), 0 otherwise.
+#[unsafe(no_mangle)]
+pub extern "C" fn ripieno_rates_can(from: i32, to: i32) -> i32 {
+    (from > 0 && to > 0 && resample::Resampler::new(from as usize, to as usize, 2).is_some()) as i32
+}
+
+/// The engine of this card renders at `engine_rate`, the card plays at `card_rate`: from now on the card is given
+/// its own rate (resample.rs). Call after `ripieno_card_channels` and before the stream starts. Returns 1 when
+/// done, 0 when the pair of rates cannot be done here (the engine must then be made at the card's rate).
+/// New on 27 Dec 2026 without a change of ABI: nothing old calls it, and who calls it must be ready not to find it.
+///
+/// # Safety
+/// `card` must come from `ripieno_card_new` and not be playing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_card_rates(card: *const card::Card, engine_rate: i32, card_rate: i32) -> i32 {
+    match unsafe { card.as_ref() } {
+        Some(card) if engine_rate > 0 && card_rate > 0 => card.set_rates(engine_rate as usize, card_rate as usize) as i32,
+        _ => 0,
+    }
 }
 
 /// # Safety

@@ -14,7 +14,7 @@ namespace Ripieno.Player.Views;
 public sealed partial class CantoEditing
 {
     /// <summary>The window opens «Scrivi» on a music file and calls back with the file saved there (null = no button).</summary>
-    public Action<string, Func<string, Task>>? OpenInScrivi { get; set; }
+    public Action<string, Func<string, Task<string?>>>? OpenInScrivi { get; set; }
 
     /// <summary>Where the music sent to «Scrivi» is written (emptied at every send).</summary>
     internal string ScriviFolder { get; set; } = System.IO.Path.Combine(OrganSession.WorkFolder, "Scrivi");
@@ -38,26 +38,27 @@ public sealed partial class CantoEditing
         }
     }
 
-    /// <summary>The MusicXML saved in «Scrivi» becomes the canto's music (read first: a file Ripieno cannot play replaces nothing).</summary>
-    private async Task TakeFromScrivi(string saved)
+    /// <summary>The MusicXML saved in «Scrivi» becomes the canto's music (read first: a file Ripieno cannot play replaces nothing). Null = done, else why not: the editor says it and keeps the work.</summary>
+    private async Task<string?> TakeFromScrivi(string saved)
     {
-        if (LoadMusicBytes() is not { } old) return;
+        if (LoadMusicBytes() is not { } old) return NoteHint;
         try
         {
             byte[] music = await File.ReadAllBytesAsync(saved);
             _ = MusicXmlSong.Read(music);
             int barsBefore = Bars.Count;
-            if (!WriteMusic(music, CantoPackage.IsPackage(Path) ? System.IO.Path.GetExtension(saved).ToLowerInvariant() : null)) return;
+            if (!WriteMusic(music, CantoPackage.IsPackage(Path) ? System.IO.Path.GetExtension(saved).ToLowerInvariant() : null)) return NoteHint;
             PushUndo(old);
             Unpick();
             ShowHint(Bars.Count == barsBefore
                 ? L.F("Partitura ripresa dall'Editor partiture alle {0:HH:mm}: parti e strofe restano quelle di prima.", DateTime.Now)
                 : L.F("Partitura ripresa dall'Editor partiture: le battute ora sono {0} (prima {1}). Controlla che le parti del canto comincino e finiscano dove devono.", Bars.Count, barsBefore));
+            return null;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException or FormatException or ArgumentException)
         {
             AudioLoadLog.AppendError("partitura da Scrivi non ripresa", ex);
-            await Tell(L.T("Editor partiture"), L.F("Non riesco a riprendere la partitura: {0}. Il canto resta com'era.", ex.Message));
+            return ex.Message;
         }
     }
 

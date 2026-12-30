@@ -37,8 +37,9 @@ internal static partial class StopPainter
         dc.DrawEllipse(null, new Pen(Solid(Color.FromArgb(on ? (byte)34 : (byte)50, 0, 0, 0)), Math.Max(0.8, face * 0.07)), centre, face * 0.95, face * 0.95);
         // Gloss of the glaze, upper left
         dc.DrawEllipse(Solid(Color.FromArgb(on ? (byte)95 : (byte)40, 255, 255, 255)), null, new Point(centre.X - face * 0.34, centre.Y - face * 0.44), face * 0.3, face * 0.14);
-        // The stop's number, small, over the name
+        // The stop's number, small, over the name (0 = none: the phone leaves the room to the name)
         Color ink = on ? Color.FromRgb(0x1E, 0x1E, 0x1E) : Color.FromRgb(0x2C, 0x2A, 0x26);
+        if (number <= 0) return ink;
         var ft = Paint.Text(number.ToString(System.Globalization.CultureInfo.InvariantCulture), "Oswald", face * 0.2, Solid(ink), dip);
         dc.DrawText(ft, new Point(centre.X - ft.Width / 2, centre.Y - face * 0.72));
         return ink;

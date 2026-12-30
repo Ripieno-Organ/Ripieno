@@ -46,6 +46,60 @@ internal static class CloseCheck
         return 0;
     }
 
+    /// <summary>
+    /// --prova-memoria &lt;organo&gt; &lt;brano&gt; [volte] [secondi]: does the memory of an organ come back once it is closed (29 Dec 2026, the
+    /// laptop with 7 GB: after two organs played and closed the third no longer fitted). Loaded, the piece played, closed as the home page
+    /// does, over and over; no card needed, the engine is played by a thread of ours. A figure a round, and whether the organ is still held.
+    /// </summary>
+    public static int Memory(string organ, string piece, int rounds, double seconds)
+    {
+        var settings = PlayerSettings.Load();
+        L.Use(settings.Language);
+        AudioOutput.Filmed = "nessuna";
+        var session = Task.Run(() => { var made = new OrganSession(touchUserFiles: false); made.StartAudio(); return made; }).GetAwaiter().GetResult();
+        string file = OrganSession.OrganFileOf(organ);
+        Collect();
+        Say("avvio", null);
+        long empty = Environment.WorkingSet, worst = 0;
+        for (int round = 1; round <= rounds; round++)
+        {
+            var held = Round(session, file, piece, seconds, round);
+            var freeing = System.Diagnostics.Stopwatch.StartNew();
+            Task.Run(() => session.UnloadAndFreeAsync()).Wait();
+            Say($"{round} chiuso", held);
+            worst = Math.Max(worst, Environment.WorkingSet - empty);
+            Console.WriteLine($"   liberato in {freeing.ElapsedMilliseconds} ms");
+        }
+        // RIPIENO_ASPETTA=<seconds>: time to look inside from outside (dotnet-dump)
+        if (int.TryParse(Environment.GetEnvironmentVariable("RIPIENO_ASPETTA"), out int wait)) Thread.Sleep(wait * 1000);
+        session.Dispose();
+        bool fine = worst < 200L << 20;
+        Console.WriteLine($"{(fine ? "tutto ok" : "NON VA")}: a organo chiuso restano al massimo {worst / 1048576} MB in più dell'avvio");
+        return fine ? 0 : 1;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference Round(OrganSession session, string file, string piece, double seconds, int round)
+    {
+        Task.Run(() => session.LoadAsync(file, new Progress<Ripieno.Player.Engine.Loading.LoadProgress>(), default)).Wait();
+        if (seconds > 0)
+        {
+            session.LoadSong(piece);
+            session.PlaySong();
+            Thread.Sleep(TimeSpan.FromSeconds(seconds));
+        }
+        Say($"{round} suonato", null);
+        return new WeakReference(session.Loaded);
+    }
+
+    private static void Say(string when, WeakReference? held)
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        var gc = GC.GetGCMemoryInfo();
+        Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{when,-12} programma {me.WorkingSet64 / 1048576,6} MB, privata {me.PrivateMemorySize64 / 1048576,6} MB; .NET in uso {GC.GetTotalMemory(false) / 1048576,5} MB, tenuta {gc.TotalCommittedBytes / 1048576,5} MB{(held == null ? "" : held.IsAlive ? "; ORGANO ANCORA TENUTO" : "; organo lasciato")}"));
+    }
+
     /// <summary>Every stop drawn, a chord held on the top keyboard, compacting collections while it sounds.</summary>
     private static void Play(OrganSession session, bool letGo)
     {

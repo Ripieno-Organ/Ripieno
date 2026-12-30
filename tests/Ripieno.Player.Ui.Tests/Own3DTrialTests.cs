@@ -6,6 +6,16 @@ namespace Ripieno.Player.Ui.Tests;
 public class Own3DTrialTests
 {
     [Fact]
+    public void A_slow_card_turns_the_organ_with_fewer_points()
+    {
+        Assert.Equal(1, Ripieno.Player.Controls.Organ3D.Rust3DView.MovingPart(1, 12));       // keeps up: whole
+        Assert.Equal(0.65, Ripieno.Player.Controls.Organ3D.Rust3DView.MovingPart(1, 30));    // twice too slow
+        Assert.Equal(0.5, Ripieno.Player.Controls.Organ3D.Rust3DView.MovingPart(0.65, 22));  // still slow: a step more
+        Assert.Equal(0.5, Ripieno.Player.Controls.Organ3D.Rust3DView.MovingPart(0.5, 15));   // enough: it stays there
+        Assert.Equal(0.4, Ripieno.Player.Controls.Organ3D.Rust3DView.MovingPart(1, 900));    // never under 0.4
+    }
+
+    [Fact]
     public void A_card_that_keeps_up_draws_everything()
     {
         var chosen = new Own3DTrial { FullMs = 9, NoContactMs = 5, LightMs = 4 }.Choice();

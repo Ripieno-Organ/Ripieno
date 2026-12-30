@@ -169,6 +169,10 @@ public static class Ffmpeg
             fileName = Path.GetFileName((checksums == null ? final : new Uri(url)).AbsolutePath);
             checksums ??= final.AbsoluteUri + ".sha256";
             long total = response.Content.Headers.ContentLength ?? 100_000_000;
+            // The archive and the program taken out of it, side by side for a moment (28 Dec 2026: 177 MB on a system disk with 430 free)
+            if (Ripieno.Core.Io.Disk.FreeBytes(Folder) is { } free && free < total * 3)
+                throw new IOException(L.F("Il disco {0} è quasi pieno ({1:0} MB liberi): per FFmpeg ne servono circa {2:0}. Libera spazio e riprova; l'audio in WAV si registra anche senza.",
+                    Ripieno.Core.Io.Disk.NameOf(Folder), free / 1e6, total * 3 / 1e6));
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             await using (var source = await response.Content.ReadAsStreamAsync(cancel))
             await using (var file = File.Create(archive))

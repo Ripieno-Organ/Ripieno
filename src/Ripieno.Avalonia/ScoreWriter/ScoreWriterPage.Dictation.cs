@@ -275,7 +275,7 @@ internal sealed partial class ScoreWriterPage
             if (running != null) StopPlaying();   // the music or the silent bar of a take still going
             dictation.Dispose();
             if (put && !string.IsNullOrWhiteSpace(words.Text))
-                _ed.SetLyricsFromSelection(Math.Max(0, verse.SelectedIndex), words.Text.Replace("\r", " ").Replace("\n", " "));
+                _ed.SetLyricsFromSelection(Math.Max(0, verse.SelectedIndex), words.Text.Replace("\r", " ").Replace("\n", " "), keepRest: true);
             done(put);
         }
 

@@ -25,6 +25,16 @@ public sealed class SoundCardCollection;
 public class NativeCardOutputTests(ITestOutputHelper output)
 {
     [Fact]
+    public void The_cards_format_is_told_by_the_bits_that_count()
+    {
+        // 29 Dec 2026: what the card really gets, beside the rate and the buffer
+        Assert.Equal("24 bit (in 32)", PortAudioOut.FormatText(32, 24, false));
+        Assert.Equal("16 bit", PortAudioOut.FormatText(16, 16, false));
+        Assert.Equal("32 bit in virgola mobile", PortAudioOut.FormatText(32, 32, true));
+        Assert.Null(PortAudioOut.FormatText(0, 0, false));
+    }
+
+    [Fact]
     public void The_card_asks_the_native_engine_for_its_buffers_and_the_recorder_gets_them()
     {
         string? asked = Environment.GetEnvironmentVariable("RIPIENO_PROVA_SCHEDA");

@@ -172,6 +172,8 @@ internal sealed class CombinationMemory
         for (int mi = 0; mi < organ.Manuals.Count; mi++)
             for (int i = 0; i < organ.Manuals[mi].Couplers.Count; i++)
                 list.Add(InGeneral(odf, organ.Manuals[mi].Couplers[i], CombinationElementKind.Coupler, mi, i + 1));
+        foreach (var (coupler, manual, index) in organ.AddedCouplerElements)
+            list.Add(InGeneral(odf, coupler, CombinationElementKind.Coupler, manual, index));
         for (int i = 0; i < organ.Tremulants.Count; i++)
             list.Add(InGeneral(odf, organ.Tremulants[i], CombinationElementKind.Tremulant, -1, i + 1));
         for (int i = 0; i < organ.Switches.Count; i++)
@@ -188,6 +190,8 @@ internal sealed class CombinationMemory
             list.Add(InDivisional(odf, manual.Stops[i], CombinationElementKind.Stop, mi, i + 1));
         for (int i = 0; i < manual.Couplers.Count; i++)
             list.Add(InDivisional(odf, manual.Couplers[i], CombinationElementKind.Coupler, mi, i + 1));
+        foreach (var (coupler, on, index) in organ.AddedCouplerElements)
+            if (on == mi) list.Add(InDivisional(odf, coupler, CombinationElementKind.Coupler, mi, index));
         for (int i = 0; i < manual.Tremulants.Count; i++)
             list.Add(InDivisional(odf, manual.Tremulants[i], CombinationElementKind.Tremulant, mi, i + 1));
         for (int i = 0; i < manual.Switches.Count; i++)

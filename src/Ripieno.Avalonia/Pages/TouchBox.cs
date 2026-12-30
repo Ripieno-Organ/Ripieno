@@ -23,13 +23,18 @@ internal static class TouchBox
     /// </summary>
     public static Task<T> Show<T>(Window? owner, Func<Action<T>, Control> make, T cancelled, bool whole = false)
     {
+        // A page not on the screen now (a canto left open, asked about from the home page) has no window: the box stands over
+        // the main one, a small window of its own only when there is none (first start)
+        owner ??= (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is { IsVisible: true } main ? main : null;
         var finished = new TaskCompletionSource<T>();
         Control? layer = null;
         Window? own = null;
+        bool ended = false;
         IInputElement? focusedBefore = owner?.FocusManager?.GetFocusedElement();
         void Done(T value)
         {
-            if (finished.Task.IsCompleted) return;
+            if (ended) return;
+            ended = true;
             if (layer?.Parent is Layers layers) layers.Children.Remove(layer);
             own?.Close();
             focusedBefore?.Focus();
@@ -52,6 +57,9 @@ internal static class TouchBox
                 owner.Content = layers;
             }
             layers.Children.Add(layer);
+            // The window closed, or its page replaced, with the box open: the box ends too (30 Dec 2026: «collega al MIDI» left in
+            // a closed window went on listening, and every keyboard was mute)
+            layer.DetachedFromVisualTree += (_, _) => Done(cancelled);
         }
         else
         {

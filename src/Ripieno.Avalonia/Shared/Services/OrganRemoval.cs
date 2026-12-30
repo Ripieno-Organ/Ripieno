@@ -68,8 +68,11 @@ public static class OrganRemoval
                 : lastSounds.Count > 0
                     ? L.F("Viene cancellato questo organo e i suoni che usava solo lui ({0:0.0} GB); gli altri suoni restano, li usano altri organi", gb)
                     : L.F("Viene cancellato solo questo organo ({0:0.00} GB): i suoni restano, li usano altri organi", gb);
+        // The compositions that play its stops stay silent without it: said before (30 Dec 2026)
+        var players = OrganVariants.CompositionsUsing(package);
+        string warning = players.Count == 0 ? "" : "\n\n" + L.T("Queste composizioni prendono i registri da qui e con i loro campioni non suoneranno più:") + "\n" + string.Join("\n", players.Select(p => "· " + p));
         return new(package, lastSounds, null, new(L.F("Cancellare «{0}» dal disco?", name),
-            L.F("{0}: per riaverlo dovrai importarlo di nuovo dal suo archivio originale.", what), [L.T("Sì, cancella"), L.T("No")]));
+            L.F("{0}: per riaverlo dovrai importarlo di nuovo dal suo archivio originale.", what) + warning, [L.T("Sì, cancella"), L.T("No")]));
     }
 
     private static Question Tell(string title, string text) => new(title, text, [L.T("Va bene")]);
@@ -91,7 +94,7 @@ public static class OrganRemoval
             return false;
         }
         // 9 Nov 2026, user: a cache on disk is always on the home page; the bin on a cache deletes it from the disk
-        bool cache = IsCache(path) || Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(path);
+        bool composition = Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(path), cache = IsCache(path) || composition;
         int answer = cache ? 2 : await ask(ListQuestion(name));
         if (!cache && answer is not (0 or 1)) return false;
         if (cache)
@@ -102,15 +105,25 @@ public static class OrganRemoval
             bool choice = fourier.Count > 0 && fourier.Count < paths.Count, onlyFourier = false;
             if (choice)
             {
-                int which = await ask(FourierOrAll(name, SizeGb(fourier), SizeGb(paths)));
+                int which = await ask(composition ? FourierOrComposition(name) : FourierOrAll(name, SizeGb(fourier), SizeGb(paths)));
                 if (which is not (0 or 1)) return false;
                 onlyFourier = which == 0;
             }
             var plans = (onlyFourier ? fourier : paths).Select(p => Plan(p, name, settings.LibraryFolders.Append(settings.CacheRoot))).ToList();
             if (plans.FirstOrDefault(p => p.Refusal != null)?.Refusal is { } no) { await ask(no); return false; }
             if (!choice && await ask(plans.Count == 1 ? plans[0].Confirm! : GroupConfirm(plans, name)) != 0) return false;
-            foreach (var plan in plans)
+            // A composition binned leaves nothing (30 Dec 2026, user: «se è cestinata la devi cestinare»): what was set on it, and on its
+            // Fourier, is under their opened .organ, and one made again with the same name would find it. An organ's caches keep it for
+            // when it is imported again
+            var opened = composition && !onlyFourier ? plans.SelectMany(p => OpenedFolders(p.Package)).SelectMany(f => Directory.GetFiles(f, "*.organ")).ToList() : [];
+            // The Fourier first: held open by another program, it stops the bin with the organ still whole
+            foreach (var plan in plans.OrderBy(p => OrganVariants.KindOf(p.Package) == CacheKind.Samples))
                 if (Delete(plan) is { } failed) { await ask(failed); return false; }
+            foreach (string organ in opened)
+            {
+                LibraryPrefs.ForgetOrganSettings(settings, organ);
+                LibraryPrefs.TryDelete(OrganSession.VoicingFileFor(organ));
+            }
             if (onlyFourier)
             {
                 // The next load opens the samples
@@ -125,7 +138,8 @@ public static class OrganRemoval
 
     /// <summary>Every cache of the organ on the disk (just <paramref name="path"/> for a .organ or a single cache).</summary>
     public static IReadOnlyList<string> Variants(string path) =>
-        IsCache(path) && OrganVariants.Of(path).Existing is { Count: > 0 } all ? all : [path];
+        Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(path) ? [path, .. OrganVariants.Of(path).Existing.Where(p => p != path)]   // (whether its samples can play or not)
+        : OrganImportFlow.SoundsOf(path)?.Existing is { Count: > 0 } all ? all : [path];
 
     private static double SizeGb(IEnumerable<string> files) => files.Where(File.Exists).Sum(f => new FileInfo(f).Length) / 1073741824.0;
 
@@ -133,6 +147,11 @@ public static class OrganRemoval
     public static Question FourierOrAll(string name, double fourierGb, double allGb) => new(L.F("Che cosa cancello di «{0}»?", name),
         L.F("Solo la Fourier ({0:0.0} GB): l'organo resta con il suo suono originale (WAV) e la Fourier si può rifare quando vuoi.\nTutto l'organo ({1:0.0} GB): viene cancellato per sempre dal disco e per riaverlo dovrai importarlo di nuovo dal suo archivio originale.", fourierGb, allGb),
         [L.T("Solo la Fourier"), L.T("Tutto l'organo"), L.T("Annulla")]);
+
+    /// <summary>The same for a composition with its Fourier: nothing of it was imported, and its organs stay.</summary>
+    public static Question FourierOrComposition(string name) => new(L.F("Che cosa cancello di «{0}»?", name),
+        L.T("Solo la Fourier: la composizione resta e la Fourier si può rifare quando vuoi.\nTutta la composizione: si cancella anche la sua Fourier; gli organi da cui prende i registri e le loro cache restano come sono."),
+        [L.T("Solo la Fourier"), L.T("Tutta la composizione"), L.T("Annulla")]);
 
     /// <summary>One question for the whole organ when it has more than one cache.</summary>
     private static Question GroupConfirm(IReadOnlyList<DeletePlan> plans, string name)
@@ -144,6 +163,14 @@ public static class OrganRemoval
             [L.T("Sì, cancella"), L.T("No")]);
     }
 
+    /// <summary>The working folders in Aperti that were opened from <paramref name="package"/> (a cache or a composition).</summary>
+    private static List<string> OpenedFolders(string package)
+    {
+        string open = Path.Combine(OrganSession.WorkFolder, SampleCache.OpenedFolder);
+        return !Directory.Exists(open) ? [] : Directory.GetDirectories(open).Where(folder => Path.Combine(folder, WholeOrganPack.MarkerName) is var marker
+            && File.Exists(marker) && File.ReadAllText(marker).Split('|')[0].Trim().Equals(package, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
     /// <summary>Deletes the cache, its last sounds and its opened working folder in Aperti. Null = done, else why not.</summary>
     public static Question? Delete(DeletePlan plan)
     {
@@ -152,14 +179,7 @@ public static class OrganRemoval
         {
             FileLockers.DeleteWithRetry(package, seconds: 3);
             foreach (string sounds in plan.LastSounds) FileLockers.DeleteWithRetry(sounds, seconds: 3);
-            string open = Path.Combine(OrganSession.WorkFolder, SampleCache.OpenedFolder);
-            if (Directory.Exists(open))
-                foreach (var folder in Directory.GetDirectories(open))
-                {
-                    string marker = Path.Combine(folder, WholeOrganPack.MarkerName);
-                    if (File.Exists(marker) && File.ReadAllText(marker).Split('|')[0].Trim().Equals(package, StringComparison.OrdinalIgnoreCase))
-                        Directory.Delete(folder, recursive: true);
-                }
+            foreach (string folder in OpenedFolders(package)) Directory.Delete(folder, recursive: true);
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -178,6 +198,8 @@ public static class OrganRemoval
     public static void Forget(LibraryPrefs prefs, PlayerSettings settings, string path, bool settingsToo)
     {
         prefs.Hide(path);
+        // What the bin deletes from the disk is not «taken off the list»: its name is free again
+        if (!File.Exists(path)) prefs.Unhide(path);
         prefs.Save();
         if (settingsToo) LibraryPrefs.ForgetOrganSettings(settings, path);
         else settings.RecentOrgans.RemoveAll(r => string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));

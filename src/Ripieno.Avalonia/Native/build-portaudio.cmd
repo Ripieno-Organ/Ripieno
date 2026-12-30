@@ -1,13 +1,20 @@
 @echo off
 rem Builds portaudio.dll (x64, static CRT, ASIO + WASAPI) from github.com/PortAudio/portaudio, commit 7c45fed, cloned into
 rem refs\PortAudio when it is not there yet. With the Steinberg ASIO SDK (GPLv3 or Steinberg licence), downloaded below.
-rem Needs git and the Visual Studio Build Tools (C++); CMake is taken from the PATH, else from the Build Tools. Used on the
-rem developer's PC and by the GitHub release build alike.
+rem Needs git and Visual Studio or its Build Tools (C++); CMake is taken from the PATH, else from the newest Visual Studio of
+rem the PC, whatever its edition (vswhere). Used on the developer's PC and by the GitHub release build alike.
 setlocal
 set SRC=%~dp0..\..\..\refs\PortAudio
 set OUT=%TEMP%\portaudio-build
 set CMAKE=cmake
-where cmake >nul 2>nul || set CMAKE="C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+set VSWHERE="%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+where cmake >nul 2>nul && goto cmakefound
+set CMAKE=
+if not exist %VSWHERE% goto nocmake
+for /f "delims=" %%c in ('call %VSWHERE% -latest -products * -find Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe') do set CMAKE="%%c"
+if not defined CMAKE goto nocmake
+:cmakefound
+if not exist "%SRC%\CMakeLists.txt" where git >nul 2>nul || goto nogit
 if not exist "%SRC%\CMakeLists.txt" (
   git clone --quiet https://github.com/PortAudio/portaudio "%SRC%" || exit /b 1
   git -C "%SRC%" checkout --quiet 7c45fed || exit /b 1
@@ -21,3 +28,12 @@ rem PDBALTPATH: only the name of the .pdb inside the DLL, not the folder it was 
 %CMAKE% -S "%SRC%" -B "%OUT%" -A x64 -DPA_USE_ASIO=ON "-DASIO_SDK_ZIP_PATH=%SDK:\=/%" -DPA_USE_WASAPI=ON -DPA_USE_DS=OFF -DPA_USE_WDMKS=OFF -DPA_USE_WMME=OFF -DBUILD_SHARED_LIBS=ON -DPA_BUILD_TESTS=OFF -DPA_BUILD_EXAMPLES=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_SHARED_LINKER_FLAGS=/PDBALTPATH:%%_PDB%%" || exit /b 1
 %CMAKE% --build "%OUT%" --config Release || exit /b 1
 copy /y "%OUT%\Release\portaudio.dll" "%~dp0portaudio.dll" || exit /b 1
+exit /b 0
+
+:nocmake
+echo CMake was not found. Install the Visual Studio Build Tools with "Desktop development with C++": https://visualstudio.microsoft.com/downloads/
+exit /b 1
+
+:nogit
+echo git was not found: it is needed to download PortAudio. https://git-scm.com/download/win
+exit /b 1

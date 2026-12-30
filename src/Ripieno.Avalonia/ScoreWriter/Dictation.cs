@@ -23,14 +23,14 @@ internal sealed class Dictation : IDisposable
     private readonly List<float> _samples = [];
     private readonly object _gate = new();
 
-    public static string ModelFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "whisper");
+    public static string ModelFolder => Path.Combine(Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "whisper");
 
     /// <summary>The model to use: ours, else any Whisper model Handy has fetched, else null (to fetch).</summary>
     public static string? FoundModel()
     {
         string ours = Path.Combine(ModelFolder, ModelName);
         if (File.Exists(ours)) return ours;
-        string handy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "com.pais.handy", "models");
+        string handy = Path.Combine(Ripieno.Core.Io.UserFolders.Of(Environment.SpecialFolder.ApplicationData), "com.pais.handy", "models");
         try
         {
             return Directory.Exists(handy)
@@ -51,11 +51,10 @@ internal sealed class Dictation : IDisposable
         if (FoundModel() != null) return null;
         try
         {
-            var drive = new DriveInfo(Path.GetPathRoot(ModelFolder)!);
-            long free = drive.AvailableFreeSpace;
+            if (Ripieno.Core.Io.Disk.FreeBytes(ModelFolder) is not { } free) return null;
             return free >= needed + SpareBytes ? null
                 : L.F("Il disco {0} è pieno ({1:0} MB liberi): per il riconoscimento vocale servono {2:0} MB, una volta sola. Libera spazio e riprova, oppure incolla il testo e premi «Dividi in sillabe».",
-                    drive.Name.TrimEnd('\\'), free / 1e6, (needed + SpareBytes) / 1e6);
+                    Ripieno.Core.Io.Disk.NameOf(ModelFolder), free / 1e6, (needed + SpareBytes) / 1e6);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
     }
@@ -216,7 +215,7 @@ internal sealed class Dictation : IDisposable
     }
 
     /// <summary>Where the takes sung over the music are kept, the last ten, each a WAV and its notes (.json).</summary>
-    public static string TakesFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "dettature");
+    public static string TakesFolder => Path.Combine(Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "dettature");
 
     private static readonly JsonSerializerOptions TakeJson = new() { WriteIndented = true };
 

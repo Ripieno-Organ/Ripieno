@@ -40,10 +40,33 @@ public static class SelfCheck
     public static string Checking => L.T("Controllo Ripieno");
     public static string Copy => L.T("Copia il rapporto");
     public static string Save => L.T("Salva il rapporto");
+    public static string OpenPage => L.T("Apri la pagina delle segnalazioni");
+    /// <summary>Where a fault is told: the public code, that anybody can read; writing there needs an account.</summary>
+    public const string IssuesPage = "https://github.com/Ripieno-Organ/Ripieno/issues";
+    public static string Mail => L.T("Manda per posta");
+    /// <summary>The mailbox of the project for reports (user, 29 Dec 2026): the one way that needs no account on the public code.</summary>
+    public const string SupportMail = "ripieno.organ@gmail.com";
+    /// <summary>The mail ready to be written. The report itself goes by the clipboard: an address of this kind holds only a few lines.</summary>
+    public static string MailLink => "mailto:" + SupportMail + "?subject=" + Uri.EscapeDataString("Ripieno " + AppInfo.Version)
+        + "&body=" + Uri.EscapeDataString(L.T("Incolla qui il rapporto (Ctrl+V) e scrivi due righe su cosa stavi facendo."));
+    public static string Mailing => L.F("Rapporto copiato. Se il programma di posta non si apre, scrivi a {0} e incolla il rapporto.", SupportMail) + BeforeClosing;
     public static string Close => L.T("Chiudi");
-    public static string Copied => L.T("Rapporto copiato: incollalo nel messaggio a chi ti aiuta.");
+    public static string Copied => L.T("Rapporto copiato: incollalo nel messaggio a chi ti aiuta.") + BeforeClosing;
+    /// <summary>On Linux what a program copied goes with it when it closes.</summary>
+    private static string BeforeClosing => OperatingSystem.IsLinux() ? L.T(" Incollalo prima di chiudere Ripieno.") : "";
+    public static string NotCopied => L.T("Non sono riuscito a copiare il rapporto: usa «Salva il rapporto».");
     public static string Saved(string path) => L.F("Rapporto salvato in {0}", path);
     public static string NotSaved(string error) => L.F("Non riesco a salvare il rapporto: {0}", error);
+
+    /// <summary>What can be said of the PC before any session is there (after a sudden end the card is not opened again just to ask).</summary>
+    public static IReadOnlyList<CheckLine> OfThePc(PlayerSettings settings)
+    {
+        var lines = new List<CheckLine>();
+        foreach (Func<IEnumerable<CheckLine>> check in new Func<IEnumerable<CheckLine>>[] { () => [Program()], () => [SoundEngineLine()], () => Folders(settings), () => [Memory(SystemMemory.AvailableBytes(), SystemMemory.TotalBytes())] })
+            try { lines.AddRange(check()); }
+            catch (Exception ex) { lines.Add(new CheckLine(CheckVerdict.Fail, L.T("Programma"), L.F("il controllo non è riuscito: {0}", ex.Message))); }
+        return lines;
+    }
 
     /// <summary>Every check, in the order of the page. Never throws: a check that fails is itself a line.</summary>
     public static IReadOnlyList<CheckLine> Run(OrganSession session)
@@ -59,6 +82,7 @@ public static class SelfCheck
         Do(L.T("Motore del suono"), () => [SoundEngineLine()]);
         Do(L.T("Cartelle"), () => Folders(settings));
         Do(L.T("Memoria del PC"), () => [Memory(SystemMemory.AvailableBytes(), SystemMemory.TotalBytes())]);
+        Do(L.T("Processore"), () => [Processor(Ripieno.Core.Io.ProcessorClock.UnderLoad(), Environment.ProcessorCount)]);
         Do(L.T("Audio"), () => Audio(session));
         Do(L.T("MIDI"), () => [Midi(MidiInput.Devices(), settings.MidiDevices)]);
         Do(L.T("Organo"), () => [Organ(session)]);
@@ -82,9 +106,10 @@ public static class SelfCheck
 
     private static IEnumerable<CheckLine> Folders(PlayerSettings settings)
     {
-        yield return Folder(L.T("Cartella delle impostazioni"), PlayerSettings.Folder, written: true);
-        yield return Folder(L.T("Cartella di lavoro"), OrganSession.WorkFolder, written: true);
-        yield return Folder(L.T("Cartella degli organi pronti"), settings.CacheRoot, written: true);
+        // (before the very first start nothing has been saved yet: no fault either, 28 Dec 2026)
+        yield return Folder(L.T("Cartella delle impostazioni"), PlayerSettings.Folder, written: true, born: settings.DataFoldersMade);
+        yield return Folder(L.T("Cartella di lavoro"), OrganSession.WorkFolder, written: true, born: settings.DataFoldersMade);
+        yield return Folder(L.T("Cartella degli organi pronti"), settings.CacheRoot, written: true, born: settings.DataFoldersMade);
         foreach (string folder in settings.LibraryFolders.Where(f => !SamePath(f, settings.CacheRoot)))
             yield return Folder(L.T("Cartella di organi"), folder, written: false);
         if (!string.IsNullOrWhiteSpace(settings.SongsFolder))
@@ -95,8 +120,10 @@ public static class SelfCheck
         string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A folder: there, writable when Ripieno writes into it (a file made and deleted), and with room left.</summary>
-    internal static CheckLine Folder(string what, string path, bool written, Func<string, long?>? freeBytes = null)
+    internal static CheckLine Folder(string what, string path, bool written, Func<string, long?>? freeBytes = null, bool born = true)
     {
+        // before the first use Ripieno has not made its own folders yet: no fault (27 Dec 2026, a new Linux)
+        if (!born && !Directory.Exists(path)) return new CheckLine(CheckVerdict.Ok, what, L.F("{0}: si crea al primo uso", path));
         if (!Directory.Exists(path))
             return new CheckLine(written ? CheckVerdict.Fail : CheckVerdict.Warn, what, L.F("{0}: non raggiungibile (disco staccato, rete assente o cartella spostata)", path));
         if (!written) return new CheckLine(CheckVerdict.Ok, what, path);
@@ -116,6 +143,19 @@ public static class SelfCheck
         if (room < NoRoom) return new CheckLine(CheckVerdict.Fail, what, L.F("{0}: disco pieno (liberi {1})", path, gb));
         if (room < LittleRoom) return new CheckLine(CheckVerdict.Warn, what, L.F("{0}: poco spazio (liberi {1})", path, gb));
         return new CheckLine(CheckVerdict.Ok, what, L.F("{0} (liberi {1})", path, gb));
+    }
+
+    /// <summary>
+    /// The processor asked to work for a moment (<see cref="Ripieno.Core.Io.ProcessorClock"/> = owner): held back by the
+    /// system it plays late whatever Ripieno does, and the organist must hear that it is the PC (27 Dec 2026, user).
+    /// </summary>
+    internal static CheckLine Processor(Ripieno.Core.Io.ProcessorClock.Reading? clock, int processors)
+    {
+        string what = L.T("Processore");
+        if (clock is not { } c) return new CheckLine(CheckVerdict.Ok, what, L.F("{0} processori; la velocità non si può leggere su questo sistema", processors));
+        return c.Held
+            ? new CheckLine(CheckVerdict.Warn, what, L.F("frenato dal sistema: {0} MHz sotto carico, ne può dare {1}. Il suono può arrivare in ritardo o a scatti senza colpa di Ripieno: controlla il risparmio energetico, l'alimentatore e il calore; un portatile con la batteria assente o guasta rallenta apposta.", c.CurrentMhz, c.MaxMhz))
+            : new CheckLine(CheckVerdict.Ok, what, L.F("{0} processori, {1} MHz sotto carico (massimo {2})", processors, c.CurrentMhz, c.MaxMhz));
     }
 
     internal static CheckLine Memory(long available, long total)
@@ -216,7 +256,10 @@ public static class SelfCheck
 
     private static string Line(CheckLine l) => $"{Mark(l.Verdict)} {l.What}: {l.Said}";
 
-    /// <summary>The report to send: date, the lines in their order, the end of the audio log; the user's name masked.</summary>
+    /// <summary>
+    /// The report to send: date, the lines in their order, the end of the audio log; the user's name masked, and the other
+    /// programs open on the PC left out (the log names them for the memory; the box promises Ripieno, the PC and the card).
+    /// </summary>
     public static string Report(IReadOnlyList<CheckLine> lines) =>
         Report(lines, ReadLog(), DateTime.Now, Environment.UserName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
@@ -231,10 +274,12 @@ public static class SelfCheck
         {
             text.AppendLine();
             text.AppendLine(L.F("Ultime {0} righe del registro audio:", Math.Min(LogTail, log.Count)));
-            foreach (string line in log.Skip(Math.Max(0, log.Count - LogTail))) text.AppendLine(line);
+            foreach (string line in log.Skip(Math.Max(0, log.Count - LogTail))) text.AppendLine(AudioLoadLog.WithoutOtherPrograms(line));
         }
         return Mask(text.ToString(), user, profile);
     }
+
+    internal static string Masked(string text) => Mask(text, Environment.UserName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
     /// <summary>The user's folder and name taken out of a text that leaves the PC.</summary>
     internal static string Mask(string text, string user, string profile)

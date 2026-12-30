@@ -263,7 +263,7 @@ public sealed partial record Finish3D
 
     /// <summary>Where a board is kept: its colour and its two measures, then the pixels followed by the relief.</summary>
     private static string WoodFile(Color c, double grain, WoodFigure figure) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "Cache", $"legno3d-{WoodFormat}",
+        Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "Cache", $"legno3d-{WoodFormat}",
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{c.R:X2}{c.G:X2}{c.B:X2}-{grain:0.###}-{(figure == WoodFigure.Flat ? "f" : "q")}.bin"));
 
     /// <summary>Quarter-sawn: about 30 rings across the tile (one every 4 mm), almost straight, gently waving, with ray flecks.</summary>

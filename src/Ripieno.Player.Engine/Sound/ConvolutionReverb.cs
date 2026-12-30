@@ -167,7 +167,7 @@ public sealed class ConvolutionReverb : IDisposable
 
     /// <summary>
     /// Loads a WAV impulse response with <see cref="WavLoader"/>, resampled to <paramref name="sampleRate"/>
-    /// (GrandOrgue's 8-tap polyphase), normalised to unit energy. A mono file goes to both sides with a
+    /// (<see cref="Resample"/>), normalised to unit energy. A mono file goes to both sides with a
     /// slight decorrelation of its tail, so the room is not a point.
     /// </summary>
     public static ImpulseResponse Load(string path, int sampleRate, int channel = 0)
@@ -226,29 +226,67 @@ public sealed class ConvolutionReverb : IDisposable
         return result;
     }
 
-    /// <summary>Polyphase (windowed sinc) resampling, with the table the voices use.</summary>
+    /// <summary>
+    /// A response at another rate (windowed sinc), worked out once when it is loaded, so it can afford a long filter:
+    /// the same as the one the finished mix goes through (resample.rs: 64 taps at the lower of the two rates, Kaiser 10,
+    /// half way down at 0.93 of the lower Nyquist). Coming down, what lies above the new band is taken away first.
+    /// Until 29 Dec 2026 this was the 16-tap table of the voices, which knows nothing of the rate it goes to: a 96 kHz
+    /// response on a 48 or 44.1 kHz engine had everything above the new band folded back into it at full level
+    /// (30 kHz came out as 18 kHz, 0 dB down), and going up what is not the tone was 90 dB under it at 1 kHz and 42 at
+    /// 18 kHz. Now 106 dB and more at every pair of rates, and what lies above the band 100 dB down
+    /// (ImpulseResamplingTests). Nothing moves in time: frame i of the result is the instant i / toRate of the input.
+    /// </summary>
     internal static float[] Resample(float[] input, int fromRate, int toRate)
     {
-        if (fromRate == toRate) return input;
-        double step = fromRate / (double)toRate;
-        int frames = (int)(input.Length / step);
+        if (fromRate == toRate || fromRate <= 0 || toRate <= 0) return input;
+        const int TapsAtLowerRate = 64;
+        const double Beta = 10, Cutoff = 0.93;
+        // In frames of the input: the filter is as long in time whichever way the rate goes
+        double lower = Math.Min(1.0, toRate / (double)fromRate);
+        int half = (int)Math.Ceiling(TapsAtLowerRate / 2 / lower);
+        double cutoff = Cutoff * lower, i0Beta = PolyphaseTable.BesselI0(Beta);
+        // The two rates are in a ratio of whole numbers: the place between two frames takes `den` values, a row each
+        long g = Gcd(fromRate, toRate);
+        long num = fromRate / g, den = toRate / g;
+        int taps = 2 * half;
+        var rows = new Dictionary<long, double[]>();
+        double[] Row(long phase)
+        {
+            if (rows.TryGetValue(phase, out var row)) return row;
+            row = new double[taps];
+            double t = phase / (double)den, sum = 0;
+            for (int k = 0; k < taps; k++)
+            {
+                double x = k - (half - 1) - t, edge = x / half;
+                if (Math.Abs(edge) >= 1) continue;
+                double window = PolyphaseTable.BesselI0(Beta * Math.Sqrt(1 - edge * edge)) / i0Beta;
+                double a = Math.PI * cutoff * x;
+                row[k] = (a == 0 ? 1 : Math.Sin(a) / a) * window;
+                sum += row[k];
+            }
+            for (int k = 0; k < taps; k++) row[k] /= sum;
+            rows[phase] = row;
+            return row;
+        }
+        int frames = (int)(input.Length * (double)toRate / fromRate);
         var output = new float[frames];
-        var coefs = PolyphaseTable.Coefs;
         for (int i = 0; i < frames; i++)
         {
-            double pos = i * step;
-            int index = (int)pos;
-            int phase = (int)((pos - index) * PolyphaseTable.Phases);
-            float acc = 0;
-            for (int k = 0; k < PolyphaseTable.Taps; k++)
+            long place = i * num;
+            int index = (int)(place / den);
+            var row = Row(place % den);
+            double acc = 0;
+            for (int k = 0; k < taps; k++)
             {
-                int at = index + k - PolyphaseTable.Before;
-                if ((uint)at < (uint)input.Length) acc += coefs[phase * PolyphaseTable.Taps + k] * input[at];
+                int at = index + k - (half - 1);
+                if ((uint)at < (uint)input.Length) acc += row[k] * input[at];
             }
-            output[i] = acc;
+            output[i] = (float)acc;
         }
         return output;
     }
+
+    private static long Gcd(long a, long b) => b == 0 ? a : Gcd(b, a % b);
 
     /// <summary>
     /// Convolves <paramref name="input"/> (interleaved stereo) into <paramref name="wet"/> (same length, overwritten) with

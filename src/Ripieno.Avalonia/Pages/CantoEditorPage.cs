@@ -642,11 +642,13 @@ internal sealed partial class CantoEditorPage
         _strip.SetPlaying(_ed.PlayingBar());
     }
 
-    private async Task Close()
+    /// <summary>«Chiudi»: false = the user stays on the canto (what was changed asked for by <see cref="CantoEditing.Close"/>).</summary>
+    internal async Task<bool> Close()
     {
-        if (!await _ed.Close()) return;
+        if (!await _ed.Close()) return false;
         _timer.Stop();
         _closed();
+        return true;
     }
 
     /// <summary>

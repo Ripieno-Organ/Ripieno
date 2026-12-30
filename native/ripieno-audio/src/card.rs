@@ -4,6 +4,7 @@
 //! records it (a C# thread drains it: late there is harmless). The other way round, a second ring brings what is
 //! made in C# and only added to the output (the metronome's clicks, made a little ahead of time).
 
+use crate::resample::Resampler;
 use std::cell::UnsafeCell;
 use std::ffi::{c_ulong, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -87,6 +88,9 @@ pub struct Card {
     /// More than two channels: the stereo sum of what was played, and the extra sound, a buffer at a time.
     down: UnsafeCell<Box<[f32]>>,
     aside: UnsafeCell<Box<[f32]>>,
+    /// The engine plays at another rate than the card's (the organ's own): what it renders is brought to the card's
+    /// rate here, once (resample.rs). Set before the card plays, read by the card's thread only.
+    rates: UnsafeCell<Option<Resampler>>,
 }
 
 // SAFETY: every ring has one writer and one reader (see Ring); the engine is Sync.
@@ -108,7 +112,19 @@ impl Card {
             channels: AtomicUsize::new(2),
             down: UnsafeCell::new(vec![0.0; 2 * WIDE_FRAMES].into_boxed_slice()),
             aside: UnsafeCell::new(vec![0.0; 2 * WIDE_FRAMES].into_boxed_slice()),
+            rates: UnsafeCell::new(None),
         }
+    }
+
+    /// The engine renders at `engine_rate` and the card plays at `card_rate`, for the channels set so far: from now
+    /// on `render` gives the card its own rate. False when the pair cannot be done (then the engine must be at the
+    /// card's rate, as before). Not while the card is playing; the channels must not change after.
+    pub fn set_rates(&self, engine_rate: usize, card_rate: usize) -> bool {
+        let made = Resampler::new(engine_rate, card_rate, self.channels());
+        let ok = made.is_some();
+        // SAFETY: the card is not playing yet (the caller's promise)
+        unsafe { *self.rates.get() = made };
+        ok
     }
 
     /// The channels of the buffers `render` is given from now on (2..=8; not while the card is playing).
@@ -153,9 +169,31 @@ impl Card {
 
     /// One buffer for the card; false when the card is being stopped (silence given).
     pub fn render(&self, out: &mut [f32]) -> bool {
+        // SAFETY: only the card's thread renders, one buffer at a time
+        let Some(rates) = (unsafe { &mut *self.rates.get() }) else {
+            return self.render_at_engine_rate(out);
+        };
+        let channels = rates.channels();
+        for piece in out.chunks_mut(crate::resample::PIECE * channels) {
+            let new = rates.needs(piece.len() / channels);
+            if new > 0 && !self.render_at_engine_rate(rates.room(new)) {
+                out.fill(0.0);
+                return false;
+            }
+            rates.give(new, piece);
+        }
+        true
+    }
+
+    /// One buffer at the engine's rate: the whole of the card's work but for the rate.
+    fn render_at_engine_rate(&self, out: &mut [f32]) -> bool {
         if self.stopping.load(Ordering::Acquire) {
             out.fill(0.0);
             return false;
+        }
+        if self.blocks.load(Ordering::Relaxed) == 0 {
+            // SAFETY: only the card's thread renders, one buffer at a time
+            unsafe { (*self.engine).make_ready() };
         }
         let channels = self.channels();
         if channels != 2 {

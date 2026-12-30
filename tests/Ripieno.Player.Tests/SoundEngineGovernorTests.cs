@@ -89,6 +89,8 @@ public class SoundEngineGovernorTests(Xunit.Abstractions.ITestOutputHelper outpu
         output.WriteLine($"level {engine.QualityLevel} stolen {engine.StolenVoices} held {held} releases {releases} per voice {engine.Governor.LoadPerVoice}");
         Assert.True(engine.QualityLevel >= 1);
         Assert.True(engine.StolenVoices >= 100, $"{engine.StolenVoices} stolen");
+        // They went for lack of time, not because nobody could hear them: what holds the wind's pitch (WindHold)
+        Assert.True(engine.VoicesTakenForTime >= 100, $"{engine.VoicesTakenForTime} taken for time");
         Assert.True(releases < 300);
         Assert.Equal(700, held);                       // every held note, the oldest included
     }
@@ -257,6 +259,28 @@ public class SoundEngineGovernorTests(Xunit.Abstractions.ITestOutputHelper outpu
         Blocks(engine, 2);
         Assert.True(engine.QualityLevel >= 1);
         Assert.False(engine.FineFilterNow);
+    }
+
+    [Fact]
+    public void Maximum_quality_takes_the_finest_filter_only_while_there_is_time_to_spare()
+    {
+        // 29 Dec 2026: with the blocks at a third of their time the finest filter stays; at 70 % it is given up, and then it is
+        // «Automatica» (the 32 taps, no level raised for that); it comes back when the blocks are light again
+        using var engine = Engine(600, QualityMode.Maximum, fine: true);
+        for (int p = 0; p < 500; p++) engine.PipeOn(p);
+        Blocks(engine, 20);
+        Learn(engine, 300);
+        Assert.Equal(0, engine.QualityLevel);
+        Assert.True(engine.FinestFilterNow);
+        engine.TestLoad = 0.7;
+        Blocks(engine, 400);
+        Assert.Equal(0, engine.QualityLevel);
+        Assert.False(engine.FinestFilterNow);
+        Assert.True(engine.FineFilterNow);
+        engine.TestLoad = 0.1;
+        Blocks(engine, 800);
+        Assert.Equal(0, engine.QualityLevel);
+        Assert.True(engine.FinestFilterNow);
     }
 
     [Fact]

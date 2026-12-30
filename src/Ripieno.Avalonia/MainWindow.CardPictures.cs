@@ -57,11 +57,22 @@ public sealed partial class MainWindow
         if (any && _host.Child == _home) ShowCards();   // the cards show the new pictures
     }
 
+    private const long SpareForPictures = 1L << 30;
+    private bool _pictureRoomSaid;
+
     /// <summary>Draws the organ's own main console into its card picture; false when there is nothing to draw.</summary>
     private async Task<bool> DrawCardPictureAsync(string cardPath)
     {
         try
         {
+            // A picture needs the organ unpacked in the work folder: never down to the last bytes of its disk (28 Dec 2026, clean
+            // Ubuntu on a small partition: thirty cards filled it to 0 bytes); the card stays without its picture
+            if (Ripieno.Core.Io.Disk.FreeBytes(OrganSession.WorkFolder) is { } free && free < SpareForPictures)
+            {
+                if (!_pictureRoomSaid) AudioLoadLog.AppendNote("foto degli organi non disegnate", $"sul disco {Ripieno.Core.Io.Disk.NameOf(OrganSession.WorkFolder)} restano {free / 1e6:0} MB");
+                _pictureRoomSaid = true;
+                return false;
+            }
             string original = OrganPictureFiles.PathFor(cardPath, original: true);
             // A composition has no console of its own: its card shows the themed console with its look (30 Nov 2026, user:
             // «una volta creata la composizione nella home non ha anteprima»), drawn from the silent organ

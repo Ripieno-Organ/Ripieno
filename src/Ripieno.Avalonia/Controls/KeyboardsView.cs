@@ -83,6 +83,9 @@ public sealed class KeyboardsView : Control
     /// <summary>Tight margins and labels (small pictures, the settings page): the keyboards fill the space.</summary>
     public bool Compact { get; init; }
 
+    /// <summary>Room kept free at the right of the keys, for what stands beside them (<see cref="KeyboardVolumes"/>).</summary>
+    public double RightRoom { get; init; }
+
     /// <summary>0.3 .. 1: the share of the largest size that fits.</summary>
     public double Scale { get; init; } = 1;
 
@@ -114,6 +117,14 @@ public sealed class KeyboardsView : Control
     {
         for (int i = 0; i < list.Count; i++) if (list[i] == manual) return i;
         return -1;
+    }
+
+    /// <summary>The room at the right of the keys that the widest of those boxes needs (29 Dec 2026: on a small screen they were drawn under the keys, and could not be read).</summary>
+    private double SourcesRoom()
+    {
+        if (_standalone == null || _sources is not { } sources || !sources.Any(s => s.Count > 0)) return 0;
+        var typeface = Ripieno.Player.Controls.RipienoFonts.Typeface(_theme.Font);
+        return sources.SelectMany(s => s).Max(l => new FormattedText(l, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, 13, Look.Ink).Width) + 2 * 8 + 14 + 4;
     }
 
     /// <summary>The box of <see cref="ShowSources"/>: right of the keys, or left of them when the right side has no room.</summary>
@@ -251,11 +262,13 @@ public sealed class KeyboardsView : Control
         {
             Paint.Image(dc, ThemeTextures.WoodOf(wood, vertical: true), area);
             // Light woods (birch) keep only a faint grain: the dark burr pattern would drown the keys
-            if (KeyboardPainter.Luminance(wood) > 0.5) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(150, wood.R, wood.G, wood.B)), null, area);
+            if (LightWood(wood)) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(150, wood.R, wood.G, wood.B)), null, area);
             dc.DrawRectangle(Paint.Radial(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(120, 0, 0, 0), radiusX: 0.8, radiusY: 0.8), null, area);
         }
         else dc.DrawRectangle(Paint.Linear(wood, Paint.ParseColor(_theme.CentreWood, Colors.SaddleBrown), 90), null, area);
     }
+
+    private static bool LightWood(Color wood) => KeyboardPainter.Luminance(wood) > 0.5;
 
     /// <summary>What the still drawing depends on; computed without allocating.</summary>
     private (Size Size, double Dip, int Manuals, int Version, int Enclosures) StillKey()
@@ -288,6 +301,18 @@ public sealed class KeyboardsView : Control
         Refresh();
     }
 
+    private (KeyboardsLayout.Placed Placed, IReadOnlyList<ManualControl> Manuals)? Place(Size size)
+    {
+        var organ = _standalone == null ? _session.Organ : null;
+        if ((_standalone ?? organ?.ConsoleManuals) is not { } keyboards) return null;
+        var (manuals, pedal) = KeyboardsLayout.Rows(keyboards, _standalone != null ? _standaloneHasPedal : organ!.Odf.HasPedals && organ.ConsoleManualIndexes[0] == 0);
+        return (KeyboardsLayout.Of(size.WithWidth(Math.Max(50, size.Width - Math.Max(RightRoom, SourcesRoom()))), manuals, pedal, _theme, _pedals, Scale, Compact, furniture: organ != null), manuals);
+    }
+
+    /// <summary>Where the keys of each keyboard are drawn in a view of that size.</summary>
+    internal IReadOnlyList<(ManualControl Manual, Rect Keys)> PlacesIn(Size size) =>
+        size.Width < 50 || Place(size) is not var (placed, _) ? [] : placed.Boards.Select(b => (b.Manual, b.Keys)).ToList();
+
     /// <summary>
     /// Where each keyboard goes (<see cref="KeyboardsLayout"/>, the WPF view's own), and what does not move with the
     /// keys: the names over the keyboards, the slips of thumb pistons, the knee board with the shoes and toe studs.
@@ -295,12 +320,12 @@ public sealed class KeyboardsView : Control
     private void Layout(DrawingContext dc, Size size)
     {
         var organ = _standalone == null ? _session.Organ : null;
-        var keyboards = _standalone ?? organ?.ConsoleManuals;
-        if (keyboards == null) return;
-        var (manuals, pedal) = KeyboardsLayout.Rows(keyboards, _standalone != null ? _standaloneHasPedal : organ!.Odf.HasPedals && organ.ConsoleManualIndexes[0] == 0);
-        var placed = KeyboardsLayout.Of(size, manuals, pedal, _theme, _pedals, Scale, Compact, furniture: organ != null);
+        if (Place(size) is not var (placed, manuals)) return;
         _placed = placed;
-        var ink = new SolidColorBrush(Paint.ParseColor(_theme.LabelColor, Colors.White)).ToImmutable();
+        // The names stand on the case wood, not on the slips the theme letters: dark on a dark wood they could not be read (29 Dec 2026)
+        Color label = Paint.ParseColor(_theme.LabelColor, Colors.White);
+        if (KeyboardPainter.Luminance(label) < 0.5 && !LightWood(Paint.ParseColor(_theme.CaseWood, Colors.SaddleBrown))) label = Color.FromRgb(0xF6, 0xEA, 0xCE);
+        var ink = new SolidColorBrush(label).ToImmutable();
         var typeface = Ripieno.Player.Controls.RipienoFonts.Typeface(_theme.Font);
         foreach (var board in placed.Boards)
         {

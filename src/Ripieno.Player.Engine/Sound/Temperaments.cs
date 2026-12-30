@@ -3,9 +3,10 @@ namespace Ripieno.Player.Engine.Sound;
 /// <summary>
 /// A temperament as GrandOrgue defines it (GOTemperamentList): the offset in cents of each of the
 /// 12 notes from equal temperament, C first. "Originale" is GrandOrgue's "Original temperament":
-/// the pipes keep the tuning of the sample set and nothing is added.
+/// the pipes keep the tuning of the sample set and nothing is added. <see cref="AsRecorded"/> is Ripieno's own:
+/// nothing is added and each pipe's own tuning is taken away (<see cref="RecordedPitch"/>).
 /// </summary>
-public sealed record Temperament(string Name, string Group, float[] Cents)
+public sealed record Temperament(string Name, string Group, float[] Cents, bool AsRecorded = false)
 {
     public bool IsOriginal => Cents.Length == 0;
 
@@ -22,12 +23,22 @@ public static class Temperaments
 {
     public const string OriginalName = "Originale";
     public const string EqualName = "Equabile";
+    public const string AsRecordedName = "Come registrato";
+
+    /// <summary>
+    /// What <see cref="Original"/> is called on an organ whose import tuned the pipes to equal temperament: the one name of
+    /// that choice, in the question at the import and in the list of the organ's sound (28 Dec 2026: the question said
+    /// «Temperamento equabile», the list «Originale»).
+    /// </summary>
+    public const string EqualTemperamentName = "Temperamento equabile";
 
     public static readonly Temperament Original = new(OriginalName, "", []);
+    public static readonly Temperament Recorded = new(AsRecordedName, "", [], AsRecorded: true);
 
     public static readonly IReadOnlyList<Temperament> All =
     [
         Original,
+        Recorded,
         new(EqualName, "", [0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f]),
         new("1/4 comma meantone (Aaron 1523)", "", [10.26f, -13.69f, 3.42f, 20.52f, -3.43f, 13.68f, -10.27f, 6.84f, -17.11f, 0f, 17.1f, -6.85f]),
         new("1/4-comma meantone approximation", "1/4 comma variants", [15.64f, -7.4f, 8.2f, 31.28f, 1.95f, 13.69f, -1.85f, 17.6f, -11.73f, 0f, 23.08f, -1.12f]),
@@ -133,6 +144,28 @@ public static class Temperaments
         new("Stevin (Simon), monochord 1585", "Harpsichord/Piano/Monochord", [-0.59f, -0.46f, -0.6f, -0.6f, -0.37f, -0.47f, -0.58f, -0.54f, -0.15f, 0f, -0.19f, -0.16f]),
         new("Victorian temperament 1885", "Harpsichord/Piano/Monochord", [5f, 1f, 3f, 3f, -2f, 5f, 0f, 5f, 2f, 0f, 4f, -1f]),
     ];
+
+    /// <summary>
+    /// Whether «Come registrato» is offered for this organ: not for a composition of several organs, whose pipes are
+    /// brought to one pitch by their own tuning (CompositionBuilder): as recorded each set would stay at its own, tens
+    /// of cents apart (28 Dec 2026, user: «ma quando fai le composizioni?»).
+    /// The organ loaded is the working .organ a composition is unpacked into (`workRoot` = where Ripieno keeps them),
+    /// or the composition's own file.
+    /// </summary>
+    public static bool RecordedOffered(string? organPath, string workRoot) =>
+        !Ripieno.Player.Engine.Loading.Composition.OrganComposition.Is(organPath)
+        && !Ripieno.Player.Engine.Loading.Composition.CompositionBuilder.IsWorkOrgan(organPath, workRoot);
+
+    /// <summary>The temperaments to choose from for this organ.</summary>
+    public static IReadOnlyList<Temperament> For(string? organPath, string workRoot) =>
+        RecordedOffered(organPath, workRoot) ? All : [.. All.Where(t => !t.AsRecorded)];
+
+    /// <summary>The temperament with this name as this organ plays it: one not offered for it is <see cref="Original"/>.</summary>
+    public static Temperament ByName(string? name, string? organPath, string workRoot)
+    {
+        var chosen = ByName(name);
+        return chosen.AsRecorded && !RecordedOffered(organPath, workRoot) ? Original : chosen;
+    }
 
     /// <summary>The temperament with this name; unknown or empty names give <see cref="Original"/>.</summary>
     public static Temperament ByName(string? name) =>

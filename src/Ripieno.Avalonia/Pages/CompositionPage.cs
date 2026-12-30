@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Ripieno.Player.Engine.Loading;
 using Ripieno.Player.Engine.Loading.Composition;
+using Ripieno.Player.Engine.Loading.Import;
 using Ripieno.Player.Services;
 using Ripieno.Player.Views;
 
@@ -79,7 +80,7 @@ internal sealed class CompositionPage
             _manuals = Math.Max(1, _c.Divisions.Count(d => !d.Pedal));
             if (_c.Divisions.FirstOrDefault(d => d.Pedal) is { } pedal) _pedalKeys = pedal.Keys;
             if (_c.Divisions.FirstOrDefault(d => !d.Pedal) is { } manual) _manualKeys = manual.Keys;
-            _ids = _c.Sources.Count;
+            _ids = _c.LastSource;
             if (_c.Sources.Count > 0)
             {
                 _shownCache = _c.Sources[0].Cache;
@@ -265,6 +266,9 @@ internal sealed class CompositionPage
         string organName = _caches.FirstOrDefault(c => string.Equals(c.Cache, cache, StringComparison.OrdinalIgnoreCase)).Name ?? Path.GetFileNameWithoutExtension(cache);
         // Only registers of the console's keyboards (OrganRegisters): no noises, effects or helper manuals
         var registers = Ripieno.Core.Models.Go.OrganRegisters.Of(src.Odf).Where(r => src.Ranks.LinksOf(src.Odf.Manuals[r.Manual].Stops[r.Stop]).Any()).ToList();
+        bool Sounds((int Manual, int Stop) r) => src.HasSound(src.Odf.Manuals[r.Manual].Stops[r.Stop]);
+        if (registers.Count > 0 && !registers.Any(r => Sounds((r.Manual, r.Stop))))
+            _sourceStops.Children.Add(Look.Text(L.T("Di questo organo qui c'è solo la console, senza i suoni: i suoi registri non si possono usare. Importalo di nuovo con le sue registrazioni."), 14, Look.Danger));
         foreach (int m in registers.Select(r => r.Manual).Distinct())
         {
             var manual = src.Odf.Manuals[m];
@@ -276,7 +280,10 @@ internal sealed class CompositionPage
                 var stop = manual.Stops[s];
                 int mi = m, si = s;
                 bool taken = _c.Stops.Any(x => x.Source == src.Id && x.SourceManual == mi && x.SourceStop == si);
-                wrap.Children.Add(Toggle(stop.Name, taken, () => TakeStop(src, cache, organName, mi, si, pedal)));
+                var chip = Toggle(stop.Name, taken, () => TakeStop(src, cache, organName, mi, si, pedal));
+                // (one taken before stays to be touched, to take it off)
+                chip.IsEnabled = taken || Sounds((m, s));
+                wrap.Children.Add(chip);
             }
             _sourceStops.Children.Add(wrap);
         }
@@ -384,6 +391,10 @@ internal sealed class CompositionPage
             await Task.Run(() =>
             {
                 var sources = _c.Sources.ToDictionary(s => s.Id, s => OpenSource(s.Cache, s.OrganName), StringComparer.OrdinalIgnoreCase);
+                var mute = _c.Stops.Where(s => sources.TryGetValue(s.Source, out var src) && CompositionBuilder.Locate(src, s) is { } found && !src.HasSound(found)).ToList();
+                if (mute.Count > 0)
+                    throw new InvalidDataException(L.F("questi registri non hanno suoni su questo PC, toglili o importa di nuovo il loro organo: {0}.",
+                        string.Join(", ", mute.Select(s => $"{s.Name} ({_c.Source(s.Source)?.OrganName})"))));
                 _built = CompositionBuilder.Build(_c, sources);
                 _drawing = null;
                 _c.Write(probe);
@@ -417,9 +428,7 @@ internal sealed class CompositionPage
             Look.Button(L.T("Annulla"), clicked: cancel)), f => bar.Value = f);
     }
 
-    private static string Roman(int n) => n switch { 1 => "I", 2 => "II", 3 => "III", 4 => "IV", _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture) };
-
-    private string CouplerName(int on, int from) => $"{L.T("Unione")} {Roman(from)}-{(on == 0 ? L.T("Ped") : Roman(on))}";
+    private string CouplerName(int on, int from) => $"{L.T("Unione")} {Ripieno.Player.Engine.Layout.DivisionTitle.Roman(from)}-{(on == 0 ? L.T("Ped") : Ripieno.Player.Engine.Layout.DivisionTitle.Roman(on))}";
 
     private void DefaultCouplers()
     {
@@ -599,6 +608,7 @@ internal sealed class CompositionPage
             string organ = await Task.Run(() =>
             {
                 _c.Write(path);
+                if (_editing != null) OrganImportFlow.FourierFollows(_session.Settings, path);
                 return CompositionBuilder.Unpack(path, OrganSession.WorkFolder);
             });
             // The look of step 3 becomes the organ's original console (CompositionConsole), a themed look chosen since is

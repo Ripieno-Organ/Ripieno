@@ -105,7 +105,7 @@ public static class OmrSidecar
         var names = CantoPackage.ExtraNames(package);
         if (!names.Contains(Entry(ScanSuffix), StringComparer.OrdinalIgnoreCase)) return [];
         string key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(package).ToLowerInvariant())))[..16];
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ripieno", "Scansioni", key);
+        string folder = Path.Combine(Ripieno.Core.Io.UserFolders.LocalData, "Ripieno", "Scansioni", key);
         Directory.CreateDirectory(folder);
         var pages = new List<string>();
         for (int page = 1; names.Contains(Entry(PageSuffix(page)), StringComparer.OrdinalIgnoreCase); page++)
