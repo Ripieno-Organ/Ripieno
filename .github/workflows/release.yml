@@ -56,7 +56,12 @@ jobs:
         run: |
           $zip = "Ripieno-$($env:GITHUB_REF_NAME.TrimStart('v'))-win-x64.zip"
           Move-Item publish/Ripieno-app.zip $zip
-          gh release create $env:GITHUB_REF_NAME $zip --draft --title "Ripieno $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
+          # A build started again finds the draft of the time before: its files are replaced, never those of a public release
+          $state = gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json | Where-Object tagName -eq $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($state -and -not $state.isDraft) { throw "$env:GITHUB_REF_NAME is already public" }
+          if ($state) { gh release upload $env:GITHUB_REF_NAME $zip --clobber }
+          else { gh release create $env:GITHUB_REF_NAME $zip --draft --title "Ripieno $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes }
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
   # Made on Ubuntu 22.04, so that it runs on every Linux from 2022 on; joins the draft the Windows job made
@@ -91,4 +96,4 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" publish/*.AppImage
+        run: gh release upload "$GITHUB_REF_NAME" publish/*.AppImage --clobber
