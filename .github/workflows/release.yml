@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+# The mark inside the program (Ripieno.Avalonia.csproj): this copy may be replaced by the next release (ProgramUpdate)
+env:
+  RIPIENO_RELEASE: 1
+
 jobs:
   windows:
     runs-on: windows-latest

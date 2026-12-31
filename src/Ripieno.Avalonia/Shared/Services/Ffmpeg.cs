@@ -158,38 +158,18 @@ public static class Ffmpeg
         string archive = Path.Combine(Folder, "scaricato.part");
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Ripieno");
-        string fileName;
-        string got;
-        using (var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel))
+        // The archive and the program taken out of it, side by side for a moment (28 Dec 2026: 177 MB on a system disk with 430 free)
+        var (got, final) = await WebFile.FetchAsync(url, archive, new WebFile.Part(progress, 0.97), cancel, size =>
         {
-            response.EnsureSuccessStatusCode();
-            // GitHub hands the file from a signed address with a made-up name: the list names it as asked. The macOS builds
-            // are asked by a «latest» address that leads to the real file, whose .sha256 sits beside it
-            var final = response.RequestMessage?.RequestUri ?? new Uri(url);
-            fileName = Path.GetFileName((checksums == null ? final : new Uri(url)).AbsolutePath);
-            checksums ??= final.AbsoluteUri + ".sha256";
-            long total = response.Content.Headers.ContentLength ?? 100_000_000;
-            // The archive and the program taken out of it, side by side for a moment (28 Dec 2026: 177 MB on a system disk with 430 free)
+            long total = size ?? 100_000_000;
             if (Ripieno.Core.Io.Disk.FreeBytes(Folder) is { } free && free < total * 3)
                 throw new IOException(L.F("Il disco {0} è quasi pieno ({1:0} MB liberi): per FFmpeg ne servono circa {2:0}. Libera spazio e riprova; l'audio in WAV si registra anche senza.",
                     Ripieno.Core.Io.Disk.NameOf(Folder), free / 1e6, total * 3 / 1e6));
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var source = await response.Content.ReadAsStreamAsync(cancel))
-            await using (var file = File.Create(archive))
-            {
-                var buffer = new byte[1 << 16];
-                long done = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancel)) > 0)
-                {
-                    await file.WriteAsync(buffer.AsMemory(0, read), cancel);
-                    hash.AppendData(buffer, 0, read);
-                    done += read;
-                    progress.Report(Math.Min(0.97, 0.97 * done / total));
-                }
-            }
-            got = Convert.ToHexStringLower(hash.GetHashAndReset());
-        }
+        });
+        // GitHub hands the file from a signed address with a made-up name: the list names it as asked. The macOS builds
+        // are asked by a «latest» address that leads to the real file, whose .sha256 sits beside it
+        string fileName = Path.GetFileName((checksums == null ? final : new Uri(url)).AbsolutePath);
+        checksums ??= final.AbsoluteUri + ".sha256";
         try
         {
             string list = await http.GetStringAsync(checksums, cancel);

@@ -30,6 +30,7 @@ public sealed partial class OrganSession
     /// <summary>Reads the voicing of the organ just loaded and hands it to the engine (also empty: the last organ's must go).</summary>
     private void LoadVoicing(LoadedOrgan loaded)
     {
+        ForgetShoes();   // the last organ's
         _voicingRanks = new OrganRanks(loaded.Odf);
         _voicingFile = VoicingFileFor(loaded.OrganPath);
         Voicing = new PipeVoicing();
@@ -78,8 +79,9 @@ public sealed partial class OrganSession
     /// </summary>
     public void SetDivisionVolume(int division, float gainDb, bool save = true)
     {
+        float before = Voicing.DivisionDb(division);
         Voicing.SetDivision(division, gainDb);
-        PushVoicing();
+        if (Voicing.DivisionDb(division) != before) PushVoicing();
         if (save) SaveVoicing();
     }
 
@@ -185,10 +187,14 @@ public sealed partial class OrganSession
         SaveVoicing();
     }
 
+    private float[] _pushedCents = [];
+
     private void PushVoicing()
     {
         if (_voicingRanks == null) return;
-        var (gain, cents) = Voicing.ToArrays(_voicingRanks);
+        var (gain, cents) = Voicing.ToArrays(_voicingRanks, VolumeShoe);
+        // A volume moves no pitch: the engine keeps the tuning it has worked out for these very cents
+        if (cents.AsSpan().SequenceEqual(_pushedCents)) cents = _pushedCents; else _pushedCents = cents;
         Engine?.SetVoicing(gain, cents);
     }
 

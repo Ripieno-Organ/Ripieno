@@ -18,6 +18,7 @@ namespace Ripieno.Avalonia;
 /// In place of the stops, a file «….json»: a guided film, the mouse seen doing every step (MainWindow.Film.Guided.cs).
 /// Guided with --memoria "&lt;tastiera&gt;:&lt;registro&gt;,…": the film begins on the console, the organ loaded before the camera, these stops kept in memory 1 and all put in.
 /// With --schermo the window stands on the screen, over everything, and the pictures are the screen's own (ScreenFrames): as smooth as when it is played, but the PC is taken.
+/// With --mouse-grande a guided film has a larger arrow with a halo, and shows the shoe or the button of the MIDI console while a step «midi» moves it.
 /// Keyboard 0 = pedal; a stop or a coupler is the beginning of its name. Beside the film: the sound alone (.wav) and its moments (.txt).
 /// </summary>
 public sealed partial class MainWindow
@@ -112,7 +113,7 @@ public sealed partial class MainWindow
 
         string silent = Path.ChangeExtension(film, ".muto.mp4"), wav = Path.ChangeExtension(film, ".wav");
         // Guided: the whole window with its layers, so the boxes and the panels over the page are filmed too, and the pointer drawn on top
-        var hand = guide != null ? new FilmHand(window) : null;
+        var hand = guide != null ? new FilmHand(window) { Large = args.Contains("--mouse-grande") } : null;
         hand?.Alone();
         if (onScreen && window.RenderScaling != 1) { Console.WriteLine($"ERRORE: con --schermo lo schermo deve essere al 100 %, è al {window.RenderScaling * 100:0} %"); return 2; }
         if (onScreen) hand?.Show();

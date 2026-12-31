@@ -332,6 +332,16 @@ impl Winds {
         }
     }
 
+    /// What of the organ's own wind two pipes must share to get the same pitch from it: the compartment + 1 and the
+    /// share of its pitch the pipe follows (its bits); 0 and 0 for a pipe that takes its pitch from its windchest alone.
+    pub fn class_of(&self, pipe: usize) -> (u32, u32) {
+        let Some(real) = &self.real else { return (0, 0) };
+        match real.of_pipe.get(pipe).and_then(|c| usize::try_from(*c).ok()) {
+            Some(c) if real.pitch_share[pipe] != 0.0 => (c as u32 + 1, real.pitch_share[pipe].to_bits()),
+            _ => (0, 0),
+        }
+    }
+
     pub fn chests(&self) -> usize {
         self.reservoirs.len()
     }

@@ -76,6 +76,19 @@ internal static partial class Shots
         Check("volumi: «Azzera» è acceso solo dove il volume è spostato", zeros.Select(b => b.IsEnabled).SequenceEqual([true, false, true, false]));
         press(zeros[2]);
         Check("volumi: «Azzera» rimette a zero la sua tastiera e non le altre", sliders[2].Value == 0 && !zeros[2].IsEnabled && big.DivisionVolume(divisions[2].Division) == 0f && big.DivisionVolume(divisions[0].Division) == 3f);
+        // A shoe of the console: the slider follows it while the page is shown
+        var page = new Window { Width = 843, Height = 420, ShowActivated = false, Content = volumes };
+        page.Show();
+        big.TakeVolumeMidi(divisions[1].Division, new Ripieno.Player.Engine.Midi.EnclosureMidiBinding(null, 0, 11));
+        big.MoveVolumes(new MidiMessage(MidiKind.Controller, 1, 11, 0, "prova"));
+        big.CarryOutVolumes();
+        Check("volumi: la staffa MIDI chiusa fa tacere la sua tastiera, lo dice solo dov'è collegata, e non muove i cursori", big.VolumeShoe(divisions[1].Division) == 0f && big.VolumeShoe(divisions[0].Division) == 1f && sliders.Select(s => s.Value).SequenceEqual([3.2, 0, 0, 0])
+            && volumes.GetLogicalDescendants().OfType<Controls.ShoeMark>().Select(m => m.Says).SequenceEqual([CouplerBarText.ConnectShoe, CouplerBarText.Shoe(0), CouplerBarText.ConnectShoe, CouplerBarText.ConnectShoe]), string.Join(" ", sliders.Select(s => s.Value)));
+        await Shot(new Border { Background = Look.Ground, Child = new Controls.KeyboardVolumes(big, Keyboards()) }, 843, 420, Path.Combine(shots, "volumi staffa.png"));
+        big.TakeVolumeMidi(divisions[1].Division, Ripieno.Player.Engine.Midi.EnclosureMidiBinding.None);
+        Check("volumi: tolto il collegamento, la tastiera torna al suo volume", big.VolumeShoe(divisions[1].Division) == 1f);
+        page.Close();
+        await Shot(Pages.MidiLearnBox.Content(MidiLearning.ForVolume(big, divisions[1].Division)!, _ => { }, listen: false), 640, 460, Path.Combine(shots, "volume midi.png"));
         big.RestoreVoicing(untouched);
         Check("volumi: Annulla delle impostazioni li rimette com'erano", big.Voicing.IsEmpty && divisions.All(d => big.DivisionVolume(d.Division) == 0f));
         big.SetDivisionVolume(divisions[1].Division, -4);

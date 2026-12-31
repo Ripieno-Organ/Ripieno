@@ -16,10 +16,20 @@ internal static class CouplerBarText
     // ---- The loudness of each keyboard, beside it in Impostazioni organo › Tastiere (Controls.KeyboardVolumes)
     public static string VolumesShort => L.T("Il cursore accanto a una tastiera è il suo volume, solo per questo organo. «Azzera» lo rimette a 0 dB.");
     public static string Volume => L.T("Volume");
+    public static string VolumeMidi => L.T("Clic destro sul cursore: lo collega a una staffa o a una manopola MIDI.");
     public static string VolumeReset => L.T("Azzera");
     public static string VolumeZero => L.T("Rimette questa tastiera a 0 dB, come l'ha fatta il set");
     public static string VolumesTip => L.T("Il volume di ogni divisione dell'organo: tutte le sue canne insieme, anche quando suonano da un'altra tastiera con un'unione. Vale solo per questo organo e resta salvato. Doppio clic su un cursore: torna a 0 dB.");
     public static string VolumeTip(string division) => L.F("Volume di «{0}»", division);
+    public static string GeneralVolume => L.T("Volume generale");
+
+    /// <summary>The button beside a volume with no shoe yet, and what a tap on it does (Controls.ShoeMark).</summary>
+    public static string ConnectShoe => L.T("Collega staffa");
+    public static string VolumeMidiTap => L.T("Tocca, poi muovi la staffa o la manopola MIDI che deve regolare questo volume");
+    public static string PickVolumeTip => L.T("Per i volumi tocca «Collega staffa», poi muovi la staffa vera");
+
+    /// <summary>How far open a volume's MIDI shoe is (Controls.ShoeMark): «staffa 43 %».</summary>
+    public static string Shoe(float open) => L.F("staffa {0} %", Math.Round(open * 100));
 
     /// <summary>«0 dB», «+2 dB», «−3,5 dB».</summary>
     public static string Db(double db) => db == 0 ? "0 dB" : (db > 0 ? "+" : "−") + Math.Abs(db).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " dB";

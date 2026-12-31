@@ -43,8 +43,8 @@ public sealed class DemandSample
     /// <summary>The sample's key in the package.</summary>
     internal string Key { get; }
 
-    /// <summary>Frames of the whole sample.</summary>
-    public int Frames { get; }
+    /// <summary>Frames of the whole sample (of the baked one, once the decoders bake it: <see cref="Loading.DemandSamples.Baked"/>).</summary>
+    public int Frames { get; internal set; }
 
     /// <summary>When a voice last played it (<see cref="Now"/>; far in the past = never): written by the engine's block.</summary>
     internal long LastUsed

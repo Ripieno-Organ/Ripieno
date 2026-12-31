@@ -382,6 +382,10 @@ internal sealed class SettingsPage
         var align = Check(GeneralSettings.AlignText, now.ReleaseAlignment);
         var sameLevel = Check(GeneralSettings.SameLevelText, s.SameLevelForAll, GeneralSettings.SameLevelTip);
         sameLevel.IsCheckedChanged += (_, _) => GeneralSettings.SetSameLevel(_session, sameLevel.IsChecked == true);
+        var windLanes = Check(GeneralSettings.WindLanesText, s.WindLanes, GeneralSettings.WindLanesTip);
+        windLanes.IsCheckedChanged += (_, _) => GeneralSettings.SetWindLanes(_session, windLanes.IsChecked == true);
+        var baking = Check(GeneralSettings.BakingText, s.Baking, GeneralSettings.BakingTip);
+        baking.IsCheckedChanged += (_, _) => GeneralSettings.SetBaking(_session, baking.IsChecked == true);
         var tail = Box(GeneralSettings.Tails, GeneralSettings.Tag(now.ReleaseTailMs));
         var status = Muted(GeneralSettings.AudioStatus(_session));
         var apply = Look.Classic(GeneralSettings.ApplyAudioText, primary: true, clicked: () =>
@@ -427,7 +431,7 @@ internal sealed class SettingsPage
         {
             Children =
             {
-                Note(GeneralSettings.PerOrganNote), sameLevel, align, TailBox(tail),
+                Note(GeneralSettings.PerOrganNote), sameLevel, align, windLanes, baking, TailBox(tail),
                 Beside(apply, status, 0), Beside(test, testStatus, 14), meter, live,
             },
         };
@@ -647,9 +651,9 @@ internal sealed class SettingsPage
     /// light up on them; «Dimentica» = back to the general console.
     /// </summary>
     /// <summary>The one line over the drawn console that says how to connect it: a tap or a click on a keyboard.</summary>
-    private static TextBlock PickLine() => new()
+    private static TextBlock PickLine(string? more = null) => new()
     {
-        Text = GeneralSettings.PickKeysTip, FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Look.Brass,
+        Text = GeneralSettings.PickKeysTip + (more == null ? "" : "\n" + more), FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Look.Brass,
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 8),
     };
 
@@ -676,7 +680,8 @@ internal sealed class SettingsPage
                 Heading(L.T("Tastiere di questo organo")),
                 Muted(L.T("Le tastiere di questo organo e a quale ingresso e canale è collegata ognuna: valgono solo per lui e vincono sulle impostazioni generali. Ogni modifica si salva da sola.")),
                 Muted(Controls.KeyboardVolumes.RoomFor(_session) > 0 ? Ripieno.Player.Views.CouplerBarText.VolumesShort : ""),
-                PickLine(),
+                PickLine(Ripieno.Player.Views.CouplerBarText.PickVolumeTip),
+                new Controls.GeneralVolumeRow(_session),
                 picture,
                 Beside(forget, status, 8),
             },
@@ -953,6 +958,12 @@ internal sealed class SettingsPage
                 new Border { Height = 12 }, check, Muted(SelfCheck.Tip),
             },
         };
+        // A newer Ripieno: looked for at the start or now (ProgramUpdate = owner, the question is the window's)
+        var look = Small(ProgramUpdate.LookNow, () => { if (Owner is MainWindow main) _ = main.LookForNewerNowAsync(); });
+        look.HorizontalAlignment = HorizontalAlignment.Left;
+        var lookAlways = Check(ProgramUpdate.LookLabel, s.LookForUpdates, above: 6, below: 0);
+        lookAlways.IsCheckedChanged += (_, _) => { s.LookForUpdates = lookAlways.IsChecked == true; s.Save(); };
+        right.Children.AddRange([new Border { Height = 12 }, look, lookAlways, Muted(ProgramUpdate.LookTip)]);
         // Only a Ripieno started from an AppImage has an icon of its own to keep (LinuxLauncher = owner)
         if (LinuxLauncher.Offered)
         {

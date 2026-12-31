@@ -40,9 +40,6 @@ public static class SelfCheck
     public static string Checking => L.T("Controllo Ripieno");
     public static string Copy => L.T("Copia il rapporto");
     public static string Save => L.T("Salva il rapporto");
-    public static string OpenPage => L.T("Apri la pagina delle segnalazioni");
-    /// <summary>Where a fault is told: the public code, that anybody can read; writing there needs an account.</summary>
-    public const string IssuesPage = "https://github.com/Ripieno-Organ/Ripieno/issues";
     public static string Mail => L.T("Manda per posta");
     /// <summary>The mailbox of the project for reports (user, 29 Dec 2026): the one way that needs no account on the public code.</summary>
     public const string SupportMail = "ripieno.organ@gmail.com";

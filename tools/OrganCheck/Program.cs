@@ -30,6 +30,9 @@ catch (Exception ex) when (ex is ArgumentException or FormatException)
 }
 
 if (o.Command == "confronta") return PieceCompare.Run(o.Wavs);
+if (o.Command == "confronta-campioni") return PieceCompare.RunSamples(o.Wavs);
+if (o.Command == "confronta-canne") return PipeCompare.Run(o.Wavs);
+if (o.Command == "alterna") return PieceCompare.RunAlternate(o.Wavs, o.Seconds, o.OutDir);
 
 if (o.Command == "estrai")
 {
@@ -81,6 +84,7 @@ try
     if (o.Command is "cassa") SwellCheck.Run(rig, o, report, folder);
     if (o.Command is "surround") SurroundCheck.Run(rig, o, report);
     if (o.Command is "pronte") ReadyMadeCheck.Run(rig, report, folder);
+    if (o.Command is "corsie") LaneCount.Run(rig, o, report);
     if (rig.Loaded.Demand is { } demand)
     {
         // Samples read on demand: a frame played as silence because the whole sample came late is a gap in the sound

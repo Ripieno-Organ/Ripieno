@@ -79,6 +79,18 @@ public sealed partial class SoundEngine : Model.IPipeSink, IDisposable
     public float RandomDetuneCents { get; set; } = 1f;
 
     /// <summary>
+    /// The wind's pitch on a lane for each windchest instead of on every voice (native windlane.rs): the pipes that
+    /// sound at the pitch of their samples copy them while the wind moves, as they do with the wind held. Their random
+    /// detune takes the nearest of five steps. Notes on a lane sound 0.7 ms later.
+    /// </summary>
+    public bool WindLanes
+    {
+        get => _windLanes;
+        set { _windLanes = value; _native?.WindLanes(value); }
+    }
+    private bool _windLanes;
+
+    /// <summary>
     /// Tilt of the whole organ in dB: positive lifts the highs above ~1.5 kHz and dips the lows
     /// below ~500 Hz by the same amount (GrandOrgue's tone balance, one-pole shelves); 0 = flat.
     /// </summary>

@@ -18,7 +18,6 @@ public static class OrganSoundSettings
 
     public static string Title(OrganSession session) => L.F("Suono di questo organo: {0}", session.Organ?.Name);
     public static string Hint => L.T("Valgono solo per questo organo, si sentono subito e restano salvate.");
-    public static string VolumeText => L.T("Volume");
     public static string VolumeTip => L.T("Lo stesso volume della barra in alto, uno per tutti gli organi (con «Stesso volume per tutti gli organi» spento ogni organo tiene il suo). Per un organo più forte o più piano degli altri: «Livello dell'organo»");
     /// <summary>The organ's own gain (<see cref="OrganAudio.GainDb"/>), on top of the volume: what makes one organ louder or softer than the others when the volume is one for all.</summary>
     public static string GainText => L.T("Livello dell'organo");

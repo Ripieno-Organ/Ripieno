@@ -68,8 +68,11 @@ internal static class SingleInstance
         // (from an AppImage the program's own path is inside a mount that goes away with this Ripieno: the file itself is started)
         if ((file ?? Ripieno.Player.Services.LinuxLauncher.AppImage ?? Environment.ProcessPath) is not { } exe) return;
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { AfterRestart } });
-        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        End();
     }
+
+    /// <summary>This Ripieno ends in good order for another one that takes its place; the caller has asked the user already.</summary>
+    public static void End() => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
 
     private static void AskFirstToShow(byte what)
     {

@@ -19,6 +19,10 @@ The program speaks Italian, English, French, German, Hungarian and Spanish. It i
 The Windows program (x64) is in [Releases](../../releases). There is nothing to install: unpack the zip into a folder and
 start `Ripieno.exe`; to remove it, delete the folder. Settings and working files are kept in `%LocalAppData%\Ripieno`.
 
+When a new version is out Ripieno says so and can update itself: a downloaded copy fetches the new release, checks its
+SHA-256 and keeps the previous version; a copy you built yourself is built again from the new sources, on your computer.
+You can skip a version, or turn the check off in the settings.
+
 Organ sample sets are not included: free ones are listed at the bottom of the [web site](https://ripieno-organ.github.io/Ripieno/en/#organi).
 
 ## Building
@@ -33,6 +37,10 @@ powershell -ExecutionPolicy Bypass -File tools\build-native.ps1   # audio engine
 src\Ripieno.Avalonia\Native\build-portaudio.cmd                   # PortAudio with ASIO and WASAPI
 powershell -ExecutionPolicy Bypass -File tools\publish-app.ps1    # the program, in publish\app
 ```
+
+To build a newer version later, answer «Update now» when Ripieno tells you about it, or run
+`tools\aggiorna-da-sorgenti.ps1 -Versione <number>`: it takes the sources of that version into a folder of its own, builds them and
+replaces the program in `publish\app`.
 
 If something is missing, each command stops and says what. The program is ready when the last line says "published in".
 

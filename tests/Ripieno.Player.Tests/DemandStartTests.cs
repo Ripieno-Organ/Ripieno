@@ -211,6 +211,148 @@ public sealed class DemandStartTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void An_organ_baked_while_it_is_read_is_the_organ_baked_after_the_read(bool full, bool mono)
+    {
+        if (!Baking.Available) return;
+        // 31 Dec 2026, user: «la ram deve restare la stessa, il cotto deve sostituire il non cotto subito appena
+        // generato». The loader bakes each sample as it reads it from the package (Baking.AtRead), so the original is
+        // never a part of the organ; what the pipes get must be what the baking after the read gave, to the bit, at
+        // every load: nothing of the baking is kept on the disk (user, the same day: «mai salvare in più la cache su disco»)
+        string package = MakePackage();
+        string organ = Path.Combine(_dir, "organ", "D.organ");
+        var temperament = Temperaments.All.First(t => t.Cents.Length == 12 && t.Cents.Any(c => Math.Abs(c) > 1));
+        SampleCompression How() => new(CompressionMode.Off) { CacheFolder = Cache, WholeOrganCache = true };
+        var reference = OrganLoader.Load(organ, compression: How(), fullResolution: full, mono: mono);
+        Assert.Null(reference.PackWritten);
+        Assert.NotNull(Baking.Apply(reference.Sound, temperament));
+        for (int round = 0; round < 2; round++)
+        {
+            var loaded = OrganLoader.Load(organ, OrganLoader.ReadOdf(organ), compression: How(), fullResolution: full, mono: mono, bake: temperament);
+            Assert.NotNull(loaded.Baked);
+            Assert.True(loaded.Baked.AtRead && loaded.Baked.Samples > 0, "cotto durante la lettura");
+            // (nothing of it is kept on the disk: the second load bakes again, and gives the same)
+            Assert.Empty(Directory.EnumerateFiles(Cache, "*.cott*", SearchOption.AllDirectories));
+            Assert.Equal(reference.Sound.Pipes.Length, loaded.Sound.Pipes.Length);
+            int baked = 0;
+            for (int i = 0; i < loaded.Sound.Pipes.Length; i++)
+            {
+                var (want, got) = (reference.Sound.Pipes[i], loaded.Sound.Pipes[i]);
+                Assert.Equal(want == null, got == null);
+                if (want == null || want.Live != null) continue;
+                Assert.Equal(want.Attacks.Length, got!.Attacks.Length);
+                Assert.Equal(want.Releases.Length, got.Releases.Length);
+                void Equal(SampleData a, SampleData b, string what)
+                {
+                    Assert.Equal(a.BakedCents, b.BakedCents);
+                    Assert.Equal(a.Loops, b.Loops);
+                    Assert.Equal(a.CuePoint, b.CuePoint);
+                    Assert.Equal(a.SampleRate, b.SampleRate);
+                    Assert.Equal(a.Levels, b.Levels);
+                    Same(a.Data, b.Data, what);
+                    Same(a.Low, b.Low, what + " bit bassi");
+                    if (a.BakedCents != 0f) baked++;
+                }
+                for (int k = 0; k < want.Attacks.Length; k++)
+                {
+                    Equal(want.Attacks[k].Sample, got.Attacks[k].Sample, $"giro {round} canna {i} attacco {k}");
+                    Assert.Equal(want.Attacks[k].Aligner == null, got.Attacks[k].Aligner == null);
+                }
+                for (int k = 0; k < want.Releases.Length; k++)
+                {
+                    Equal(want.Releases[k].Sample, got.Releases[k].Sample, $"giro {round} canna {i} rilascio {k}");
+                    Assert.Equal(want.Releases[k].Start, got.Releases[k].Start);
+                    Assert.Equal(want.Releases[k].Aligner == null, got.Releases[k].Aligner == null);
+                }
+            }
+            Assert.True(baked > 0, "nessun campione cotto da confrontare");
+        }
+    }
+
+    [Fact]
+    public void An_organ_read_on_demand_is_never_baked()
+    {
+        if (!Baking.Available) return;
+        // 1 Jan 2027, Cracow at home: read on demand and baked, the decoders could not bake in time what the voices
+        // asked for, and 16 559 releases were cut short. User: «limita la cottura agli organi in memoria, su richiesta
+        // la scartiamo». Asked with the baking, such an organ is loaded as it is
+        MakePackage();
+        string organ = Path.Combine(_dir, "organ", "D.organ");
+        var temperament = Temperaments.All.First(t => t.Cents.Length == 12 && t.Cents.Any(c => Math.Abs(c) > 1));
+        var loaded = OrganLoader.Load(organ, OrganLoader.ReadOdf(organ),
+            compression: new SampleCompression(CompressionMode.Off) { CacheFolder = Cache, WholeOrganCache = true, OnDemand = true }, bake: temperament);
+        Assert.Null(loaded.Baked);
+        Assert.Contains(loaded.Sound.Pipes, p => p != null && p.Attacks.Any(a => a.Sample.Demand != null));
+        Assert.All(loaded.Sound.Pipes.Where(p => p != null).SelectMany(p => p!.Attacks.Select(a => a.Sample).Concat(p.Releases.Select(r => r.Sample))),
+            sample => Assert.Equal(0f, sample.BakedCents));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void A_sample_read_on_demand_is_baked_to_the_frames_the_baking_in_memory_gives(bool full, bool mono)
+    {
+        if (!Baking.Available) return;
+        // The tuning baked into a sample read on demand (31 Dec 2026): its start and the moments from its cue point at
+        // the load, the rest by the decoders. All of it must be the sample baked whole in memory, to the bit: a voice
+        // moves from one to the other while it plays
+        string package = MakePackage();
+        using var reference = WholeOrganPack.TryOpen(package)!;
+        using var demand = new DemandSamples(WholeOrganPack.TryOpen(package)!, full, mono, 0);
+        OrganSound Organ(SampleData sample) => new()
+        {
+            Pipes = [new PipeSound { Attacks = [new AttackSection { Sample = sample }], MidiKey = 60, PitchCents = 31.5f, OwnPitchCents = 31.5f }],
+            WindchestCount = 1, WindchestTremulants = [[]],
+        };
+        int baked = 0;
+        foreach (string wav in Wavs.Keys)
+        {
+            string what = $"{wav} {(full ? 24 : 16)} bit {(mono ? "mono" : "stereo")}";
+            var start = demand.ReadStart(wav)!;
+            if (start.Demand == null) continue;
+            var memory = Organ(reference.Read(wav, full, mono)!);
+            var onDemand = Organ(start);
+            Assert.NotNull(Baking.Apply(memory, Temperaments.Original));
+            var done = Baking.Apply(onDemand, Temperaments.Original);
+            Assert.NotNull(done);
+            var (whole, sample) = (memory.Pipes[0]!.Attacks[0].Sample, onDemand.Pipes[0]!.Attacks[0].Sample);
+            Assert.True(whole.BakedCents != 0f, what + ": cotto in memoria");
+            Assert.True(sample.BakedCents == whole.BakedCents && sample.Demand != null && !ReferenceEquals(sample, start), what + ": cotto su richiesta");
+            Assert.Equal(whole.Frames, sample.Frames);
+            Assert.Equal(whole.Loops, sample.Loops);
+            Assert.Equal(whole.CuePoint, sample.CuePoint);
+            int ch = whole.Channels;
+            // The start: nearly as long as the original's, and the first frames of the whole baking
+            Assert.InRange(sample.HeadData.Length / ch, (int)(start.HeadData.Length / ch / 1.02) - 40, start.HeadData.Length / ch);
+            Same(whole.Data[..sample.HeadData.Length], sample.HeadData, what + " inizio");
+            Same(whole.Low?[..sample.HeadData.Length], sample.HeadLow, what + " bit bassi dell'inizio");
+            if (start.CueWindow != null)
+            {
+                Assert.NotNull(sample.CueWindow);
+                Assert.Equal(whole.CuePoint, sample.CueWindowStart);
+                var at = (sample.CueWindowStart * ch)..(sample.CueWindowStart * ch + sample.CueWindow.Length);
+                Assert.InRange(sample.CueWindow.Length / ch, (int)(start.CueWindow.Length / ch / 1.02) - 40, start.CueWindow.Length / ch);
+                // To the bit when the package gave the frames before the cue point that the filter reads; when the
+                // block that holds the point begins nearer than that, from where the filter no longer reads before it
+                int led = (start.CueLead?.Length ?? 0) / ch, skip = led >= DemandSamples.CueLeadFrames ? 0 : (DemandSamples.CueLeadFrames - led) * ch;
+                Same(whole.Data[at][skip..], sample.CueWindow[skip..], what + " finestra del rilascio");
+                Same(whole.Low?[at][skip..], sample.CueWindowLow?[skip..], what + " bit bassi del rilascio");
+            }
+            using (sample.Hold(giveBack: true))
+            {
+                Assert.NotNull(sample.Resident);
+                Same(whole.Data, sample.Resident.Data.ToArray(), what + " intero");
+                Same(whole.Low, LowOf(sample.Resident), what + " bit bassi dell'intero");
+            }
+            baked++;
+        }
+        Assert.True(baked >= 5, "campioni cotti su richiesta: " + baked);
+    }
+
     /// <summary>The low 8 bits of a sample decoded outside the collector's heap, as an array (null for 16-bit material).</summary>
     private static byte[]? LowOf(NativeSamples samples) => samples.HasLow ? samples.Low.ToArray() : null;
 

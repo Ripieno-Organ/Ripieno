@@ -170,9 +170,10 @@ impl Demand {
 /// What is in memory of a sample read on demand beyond its start: published by the decoders, read by the block.
 pub struct Rest {
     frames: AtomicPtr<Frames>,
-    /// Frames of `frames` that are final; `total` = the whole sample.
+    /// Frames of `frames` that are final; `total` = the whole sample (set again when the decoders are told to bake
+    /// it: `set_total`).
     available: AtomicI32,
-    total: i32,
+    total: AtomicI32,
     /// Blocks looking at `frames` right now: `publish` waits for them before the memory may be given back.
     busy: AtomicI32,
     last_used: AtomicI64,
@@ -195,7 +196,7 @@ impl Rest {
         Rest {
             frames: AtomicPtr::new(std::ptr::null_mut()),
             available: AtomicI32::new(0),
-            total,
+            total: AtomicI32::new(total),
             busy: AtomicI32::new(0),
             last_used: AtomicI64::new(i64::MIN / 2),
             owner,
@@ -239,7 +240,17 @@ impl Rest {
     }
 
     fn whole(&self) -> bool {
-        !self.frames.load(Ordering::Relaxed).is_null() && self.available.load(Ordering::Relaxed) >= self.total
+        !self.frames.load(Ordering::Relaxed).is_null() && self.available.load(Ordering::Relaxed) >= self.total()
+    }
+
+    fn total(&self) -> i32 {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    /// The whole sample is `total` frames from here on (the decoders bake it: decoders.rs, `bake`). Only while
+    /// nothing of it is published.
+    pub fn set_total(&self, total: i32) {
+        self.total.store(total, Ordering::Relaxed);
     }
 
     /// Asks the decoders for it (audio thread: nothing is allocated, nobody is waited for).
@@ -344,7 +355,7 @@ impl Audio {
         let available = rest.available.load(Ordering::SeqCst);
         if frames as *const Frames != fed.frames {
             // Only when it gives more than what is in hand: what is readable never shrinks
-            let more = available >= rest.total || (available > v.read_end && available > v.pos as i32 + 8);
+            let more = available >= rest.total() || (available > v.read_end && available > v.pos as i32 + 8);
             // SAFETY: `publish` waits for `busy` before this memory may be retired
             if !more || !unsafe { (*frames).try_acquire() } {
                 rest.busy.fetch_sub(1, Ordering::SeqCst);
@@ -359,7 +370,7 @@ impl Audio {
             v.offset = 0;
         }
         rest.busy.fetch_sub(1, Ordering::SeqCst);
-        if available >= rest.total {
+        if available >= rest.total() {
             v.read_end = v.end;
             v.pending = 0;
         } else {

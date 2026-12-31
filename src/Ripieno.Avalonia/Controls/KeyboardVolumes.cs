@@ -39,12 +39,13 @@ internal sealed class KeyboardVolumes : Panel
                 Minimum = PipeVoicing.DivisionMinDb, Maximum = PipeVoicing.DivisionMaxDb, Value = session.DivisionVolume(division), Width = SliderWidth,
                 TickFrequency = 0.5, IsSnapToTickEnabled = true, SmallChange = 0.5, LargeChange = 3,
             });
-            ToolTip.SetTip(slider, CouplerBarText.VolumeTip(organ.TitleOf(manual)) + "\n" + CouplerBarText.VolumesTip);
+            ToolTip.SetTip(slider, CouplerBarText.VolumeTip(organ.TitleOf(manual)) + "\n" + CouplerBarText.VolumesTip + "\n" + CouplerBarText.VolumeMidi);
             var says = new TextBlock
             {
                 Text = CouplerBarText.Db(slider.Value), Width = SaysWidth, FontSize = 13, FontFamily = Look.Body, Foreground = Look.Ink,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0),
             };
+            VolumeMidi.Connect(slider, session, division);
             void Keep() => session.SetDivisionVolume(division, (float)slider.Value);
             // Always in sight, lit when there is something to put back (hidden at 0 dB it looked missing: the user, 29 Dec 2026)
             var zero = MemoryBar.Key(CouplerBarText.VolumeReset, CouplerBarText.VolumeZero, () => { slider.Value = 0; Keep(); }, ZeroWidth);
@@ -52,9 +53,9 @@ internal sealed class KeyboardVolumes : Panel
             // Heard while the hand moves; written to the organ's file when it lets go
             slider.ValueChanged += (_, e) =>
             {
-                says.Text = CouplerBarText.Db(e.NewValue);
                 zero.IsEnabled = e.NewValue != 0;
                 session.SetDivisionVolume(division, (float)e.NewValue, save: false);
+                says.Text = CouplerBarText.Db(e.NewValue);
             };
             slider.AddHandler(PointerReleasedEvent, (_, _) => Keep(), RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
             slider.PointerCaptureLost += (_, _) => Keep();
@@ -62,7 +63,11 @@ internal sealed class KeyboardVolumes : Panel
             slider.DoubleTapped += (_, _) => { slider.Value = 0; Keep(); };
             var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { slider, says, zero } };
             // Its name over it, as the keyboard has its own over the keys
-            var name = new TextBlock { Text = CouplerBarText.Volume, FontSize = 14, FontFamily = Look.Body, Foreground = Look.Muted, IsHitTestVisible = false };
+            var name = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { new TextBlock { Text = CouplerBarText.Volume, FontSize = 14, FontFamily = Look.Body, Foreground = Look.Muted, VerticalAlignment = VerticalAlignment.Center }, new ShoeMark(session, division, 13, offered: true) },
+            };
             _rows.Add((manual, row, name));
             Children.Add(row);
             Children.Add(name);
@@ -86,13 +91,16 @@ internal sealed class KeyboardVolumes : Panel
         _keyboards.Arrange(new Rect(finalSize));
         var places = _keyboards.PlacesIn(finalSize);
         double left = places.Count == 0 ? 0 : places.Max(p => p.Keys.Right) + Gap;
+        // The button of the shoe as tall as a finger wants, where the keyboards are far enough apart
+        var heights = places.Select(p => p.Keys.Center.Y).Order().ToList();
+        double tall = Math.Clamp(heights.Zip(heights.Skip(1), (a, b) => b - a).DefaultIfEmpty(60).Min() - 20, 22, 32);
         foreach (var (manual, row, name) in _rows)
         {
             var at = places.FirstOrDefault(p => p.Manual == manual);
             row.IsVisible = name.IsVisible = at.Manual != null;
             if (at.Manual == null) continue;
             row.Arrange(new Rect(new Point(left, at.Keys.Center.Y - row.DesiredSize.Height / 2), row.DesiredSize));
-            name.Arrange(new Rect(new Point(left, at.Keys.Center.Y - 12 - name.DesiredSize.Height), name.DesiredSize));
+            name.Arrange(new Rect(new Point(left, at.Keys.Center.Y - 10 - tall), name.DesiredSize.WithHeight(tall)));
         }
         return finalSize;
     }

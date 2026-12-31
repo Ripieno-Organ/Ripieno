@@ -8,8 +8,8 @@ namespace Ripieno.Player.Engine.Samples;
 /// </summary>
 public sealed class SampleData
 {
-    private readonly short[] _data = [];
-    private readonly byte[]? _low;
+    private short[] _data = [];
+    private byte[]? _low;
     private volatile NativeSamples? _resident;
 
     /// <summary>
@@ -36,6 +36,16 @@ public sealed class SampleData
     /// </summary>
     public NativeSamples? Resident => _resident;
 
+    /// <summary>
+    /// Lets go of the frames: for a sample nothing plays any more (its baked copy took its place, <see cref="Sound.Baking"/>),
+    /// so that an organ is never twice in memory while it is baked (Cracow at home, 30 Dec 2026: 14 GB + 14 GB).
+    /// </summary>
+    internal void GiveUp()
+    {
+        _data = [];
+        _low = null;
+    }
+
     internal short[] HeadData => _data;
     internal byte[]? HeadLow => _low;
 
@@ -50,8 +60,22 @@ public sealed class SampleData
     internal byte[]? CueWindowLow { get; init; }
     internal int CueWindowStart { get; init; }
 
+    /// <summary>
+    /// The last frames before <see cref="CueWindow"/> (as many as could be read, <see cref="Loading.DemandSamples.CueLeadFrames"/>
+    /// at most): never played, they are what the baking's filter reads before the cue point (Sound.Baking).
+    /// Under 250 bytes a sample, how many depends on where the package's block begins: not counted in <see cref="PermanentBytes"/>.
+    /// </summary>
+    internal short[]? CueLead { get; init; }
+    internal byte[]? CueLeadLow { get; init; }
+
     public required int Channels { get; init; }
     public required int SampleRate { get; init; }
+
+    /// <summary>
+    /// The cents these frames were retuned by when the organ was loaded (Sound.Baking): the pitch its pipe is tuned to is
+    /// in the frames already, and a note is tuned only by what is left. 0 = as recorded.
+    /// </summary>
+    public float BakedCents { get; init; }
 
     /// <summary>
     /// The release tail kept as Opus (see <see cref="OpusTail"/>): <see cref="Data"/> then holds only the raw

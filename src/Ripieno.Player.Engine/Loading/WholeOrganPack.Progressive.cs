@@ -57,12 +57,28 @@ public sealed partial class WholeOrganPack
 /// frames are final. Bit-exact with <see cref="WholeOrganPack.Read"/>, which is this done in one step; the decoding
 /// itself is the native engine's (pack.rs), the same its decoders use for the samples read on demand.
 /// </summary>
+/// <summary>
+/// The buffers a thread decodes sample after sample into when the frames are only passing through (baked at once,
+/// Sound.Baking.AtRead): as long as the longest sample so far, never a part of the organ, so reading an organ to bake
+/// it leaves no holes in the memory (31 Dec 2026: Pibrac's first baked load ended 285 MB above the unbaked one).
+/// </summary>
+internal sealed class SampleScratch
+{
+    private short[] _shorts = [];
+    private byte[] _bytes = [];
+
+    public short[] Shorts(int count) => _shorts.Length >= count ? _shorts : _shorts = GC.AllocateUninitializedArray<short>(count + count / 4);
+
+    public byte[] Bytes(int count) => _bytes.Length >= count ? _bytes : _bytes = GC.AllocateUninitializedArray<byte>(count + count / 4);
+}
+
 internal sealed class ProgressiveSample
 {
     public readonly short[] Data;
     public readonly byte[]? Low;
     public readonly int Channels, Frames;
     private int _available;
+    private readonly int _count;
 
     private readonly byte[] _bytes;
     private PackSample _sample;
@@ -77,7 +93,7 @@ internal sealed class ProgressiveSample
     /// <param name="first">Where part 1 starts in <paramref name="bytes"/> when they do not start at the sample's first frame
     /// (<see cref="WholeOrganPack.ReadCueWindow"/>); <paramref name="second"/>: the same for part 2.</param>
     public ProgressiveSample(byte[] bytes, int sourceChannels, int frames, bool low, bool mono, int part1, int part2, int part3,
-        DeltaBlock.Cursor first = default, DeltaBlock.Cursor second = default, bool wholeAtOnce = false)
+        DeltaBlock.Cursor first = default, DeltaBlock.Cursor second = default, bool wholeAtOnce = false, SampleScratch? scratch = null)
     {
         _bytes = bytes;
         _first = first;
@@ -86,8 +102,10 @@ internal sealed class ProgressiveSample
         _sample = new PackSample { Channels = sourceChannels, Frames = frames, Low = low ? 1 : 0, Mono = mono ? 1 : 0, Part1 = part1, Part2 = part2, Part3 = part3 };
         Channels = sourceChannels == 2 && !mono ? 2 : 1;
         // (decoded in one step right after: nobody sees the arrays before they are full, so they are not cleared first)
-        Data = wholeAtOnce ? SampleMemory.ShortsToFill(frames * Channels) : SampleMemory.Shorts(frames * Channels);
-        Low = !low ? null : wholeAtOnce ? SampleMemory.BytesToFill(frames * Channels) : SampleMemory.Bytes(frames * Channels);
+        _count = frames * Channels;
+        // (into the caller's passing buffers, longer than the sample may be: only wholeAtOnce, they are not cleared)
+        Data = scratch != null ? scratch.Shorts(_count) : wholeAtOnce ? SampleMemory.ShortsToFill(_count) : SampleMemory.Shorts(_count);
+        Low = !low ? null : scratch != null ? scratch.Bytes(_count) : wholeAtOnce ? SampleMemory.BytesToFill(_count) : SampleMemory.Bytes(_count);
     }
 
     /// <summary>Decodes about <paramref name="frames"/> more frames (rounded down to 64, or to the end); true when the sample is whole.</summary>
@@ -102,7 +120,7 @@ internal sealed class ProgressiveSample
         fixed (byte* low = Low)
         fixed (PackSample* sample = &_sample)
         fixed (DeltaBlock.Cursor* first = &_first, second = &_second)
-            DeltaBlock.Check(Sound.NativeAudio.ripieno_pack_split(bytes, Math.Min(_bytes.Length, _sample.Part1 + _sample.Part2 + _sample.Part3), sample, first, second, from, to, data, low, Data.Length));
+            DeltaBlock.Check(Sound.NativeAudio.ripieno_pack_split(bytes, Math.Min(_bytes.Length, _sample.Part1 + _sample.Part2 + _sample.Part3), sample, first, second, from, to, data, low, _count));
         _available = to;
         return Done;
     }

@@ -27,6 +27,7 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::bake;
 use crate::demand::{Demand, Frames, Rest, now_ms};
 use crate::pack::{self, Cursor, Plain, Split, Wrong};
 
@@ -94,9 +95,39 @@ struct Job {
     low: bool,
     /// Channels of what is decoded.
     channels: usize,
+    /// The sample is baked as it is decoded: `frames`, `available` and `total` are then of the baked sample.
+    baker: Option<Baker>,
+    /// Bytes the baker holds of the sample as the package gives it, counted as taken until the job ends.
+    borrowed: i64,
 }
 
 unsafe impl Send for Job {}
+
+/// What a job keeps to bake its sample a piece at a time (bake.rs, the owner of the filter): the frames decoded so
+/// far, as the package gives them, until the last of them is baked.
+struct Baker {
+    plan: bake::Plan,
+    stream: bake::Stream,
+    data: Vec<i16>,
+    low: Vec<u8>,
+    decoded: usize,
+    /// Frames of the sample as the package holds it.
+    frames: usize,
+}
+
+impl Baker {
+    /// None when the PC has no memory for the frames to decode.
+    fn new(plan: bake::Plan, frames: usize, channels: usize, low: bool) -> Option<Baker> {
+        let (mut data, mut lo) = (Vec::new(), Vec::new());
+        data.try_reserve_exact(frames * channels).ok()?;
+        data.resize(frames * channels, 0);
+        if low {
+            lo.try_reserve_exact(frames * channels).ok()?;
+            lo.resize(frames * channels, 0);
+        }
+        Some(Baker { plan, stream: bake::Stream::new(), data, low: lo, decoded: 0, frames })
+    }
+}
 
 impl Job {
     fn done(&self) -> bool {
@@ -113,8 +144,6 @@ impl Job {
         if self.done() {
             return Ok(true);
         }
-        let from = self.available;
-        let to = if frames >= self.total - from { self.total } else { self.total.min(from + (frames / 64 * 64).max(64)) };
         let len = self.total * self.channels;
         // SAFETY: the memory is `len` samples long, and only this job (under the sample's lock) writes it; the
         // block reads no frame before it is published
@@ -122,16 +151,42 @@ impl Job {
             let f = &*self.frames;
             (std::slice::from_raw_parts_mut(f.data, len), if self.low { std::slice::from_raw_parts_mut(f.low, len) } else { &mut [][..] })
         };
-        pack::split_step(&self.bytes, &self.split, &mut self.first, &mut self.second, from, to, data, low)?;
-        self.available = to;
+        let next = |from: usize, total: usize| if frames >= total - from { total } else { total.min(from + (frames / 64 * 64).max(64)) };
+        if let Some(b) = self.baker.as_mut() {
+            // Decoded as the package holds it, then baked as far as those frames reach
+            let (from, to) = (b.decoded, next(b.decoded, b.frames));
+            pack::split_step(&self.bytes, &self.split, &mut self.first, &mut self.second, from, to, &mut b.data, &mut b.low)?;
+            b.decoded = to;
+            // As many baked frames as were asked for, and as many again: what the decoding left behind is caught up
+            // with, never a whole loop's turns in one go
+            self.baked(Some(low).filter(|_| self.low), frames.saturating_mul(2).max(128))?;
+        } else {
+            let to = next(self.available, self.total);
+            pack::split_step(&self.bytes, &self.split, &mut self.first, &mut self.second, self.available, to, data, low)?;
+            self.available = to;
+        }
         if self.done() {
             self.bytes = Vec::new();
+            self.baker = None;
         }
         Ok(self.done())
+    }
+
+    /// Bakes what the frames decoded so far allow into the job's memory (`low`: its low bits, for a 24-bit job).
+    fn baked(&mut self, low: Option<&mut [u8]>, most: usize) -> Result<(), Wrong> {
+        let Some(b) = self.baker.as_mut() else { return Ok(()) };
+        // SAFETY: as in `step`
+        let data = unsafe { std::slice::from_raw_parts_mut((*self.frames).data, self.total * self.channels) };
+        let before = self.available;
+        self.available = b.stream.advance_by(&b.plan, &b.data, low.is_some().then_some(&b.low[..]), self.channels, b.decoded, data, low, most);
+        // Every frame decoded, frames still to bake and none made: the plan is not of this sample
+        if b.decoded >= b.frames && self.available < self.total && self.available == before { Err(Wrong::Damaged) } else { Ok(()) }
     }
 }
 
 struct State {
+    /// How the sample is baked while it is decoded (`Decoders::bake`); None = published as the package holds it.
+    plan: Option<bake::Plan>,
     job: Option<Job>,
     /// The whole sample decoded; null while only its start is in memory.
     resident: *mut Frames,
@@ -347,7 +402,12 @@ pub struct Decoders {
     told_free: AtomicI64,
     since_told: AtomicI64,
     /// For `hold` and `serve_now`, which run on the caller's threads.
-    reader: Mutex<Reader>,
+    /// The readers of who decodes on its own thread (`hold`, `serve_now`): one each while it decodes, so that the
+    /// analyses of the load, which hold many samples at once, do not wait in a row for one another (31 Dec 2026:
+    /// with the baking each waited seven times as long).
+    readers: Mutex<Vec<Reader>>,
+    /// One caller of `serve_now` at a time.
+    serving: Mutex<()>,
     /// The samples to read from the package ahead of the keys, and the wake-up of the thread that reads them.
     soon: Mutex<Vec<Arc<Sample>>>,
     soon_wake: Condvar,
@@ -390,7 +450,8 @@ impl Decoders {
             housekeeping: Mutex::new(i64::MIN / 2),
             told_free: AtomicI64::new(i64::MAX / 4),
             since_told: AtomicI64::new(0),
-            reader: Mutex::default(),
+            readers: Mutex::default(),
+            serving: Mutex::default(),
             soon: Mutex::default(),
             soon_wake: Condvar::new(),
             n: Counters::default(),
@@ -415,7 +476,7 @@ impl Decoders {
             rest: rest.clone(),
             channels,
             priority: AtomicU64::new(f64::MAX.to_bits()),
-            state: Mutex::new(State { job: None, resident: std::ptr::null_mut(), resident_bytes: 0 }),
+            state: Mutex::new(State { plan: None, job: None, resident: std::ptr::null_mut(), resident_bytes: 0 }),
             queued: AtomicBool::new(false),
             prepared: AtomicBool::new(false),
             held: AtomicBool::new(false),
@@ -429,6 +490,33 @@ impl Decoders {
             soon: AtomicBool::new(false),
         }));
         (id, rest)
+    }
+
+    /// From here on sample `id` is baked by `plan` while it is decoded (bake.rs): what is published of it, and held
+    /// for the analyses, are the baked frames, as many as the plan says. What was decoded of it goes back first.
+    /// False when it cannot be (an analysis holds it as it was, the plan is not of this sample).
+    pub fn bake(&self, id: i32, plan: bake::Plan) -> bool {
+        let Some(s) = self.sample(id) else { return false };
+        if plan.source_frames != s.place.frames || plan.frames <= 0 || !(1..=2).contains(&s.channels) {
+            return false;
+        }
+        let mut state = s.state.lock().unwrap_or_else(|e| e.into_inner());
+        if s.holds.load(Ordering::Acquire) != 0 {
+            return false;
+        }
+        self.abandon(&s, &mut state);
+        if !state.resident.is_null() {
+            let frames = std::mem::replace(&mut state.resident, std::ptr::null_mut());
+            s.whole.store(false, Ordering::Release);
+            s.rest.publish(std::ptr::null_mut(), 0);
+            unsafe { Frames::retire(frames) };
+            self.gave(state.resident_bytes);
+            self.n.resident_bytes.fetch_sub(state.resident_bytes, Ordering::Relaxed);
+            state.resident_bytes = 0;
+        }
+        state.plan = Some(plan);
+        s.rest.set_total(plan.frames);
+        true
     }
 
     fn sample(&self, id: i32) -> Option<Arc<Sample>> {
@@ -619,19 +707,33 @@ impl Decoders {
     }
 
     /// Offline rendering: every sample the block asked for is decoded now, on the caller's thread (the start in
-    /// memory would be used up before a decoder could answer).
+    /// memory would be used up before a decoder could answer). One caller at a time, and the others wait for it:
+    /// with several engines on one organ (RipienoCheck `pipes`) the first to look takes what all of them asked, and
+    /// an engine that went on rendering meanwhile used its start up (31 Dec 2026, seen once the decoders bake: 2
+    /// million frames of notes held on their start, pitches read 40 cents off).
     pub fn serve_now(&self) {
+        let _one = self.serving.lock().unwrap_or_else(|e| e.into_inner());
+        let mut reader = self.reader();
         while let Some((id, want, _)) = self.demand.take() {
             if want == crate::demand::WANT_SOON {
                 continue;
             }
             let Some(s) = self.sample(id) else { continue };
             self.n.requested.fetch_add(1, Ordering::Relaxed);
-            let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
             if self.decode(&s, false, &mut reader).is_err() {
                 self.n.failed.fetch_add(1, Ordering::Relaxed);
             }
         }
+        self.keep(reader);
+    }
+
+    /// A reader for a decoding on the caller's thread; `keep` gives it back with its files open.
+    fn reader(&self) -> Reader {
+        self.readers.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default()
+    }
+
+    fn keep(&self, reader: Reader) {
+        self.readers.lock().unwrap_or_else(|e| e.into_inner()).push(reader);
     }
 
     // --- decoding ---
@@ -711,7 +813,7 @@ impl Decoders {
     }
 
     /// Reads the sample's bytes and makes the memory it will keep; None when the package does not hold it readable.
-    fn open(&self, s: &Sample, reader: &mut Reader) -> Result<Option<Job>, Wrong> {
+    fn open(&self, s: &Sample, plan: Option<bake::Plan>, reader: &mut Reader) -> Result<Option<Job>, Wrong> {
         let p = &s.place;
         let full = self.whole_full.load(Ordering::Relaxed);
         if p.layout != 1 && p.layout != 2 {
@@ -731,6 +833,15 @@ impl Decoders {
         self.n.reads.fetch_add(1, Ordering::Relaxed);
         self.n.read_nanos.fetch_add(read, Ordering::Relaxed);
         self.n.read_max_nanos.fetch_max(read, Ordering::Relaxed);
+        // Baked while decoded: the memory kept is the baked sample's, the frames of the package are the job's until then
+        let mut baker = match plan {
+            Some(plan) if (1..=2).contains(&s.channels) && plan.source_frames.max(0) as usize == total && plan.frames > 0 => {
+                Some(Baker::new(plan, total, s.channels, low).ok_or(Wrong::NoMemory)?)
+            }
+            Some(_) => return Err(Wrong::Damaged),
+            None => None,
+        };
+        let (source, total) = (total, baker.as_ref().map_or(total, |b| b.plan.frames as usize));
         let len = total * s.channels;
         let t0 = Instant::now();
         let frames = Frames::new(len, low);
@@ -738,21 +849,34 @@ impl Decoders {
         if frames.is_null() {
             return Err(Wrong::NoMemory);
         }
-        let mut job = Job { frames, bytes, split, first: Cursor::default(), second: Cursor::default(), available: 0, total, low, channels: s.channels };
-        self.took(job.memory());
-        if p.layout == 2 {
+        let plain_now = p.layout == 2;
+        let mut job = Job { frames, bytes, split, first: Cursor::default(), second: Cursor::default(), available: 0, total, low, channels: s.channels, baker: None, borrowed: 0 };
+        job.borrowed = baker.as_ref().map_or(0, |b| (b.data.len() * 2 + b.low.len()) as i64);
+        self.took(job.memory() + job.borrowed);
+        if plain_now {
             // Channel after channel: nothing of the second channel before the whole first one, so all at once
             // SAFETY: just made, `len` samples long, nobody else knows it yet
             let (data, lo) = unsafe {
                 (std::slice::from_raw_parts_mut((*frames).data, len.max(1)), if low { std::slice::from_raw_parts_mut((*frames).low, len.max(1)) } else { &mut [][..] })
             };
-            if let Err(e) = pack::plain(&job.bytes, &plain, data, lo) {
-                self.gave(job.memory());
+            let done = match baker.take() {
+                Some(mut b) => pack::plain(&job.bytes, &plain, &mut b.data, &mut b.low).and_then(|_| {
+                    b.decoded = source;
+                    job.baker = Some(b);
+                    job.baked(Some(lo).filter(|_| low), usize::MAX)
+                }),
+                None => pack::plain(&job.bytes, &plain, data, lo).map(|_| job.available = total),
+            };
+            if let Err(e) = done {
+                self.gave(job.memory() + job.borrowed);
                 unsafe { Frames::retire(frames) };
                 return Err(e);
             }
-            job.available = total;
             job.bytes = Vec::new();
+            job.baker = None;
+            self.gave(std::mem::take(&mut job.borrowed));
+        } else {
+            job.baker = baker;
         }
         Ok(Some(job))
     }
@@ -762,8 +886,9 @@ impl Decoders {
         let Some(job) = state.job.take() else { return };
         state.resident = job.frames;
         state.resident_bytes = job.memory();
+        self.gave(job.borrowed);
         s.whole_low.store(job.low, Ordering::Release);
-        s.rest.publish(job.frames, s.place.frames);
+        s.rest.publish(job.frames, job.total as i32);
         s.whole.store(true, Ordering::Release);
         s.grown.store(0, Ordering::Release);
         self.n.resident_bytes.fetch_add(state.resident_bytes, Ordering::Relaxed);
@@ -776,7 +901,7 @@ impl Decoders {
         // The block is told first: only then may the memory go
         s.rest.publish(std::ptr::null_mut(), 0);
         s.grown.store(0, Ordering::Release);
-        self.gave(job.memory());
+        self.gave(job.memory() + job.borrowed);
         unsafe { Frames::retire(job.frames) };
     }
 
@@ -826,19 +951,19 @@ impl Decoders {
 
     fn decode_locked(&self, s: &Sample, state: &mut State, between_blocks: bool, reader: &mut Reader) -> Result<bool, Wrong> {
         if state.job.is_none() {
-            let Some(job) = self.open(s, reader)? else { return Ok(false) };
+            let Some(job) = self.open(s, state.plan, reader)? else { return Ok(false) };
             s.rest.publish(job.frames, job.available as i32);
             state.job = Some(job);
         }
         let job = state.job.as_mut().unwrap();
         if between_blocks {
             // Stopped half way (the organ is being unloaded): not whole, so not resident
-            if !self.step_between_blocks(s, job, job.total, false)? {
+            if !self.step_between_blocks(s, job, usize::MAX, false)? {
                 return Ok(false);
             }
         } else {
             let t0 = Instant::now();
-            job.step(job.total)?;
+            job.step(usize::MAX)?;
             self.n.decode_nanos.fetch_add(t0.elapsed().as_nanos() as i64, Ordering::Relaxed);
         }
         self.complete(s, state);
@@ -867,7 +992,7 @@ impl Decoders {
                 self.wait_gap(8);
                 return Ok(false);
             }
-            let Some(job) = self.open(s, reader)? else { return Ok(true) };
+            let Some(job) = self.open(s, state.plan, reader)? else { return Ok(true) };
             s.rest.publish(job.frames, job.available as i32);
             state.job = Some(job);
         }
@@ -957,8 +1082,10 @@ impl Decoders {
         let s = self.sample(id).ok_or(Wrong::Damaged)?;
         s.holds.fetch_add(1, Ordering::AcqRel);
         let mine = {
-            let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
-            match self.decode(&s, false, &mut reader) {
+            let mut reader = self.reader();
+            let done = self.decode(&s, false, &mut reader);
+            self.keep(reader);
+            match done {
                 Ok(mine) => mine,
                 Err(Wrong::NoMemory) => {
                     // Nothing is held, or the sample could never be given back again
@@ -977,7 +1104,8 @@ impl Decoders {
         }
         // SAFETY: resident, and not given back while it is held
         let (data, low) = unsafe { ((*state.resident).data, (*state.resident).low) };
-        Ok((mine, data, low, s.place.frames.max(0) as usize * s.channels))
+        let frames = state.plan.map_or(s.place.frames, |p| p.frames);
+        Ok((mine, data, low, frames.max(0) as usize * s.channels))
     }
 
     /// `mine`: `hold` decoded it; then it goes back to its start at once when no voice played it since `since`
@@ -1336,6 +1464,70 @@ mod tests {
         assert_eq!(n.resident_bytes, 200_000);
         d.close();
         assert_eq!(d.numbers().resident_bytes, 0);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// A sample the decoders are told to bake comes out, a piece at a time between the blocks or all at once for an
+    /// analysis, as the sample baked whole (bake.rs); one decoded before it was told goes back and is baked too.
+    #[test]
+    fn a_sample_to_bake_is_published_baked_as_the_whole_baking_gives_it() {
+        crate::engine_tests::init_table();
+        let (d, all, rests, path) = organ("baked", 100_000, 3, 0);
+        let plans: Vec<bake::Plan> = [31.0, -80.0].iter().map(|c| bake::Plan::new(100_000, Some((60_000, 99_000)), *c).unwrap()).collect();
+        // Decoded as it is, then told: what is in memory goes back
+        assert_eq!(held(&d, 1), all[1]);
+        d.unhold(1, false, false, 0);
+        assert!(d.state(1) & 1 != 0);
+        assert!(d.bake(0, plans[0]) && d.bake(1, plans[1]));
+        assert_eq!(d.state(1) & 1, 0);
+        assert!(!d.bake(2, bake::Plan::new(90_000, None, 5.0).unwrap()), "a plan of another sample");
+        d.start(&[0.0, 1.0, 2.0], Start { threads: 2, slowdown: 1.0, ahead: false });
+        rests[0].touch(now_ms());
+        d.ask(0, crate::demand::WANT_HELD, 0.3);
+        assert!(wait_for(|| {
+            rests[0].touch(now_ms());
+            d.state(0) & 1 != 0
+        }));
+        for (id, plan) in plans.iter().enumerate() {
+            let mut whole = vec![0i16; plan.frames as usize];
+            assert!(bake::bake(plan, &all[id], None, 1, &mut whole, None));
+            assert!(held(&d, id as i32) == whole, "sample {id}");
+            d.unhold(id as i32, false, false, 0);
+        }
+        assert_eq!(held(&d, 2), all[2]);
+        d.unhold(2, false, false, 0);
+        assert_eq!(d.numbers().resident_bytes, 2 * (plans[0].frames + plans[1].frames) as i64 + 200_000);
+        d.close();
+        assert_eq!(d.numbers().resident_bytes, 0);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// What decoding a sample costs with and without the baking, on this thread, against the baking alone:
+    /// `cargo test --release decode_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn decode_cost() {
+        crate::engine_tests::init_table();
+        let (frames, count) = (200_000usize, 40usize);
+        let (d, all, _, path) = organ("cost", frames, 2 * count, 0);
+        let plan = bake::Plan::new(frames as i32, Some((60_000, 150_000)), 23.0).unwrap();
+        for id in count..2 * count {
+            assert!(d.bake(id as i32, plan));
+        }
+        for (name, range) in [("plain", 0..count), ("baked", count..2 * count)] {
+            let t = Instant::now();
+            for id in range {
+                d.hold(id as i32).unwrap();
+            }
+            println!("{name}: {:.1} ns a source frame", t.elapsed().as_nanos() as f64 / (frames * count) as f64);
+        }
+        let mut out = vec![0i16; plan.frames as usize];
+        let t = Instant::now();
+        for sample in &all[..count] {
+            assert!(bake::bake(&plan, sample, None, 1, &mut out, None));
+        }
+        println!("the baking alone: {:.1} ns a source frame", t.elapsed().as_nanos() as f64 / (frames * count) as f64);
+        d.close();
         let _ = std::fs::remove_file(path);
     }
 

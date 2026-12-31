@@ -7,6 +7,7 @@
 #![cfg_attr(all(target_arch = "arm", target_os = "android"), feature(stdarch_arm_neon_intrinsics))]
 
 mod back;
+mod bake;
 mod card;
 mod console;
 mod crew;
@@ -17,6 +18,8 @@ mod engine;
 mod engine_tests;
 mod governor;
 mod keys;
+#[cfg(test)]
+mod lane_trial;
 mod lock;
 mod midi;
 mod mixer;
@@ -30,6 +33,7 @@ mod signal;
 mod stretch;
 mod synth;
 mod voice;
+mod windlane;
 mod wind;
 
 use std::sync::OnceLock;
@@ -351,6 +355,71 @@ pub unsafe extern "C" fn ripieno_engine_key(engine: *const engine::Engine, kind:
 pub unsafe extern "C" fn ripieno_engine_reserve(engine: *const engine::Engine, frames: i32) {
     if !engine.is_null() {
         unsafe { (*engine).set_reserve(frames.max(0) as u32) }
+    }
+}
+
+/// 1: this library reckons a note's pitch from what its sample was baked by (`SampleDesc::baked_cents`, keys.rs). A caller
+/// bakes only when this answers; an older library has no such function, and would play baked samples out of tune.
+#[unsafe(no_mangle)]
+pub extern "C" fn ripieno_audio_bakes() -> i32 {
+    1
+}
+
+/// How a sample of `frames` frames with the loop `loop_start..=loop_end` (-1 = none) is baked `cents` sharper (bake.rs).
+/// 0 when there is nothing to bake.
+///
+/// # Safety
+/// `plan` must point to a `bake::Plan`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_bake_plan(frames: i32, loop_start: i32, loop_end: i32, cents: f64, plan: *mut bake::Plan) -> i32 {
+    match bake::Plan::new(frames, (loop_start >= 0).then_some((loop_start, loop_end)), cents) {
+        Some(p) if !plan.is_null() => {
+            unsafe { *plan = p };
+            1
+        }
+        _ => 0,
+    }
+}
+
+/// Where frame `at` of the source (a cue point, the start of a release) is in the sample baked by `plan`.
+///
+/// # Safety
+/// `plan` must point to a plan made by `ripieno_bake_plan`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_bake_place(plan: *const bake::Plan, at: i32) -> i32 {
+    if plan.is_null() { at } else { unsafe { (*plan).place(at) } }
+}
+
+/// Bakes a sample by `plan`: `data` (interleaved, the plan's source frames, `low` null or as long) into `out` (the
+/// plan's frames; `out_low` as `low`). 0 when it could not: `out` is then not to be played.
+///
+/// # Safety
+/// The four buffers must hold what the plan says for `channels` channels.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_bake(plan: *const bake::Plan, data: *const i16, low: *const u8, channels: i32, out: *mut i16, out_low: *mut u8) -> i32 {
+    if plan.is_null() || data.is_null() || out.is_null() || !(1..=2).contains(&channels) || low.is_null() != out_low.is_null() {
+        return 0;
+    }
+    let (plan, channels) = (unsafe { &*plan }, channels as usize);
+    if plan.source_frames <= 0 || plan.frames <= 0 {
+        return 0;
+    }
+    let (from, to) = (plan.source_frames as usize * channels, plan.frames as usize * channels);
+    unsafe {
+        let low_in = (!low.is_null()).then(|| std::slice::from_raw_parts(low, from));
+        let low_out = (!out_low.is_null()).then(|| std::slice::from_raw_parts_mut(out_low, to));
+        bake::bake(plan, std::slice::from_raw_parts(data, from), low_in, channels, std::slice::from_raw_parts_mut(out, to), low_out) as i32
+    }
+}
+
+/// Whether the notes from here on may share a wind lane (windlane.rs): the wind's pitch on the lane, the voices copy.
+///
+/// # Safety
+/// `engine` must come from `ripieno_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_engine_wind_lanes(engine: *const engine::Engine, on: i32) {
+    if !engine.is_null() {
+        unsafe { (*engine).set_wind_lanes(on != 0) }
     }
 }
 
@@ -1395,6 +1464,58 @@ pub unsafe extern "C" fn ripieno_decoders_add(decoders: *const decoders::Decoder
     let (id, made) = unsafe { (*decoders).add(*place) };
     unsafe { *rest = std::sync::Arc::into_raw(made) };
     id
+}
+
+/// Bakes by `plan` the start of a sample: `have` frames of its source in `data` (`low` null or as long) into `out`
+/// (`out_low` as `low`), which have room for `room` frames. Returns the baked frames made: the first of the whole
+/// baking, bit for bit.
+///
+/// # Safety
+/// The buffers must hold what is said for `channels` channels.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_bake_start(plan: *const bake::Plan, data: *const i16, low: *const u8, channels: i32, have: i32, out: *mut i16, out_low: *mut u8, room: i32) -> i32 {
+    if plan.is_null() || data.is_null() || out.is_null() || !(1..=2).contains(&channels) || low.is_null() != out_low.is_null() || have <= 0 || room <= 0 {
+        return 0;
+    }
+    let (plan, channels) = (unsafe { &*plan }, channels as usize);
+    let (from, to) = (have as usize * channels, room as usize * channels);
+    unsafe {
+        let low_in = (!low.is_null()).then(|| std::slice::from_raw_parts(low, from));
+        let low_out = (!out_low.is_null()).then(|| std::slice::from_raw_parts_mut(out_low, to));
+        bake::Stream::new().advance(plan, std::slice::from_raw_parts(data, from), low_in, channels, have as usize, std::slice::from_raw_parts_mut(out, to), low_out) as i32
+    }
+}
+
+/// Bakes by `plan` a stretch past the loop: `count` frames of the source from its frame `first` in `data` into
+/// `out` (room for `room` frames), from baked frame `from` on (`bake::part`). Returns the baked frames made.
+///
+/// # Safety
+/// The buffers must hold what is said for `channels` channels.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_bake_part(plan: *const bake::Plan, data: *const i16, low: *const u8, channels: i32, first: i32, count: i32, from: i32, out: *mut i16, out_low: *mut u8, room: i32) -> i32 {
+    if plan.is_null() || data.is_null() || out.is_null() || !(1..=2).contains(&channels) || low.is_null() != out_low.is_null() || count <= 0 || room <= 0 || first < 0 || from < 0 {
+        return 0;
+    }
+    let (plan, channels) = (unsafe { &*plan }, channels as usize);
+    let (source, to) = (count as usize * channels, room as usize * channels);
+    unsafe {
+        let low_in = (!low.is_null()).then(|| std::slice::from_raw_parts(low, source));
+        let low_out = (!out_low.is_null()).then(|| std::slice::from_raw_parts_mut(out_low, to));
+        bake::part(plan, std::slice::from_raw_parts(data, source), low_in, channels, first as usize, from as usize, std::slice::from_raw_parts_mut(out, to), low_out) as i32
+    }
+}
+
+/// From here on sample `id` is baked by `plan` (`ripieno_bake_plan`) while the decoders decode it: its frames in
+/// memory, and its length, are the baked sample's. 0 when it cannot be.
+///
+/// # Safety
+/// `decoders` must come from `ripieno_decoders_new`, `plan` point to a plan.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripieno_decoders_bake(decoders: *const decoders::Decoders, id: i32, plan: *const bake::Plan) -> i32 {
+    match (unsafe { decoders.as_ref() }, unsafe { plan.as_ref() }) {
+        (Some(decoders), Some(plan)) => decoders.bake(id, *plan) as i32,
+        _ => 0,
+    }
 }
 
 /// Starts `threads` decoders; `priorities` (one for each sample, by number) orders the decoding ahead of play,

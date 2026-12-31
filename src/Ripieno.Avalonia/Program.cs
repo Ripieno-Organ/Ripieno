@@ -18,6 +18,8 @@ internal static class Program
             if (missing.Count > 0) Console.Error.WriteLine("Ripieno: librerie native che non si caricano: " + string.Join(", ", missing));
             return missing.Count > 0 ? 4 : 0;
         }
+        // The newer Ripieno, started by the old one, puts itself in its place: UpdateInstall, no window
+        if (args.Contains(Ripieno.Player.Services.UpdateInstall.Argument)) return Ripieno.Player.Services.UpdateInstall.Run(args);
         // «Sistema l'archivio» from the command line (dry run unless --davvero): ArchiveTidy, no window
         if (args.Contains("--sistema-archivio")) return Ripieno.Player.Services.ArchiveTidy.Run(args);
         // Ripieno's own C++ runtime before any native library asks Windows for it (24 Nov 2026: Windows' old one broke the OCR)
@@ -37,7 +39,7 @@ internal static class Program
         // One Ripieno at a time: a second start brings the running one to the front and ends here
         if (!SingleInstance.IsToolRun(args) && !SingleInstance.TryBecomeFirst(args)) return 0;
         // The user's own Ripieno leaves a mark while it runs: found again at the next start, it closed by itself
-        if (!SingleInstance.IsToolRun(args)) Ripieno.Player.Services.LastSession.Begin();
+        if (!SingleInstance.IsToolRun(args)) { Ripieno.Player.Services.LastSession.Begin(); Ripieno.Player.Services.ScoreCopies.Begin(); }
         int code = BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         Ripieno.Player.Services.LastSession.End();
         return code;

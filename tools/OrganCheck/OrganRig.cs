@@ -58,7 +58,8 @@ internal sealed class OrganRig
             Console.WriteLine($"  {pct}% · {p.FilesDone}/{p.FilesTotal} file · {p.BytesLoaded / 1048576} MB");
         });
         double beforeLoad = clock.Elapsed.TotalSeconds;
-        var loaded = OrganLoader.Load(o.OrganPath, odf, progress, default, o.Bits >= 24, o.Mono, compression, leftOut, farMicrophone: o.FarMicrophone && !(o.Command == "microfoni" && plan != null));
+        var loaded = OrganLoader.Load(o.OrganPath, odf, progress, default, o.Bits >= 24, o.Mono, compression, leftOut, farMicrophone: o.FarMicrophone && !(o.Command == "microfoni" && plan != null),
+            bake: o.Bake ? Temperaments.ByName(o.Temperament) : null);
         double loadSeconds = clock.Elapsed.TotalSeconds - beforeLoad;
         loaded.AnalysisTask.Wait();
         clock.Stop();
@@ -110,6 +111,8 @@ internal sealed class OrganRig
             !loaded.Sound.OwnBlower ? "- Motore: il set non ne ha uno, c'è quello sintetico di Ripieno (suona se acceso in Impostazioni)" : "- Motore: quello del set",
             loaded.Sound.Wind is { } ownWind ? "- Vento: quello dell'organo (i suoi compartimenti); " + ownWind.Describe()
                 : loaded.Odf.Wind != null ? "- Vento: classico; l'organo porta i suoi dati ma nessun compartimento che cala alimenta canne" : "- Vento: classico (l'organo non porta i suoi dati)",
+            loaded.Baked is { } baked ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"- Cottura dell'accordatura «{Temperaments.ByName(o.Temperament).Name}»: {baked.Samples} campioni cotti di {baked.Asked} che non erano all'altezza della loro canna, in {baked.Seconds:0.00} s{(baked.AtRead ? " di lavoro dei fili dentro la lettura" : "")}; in memoria {baked.BytesBefore / 1048576:N0} -> {baked.BytesAfter / 1048576:N0} MB")
+                : o.Bake ? "- Cottura: chiesta, non fatta (l'organo è letto su richiesta, dove non si cuoce; oppure la libreria del motore non la sa fare, o la cache si sta scrivendo ora: al prossimo caricamento)" : "- Cottura: non chiesta",
             $"- File mancanti {loaded.MissingFiles.Count}, illeggibili {loaded.BrokenFiles.Count}, avvisi del file organo {loaded.Warnings.Count}",
             $"- Analisi del set: {loaded.Analysis?.ToString() ?? "non fatta"}",
             !rig.FullOrganLevel.Measured ? "- Livello: non misurato (nessun suono)"
@@ -162,12 +165,13 @@ internal sealed class OrganRig
     /// <summary>An engine set as the player sets it for this organ, minus the random detune (measures must repeat).</summary>
     public SoundEngine NewEngine(int mixThreads = 1, QualityMode quality = QualityMode.Exact)
     {
-        var engine = new SoundEngine(Rate) { MixThreads = mixThreads, RandomDetuneCents = 0 };
+        var engine = new SoundEngine(Rate) { MixThreads = mixThreads, RandomDetuneCents = _options.DetuneCents };
         engine.Quality = quality;
         engine.Polyphase = _options.Filter > 4;
         engine.FineFilter = _options.Filter > 16;
         engine.FinestFilter = _options.Filter > 32;
         if (_options.StillWind) engine.Wind.Enabled = false;
+        engine.WindLanes = _options.WindLanes;
         if (_options.VolumeDb is { } volume) engine.MasterGain = (float)Math.Pow(10, volume / 20);
         if (_options.Level) engine.OrganGain = (float)Math.Pow(10, LevelTrimDb / 20);
         engine.SetTemperament(Temperaments.ByName(_options.Temperament));

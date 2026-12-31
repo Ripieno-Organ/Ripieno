@@ -11,6 +11,7 @@ namespace Ripieno.Player.Ui.Tests;
 /// The home page's work on organs, shared by the WPF and the Avalonia program (19 Nov 2026): order by hand, the bin,
 /// what «Carica nuovo organo» loads at once. Files only in a temporary folder.
 /// </summary>
+[Collection("Repertori")]   // one after the other: OrganVariants.Compositions is one for all, and its list changed under who was reading it (30 Dec 2026)
 public sealed class HomeOrganActionsTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "RipienoHomeTests-" + Guid.NewGuid().ToString("N"));
@@ -154,6 +155,46 @@ public sealed class HomeOrganActionsTests : IDisposable
             if (answer != 1) Assert.Equal(answer == 0 ? CacheKind.Samples : CacheKind.FourierFaithful, settings.LoadFor(samples).Sound);
         }
         finally { (PlayerSettings.ReadOnly, LibraryPrefs.ReadOnly) = (was, prefsWas); }
+    }
+
+    /// <summary>
+    /// The baked samples 0.9.265-0.9.269 kept among the organ's measures (.cottura, as big as the organ in memory; since
+    /// 0.9.270 nothing of the baking is kept, and a load deletes them): counted with the measures, and gone with the
+    /// organ, while another organ's stay.
+    /// </summary>
+    [Fact]
+    public async Task The_baked_samples_go_with_the_binned_organ()
+    {
+        string cache = Path.Combine(_dir, "Pibrac" + WholeOrganPack.Extension), other = Path.Combine(_dir, "Serina" + WholeOrganPack.Extension);
+        // As a load leaves them, in the work folder; names of this test alone, taken away at the end whatever happens
+        var opened = new List<string>();
+        string[] Baked(string package)
+        {
+            File.WriteAllBytes(package, new byte[16]);
+            string folder = Path.Combine(OrganSession.WorkFolder, SampleCache.OpenedFolder, "prova " + Guid.NewGuid().ToString("N")), organ = Path.Combine(folder, "x.organ");
+            opened.Add(folder);
+            string measures = SampleCache.OrganFolder(OrganSession.WorkFolder, organ);   // where OrganLoader.BakedFile puts them
+            Directory.CreateDirectory(measures);
+            File.WriteAllText(Path.Combine(folder, WholeOrganPack.MarkerName), package + "|1");
+            string[] files = [Path.Combine(measures, "analisi-cotta-0123456789.cottura"), Path.Combine(measures, "analisi-cotta-ABCDEF0123.cottura")];
+            foreach (string file in files) File.WriteAllBytes(file, new byte[1000]);
+            Assert.Equal(2000, SampleCache.SizeOnDisk(OrganSession.WorkFolder, organ));
+            return files;
+        }
+        bool was = PlayerSettings.ReadOnly, prefsWas = LibraryPrefs.ReadOnly;
+        PlayerSettings.ReadOnly = LibraryPrefs.ReadOnly = true;   // the test never writes the user's files
+        try
+        {
+            string[] gone = Baked(cache), kept = Baked(other);
+            Assert.True(await OrganRemoval.RunAsync(cache, "Pibrac", [null], _ => Task.FromResult(0), new LibraryPrefs(), new PlayerSettings()));
+            Assert.All(gone, f => Assert.False(File.Exists(f)));
+            Assert.All(kept, f => Assert.True(File.Exists(f)));
+        }
+        finally
+        {
+            (PlayerSettings.ReadOnly, LibraryPrefs.ReadOnly) = (was, prefsWas);
+            foreach (string folder in opened) if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 
     /// <summary>30 Dec 2026, user: a composition made in Fourier can be taken to the phone.</summary>

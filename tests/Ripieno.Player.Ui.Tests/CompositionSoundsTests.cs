@@ -10,6 +10,7 @@ namespace Ripieno.Player.Ui.Tests;
 /// A composition and its Fourier are ONE organ (30 Dec 2026, user: after «Crea…» «ci sono 2 snap»): one card, one set of
 /// loading choices, one bin. Files only in a temporary folder.
 /// </summary>
+[Collection("Repertori")]   // one after the other: OrganVariants.Compositions is one for all, and its list changed under who was reading it (30 Dec 2026)
 public sealed class CompositionSoundsTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "RipienoCompositionSounds-" + Guid.NewGuid().ToString("N"));

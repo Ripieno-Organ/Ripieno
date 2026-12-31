@@ -142,6 +142,7 @@ internal sealed partial class ScoreWriterPage
         if (!await ConfirmDiscard()) return;
         StopPlaying();
         _ed.Dirty = false;
+        FollowCopy();
         Closed?.Invoke();
     }
 
@@ -162,6 +163,7 @@ internal sealed partial class ScoreWriterPage
         if (!_ed.Dirty) return true;
         int answer = await TouchChoice.Ask(Owner, L.T("Modifiche non salvate"), L.T("Ci sono modifiche non salvate. Vuoi salvarle?"),
             L.T("Salva"), L.T("Non salvare"), L.T("Annulla"));
+        if (answer == 1) LetGo();
         return answer switch { 0 => await Save(), 1 => true, _ => false };
     }
 
@@ -270,12 +272,17 @@ internal sealed partial class ScoreWriterPage
             _ed.Load(sc, mxl ? null : path);
             Remember(path);
             _opened = true;
+            FirstBarChosen();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidDataException or FormatException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             await TouchChoice.Tell(Owner, L.T("Impossibile aprire il file"), ex.Message);
         }
     }
+
+    /// <summary>What a score that cannot be read throws.</summary>
+    private static bool IsUnreadable(Exception ex) => ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidDataException
+        or FormatException or ArgumentException or InvalidOperationException;
 
     /// <summary>The canto's music has been opened: until then what the page shows is an empty sheet, never written into the canto.</summary>
     private bool _opened;

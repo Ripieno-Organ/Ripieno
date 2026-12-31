@@ -90,6 +90,12 @@ internal static partial class Shots
             ("importazione", () => new PageHost(ImportPreview().View)),
             ("riquadro - non serve scompattare", () => Over(TouchChoice.AskContent(OrganImportFlow.NoUnpackingTitle, OrganImportFlow.NoUnpackingText,
                 [L.T("Va bene")], _ => { }, tick: TouchChoice.NeverAgain()))),
+            ("riquadro - versione nuova", () =>
+            {
+                var newer = new NewerRipieno("9.9.9", "", new UpdateFile("", "", 139_316_500, ""));
+                return Over(TouchChoice.AskContent(ProgramUpdate.Title(newer), ProgramUpdate.Question(newer), [ProgramUpdate.Update, ProgramUpdate.News, ProgramUpdate.Later], _ => { },
+                    tick: TouchChoice.Tick(ProgramUpdate.SkipTick(newer))));
+            }),
             ("riquadro - più organi da importare", () => Over(ImportListBox.Content(
                 [[@"D:\Scaricati\Pibrac.zip"], [@"D:\Scaricati\Nordheim_Part1.rar", @"D:\Scaricati\Nordheim_Part2.rar"], [@"D:\Scaricati\Demo italiana.ripienoComposizione"]], _ => { }))),
             ("riquadro - dove metto la cache", () =>

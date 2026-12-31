@@ -108,6 +108,32 @@ public sealed class CantiFoldersTests : IDisposable
     }
 
     [Fact]
+    public void WhatIsNotConfirmedIsListedTogetherWhateverItsMoment()
+    {
+        // 30 Dec 2026, user: «serve anche una sezione non approvati ovunque siano impostati come momento»
+        var settings = new PlayerSettings { SongsFolder = _root };
+        Package(_root, "Confermato senza momento");
+        foreach (var (title, moments) in new[] { ("Nome dolcissimo", new[] { "Comunione", "Canto mariano" }), ("Rimandato", []) })
+            Assert.Null(CantoLibrary.SetToFix(Package(_root, title, c => c.SetMoments(moments)), true));
+        File.WriteAllText(Path.Combine(_root, "Sciolto.mid"), "");
+        File.WriteAllText(Path.Combine(_root, "_Cestino", "Buttato.mid"), "");
+        var all = CantoLibrary.All(settings);
+        var loose = CantiFolders.AllLooseFiles(all, _root);
+        var list = CantiFolders.ToFix(all, _root, loose);
+        string none = CantiFolders.MomentTitle(CantiFolders.NoMoment);
+        Assert.Equal(
+        [
+            ("Comunione", "Ubi caritas"), ("Comunione, Canto mariano", "Nome dolcissimo"),
+            (Path.Combine("Comunione", "Speciali", "Notte"), "Alma Redemptoris"), (none, "Rimandato"), (none, "Sciolto"),
+        ], list.Select(p => (p.Group, p.Title)).OrderBy(p => p.Group == none).ThenBy(p => p.Title == "Alma Redemptoris").ToList());
+        Assert.True(File.Exists(Path.Combine(_comunione, "Pange lingua.mxl")));              // the walk only reads
+        // «Senza momento» keeps the confirmed ones that say none
+        Assert.Equal(["Confermato senza momento"], CantiFolders.ListFor(all, _root, CantiFolders.NoMoment).Confirmed.Select(c => c.Title));
+        // no moment of the lists, so no picker shows it as one
+        Assert.DoesNotContain(CantiFolders.ToFixEverywhere, CantiFolders.Moments(all, _root, null).Select(m => m.Name));
+    }
+
+    [Fact]
     public void CercaLooksInEveryFieldAndEveryListReadsTheSameText()
     {
         // 19 Dec 2026, user: «le ricerche siano fatte … su tutti i campi», «unico punto ssot dove canti prove liturgia e apertura midi attingono»

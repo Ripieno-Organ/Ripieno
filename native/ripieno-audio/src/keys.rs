@@ -238,7 +238,10 @@ pub struct SampleDesc {
     pub flags: i32,
     pub loops_at: i32,
     pub loops: i32,
-    pub pad: i32,
+    /// The cents its frames were retuned by when the organ was loaded (the baking: 0 = as recorded). A note on it is
+    /// tuned by what is left, so a pipe at the pitch it was baked for copies its frames, and any other pipe or tuning
+    /// is filtered as ever, at the right pitch. Where C# had a pad: a library or a caller that knows nothing says 0.
+    pub baked_cents: f32,
 }
 
 /// Same layout as NativeLoopDesc in C#.
@@ -652,10 +655,26 @@ pub struct Meta {
     pub fed: Fed,
     /// Tests: the targets and the lane are these, whatever the plan says.
     pub fixed: Option<([f32; 4], f64, i32)>,
+    /// Its wind lane (windlane.rs): `LANE_NONE` = mixed by itself, `LANE_WANTED` = to be given one at its first block,
+    /// else the lane + 1. And the step of the random detune the lane plays for it, in cents.
+    pub lane: u16,
+    pub lane_cents: f32,
+    /// The cents the sample it plays was baked by (`SampleDesc::baked_cents`): its release reckons from them.
+    pub baked: f32,
+    /// The rate of that sample: a release at another rate is stepped by the ratio.
+    pub rate: i32,
 }
 
+/// A note this near (in cents) to the pitch its sample was baked for is at that pitch: the baking nudges the pitch so
+/// that a loop is a whole number of frames (bake.rs: 0.02 cent, up to 0.05 for a loop too long to be written twice),
+/// and the sums made here and there differ by a crumb. Baking.NearCents in C# says the same.
+const BAKED_NEAR: f64 = 0.05;
+
+pub const LANE_NONE: u16 = 0;
+pub const LANE_WANTED: u16 = u16::MAX;
+
 impl Meta {
-    pub const NONE: Meta = Meta { windchest: -1, microphone: -1, noise_kind: 0, pan: 0.0, wind_need: 0.0, home: std::ptr::null(), fed: Fed::NONE, fixed: None };
+    pub const NONE: Meta = Meta { windchest: -1, microphone: -1, noise_kind: 0, pan: 0.0, wind_need: 0.0, home: std::ptr::null(), fed: Fed::NONE, fixed: None, lane: LANE_NONE, lane_cents: 0.0, baked: 0.0, rate: 0 };
 }
 
 /// The longest a note waits for a block with room: beyond this a chord would be heard spread.
@@ -739,6 +758,8 @@ struct Start {
     fade_in_frames: i32,
     decay_frames: i32,
     section: i32,
+    /// The voice copies its frames and may share a wind lane, which plays this step of the random detune (cents).
+    lane: Option<f32>,
 }
 
 impl Audio {
@@ -752,6 +773,14 @@ impl Audio {
     /// The reservoirs and the tremulants of the organ playing.
     pub(crate) fn winds<'a>(&self) -> Option<&'a mut Winds> {
         self.organ().map(|(_, playing)| &mut playing.winds)
+    }
+
+    /// What of the organ's own wind `pipe` shares with the pipes that get the same pitch (`Winds::class_of`).
+    pub(crate) fn wind_class(&self, pipe: i32) -> (u32, u32) {
+        match (usize::try_from(pipe), self.winds()) {
+            (Ok(pipe), Some(winds)) => winds.class_of(pipe),
+            _ => (0, 0),
+        }
     }
 
     pub(crate) fn chest(&self, windchest: i32) -> ChestNow {
@@ -1003,12 +1032,28 @@ impl Audio {
 
     /// Cents a new note is tuned by: the set's own tuning, the diapason, the random detune, the voicing of the pipe
     /// and the temperament. The same for a sample and for a synthetic pipe.
-    fn note_cents(&mut self, d: &PipeDesc, pipe: usize, playing: &mut Playing, set: &KeySettings) -> f64 {
-        let mut cents = (d.pitch_cents + self.cents + self.random_detune(d, pipe, playing, set) + set.voicing_cents(pipe)) as f64;
+    /// `whole`: the sample is at the engine's rate. Then a note at 0 cents copies its frames, and with the wind lanes on
+    /// its random detune is not put into its step: the nearest of a few steps is given back for the lane to play.
+    /// `baked`: the cents the sample was retuned by at the load, which the note no longer needs.
+    fn note_cents(&mut self, d: &PipeDesc, pipe: usize, playing: &mut Playing, set: &KeySettings, whole: bool, baked: f32) -> (f64, Option<f32>) {
+        let detune = self.random_detune(d, pipe, playing, set);
+        let mut cents = (d.pitch_cents + self.cents + set.voicing_cents(pipe)) as f64;
         if set.temperament_on != 0 && d.flags & PIPE_ACCEPTS_RETUNING != 0 {
             cents += set.temperament[d.midi_key.rem_euclid(12) as usize] as f64;
         }
-        cents
+        if baked != 0.0 {
+            cents -= baked as f64;
+            // Baked for this very tuning: only an exact 0 lets the voice copy its frames
+            if cents.abs() < BAKED_NEAR {
+                cents = 0.0;
+            }
+        }
+        if whole && self.wind_lanes && cents == 0.0 {
+            let most = set.random_detune_cents.max(0.0);
+            let steps = crate::windlane::DETUNE_STEPS;
+            return (0.0, Some(if most > 0.0 { (detune / most * steps).round() / steps * most } else { 0.0 }));
+        }
+        (cents + detune as f64, None)
     }
 
     /// Starts slot `s` on a sample: the one place attacks and releases are set up.
@@ -1050,6 +1095,11 @@ impl Audio {
         v.release_crossfade_ms = start.release_crossfade_ms;
         self.slots[s] = v;
         self.begin(s, d);
+        self.meta[s].baked = sd.baked_cents;
+        self.meta[s].rate = sd.rate;
+        if let Some(cents) = start.lane {
+            (self.meta[s].lane, self.meta[s].lane_cents) = (LANE_WANTED, cents);
+        }
         self.born_on_demand(s, sample.rest.as_ref().map_or(std::ptr::null(), Arc::as_ptr));
         // Only releases play into a compressed tail (a looping attack never leaves its raw part): its decoders are
         // the control side's, which has the raw start of the sample to get them going
@@ -1123,9 +1173,9 @@ impl Audio {
         let s = self.allocate(pipe as i32)?;
         let loop_index = if a.sample.loops.len() <= 1 { 0 } else { self.random.below(a.sample.loops.len() as i32) as usize };
         let looped = a.sample.looped(loop_index);
-        let cents = self.note_cents(&p.d, pipe, playing, set);
+        let (cents, lane) = self.note_cents(&p.d, pipe, playing, set, a.sample.d.rate == set.rate, a.sample.d.baked_cents);
         let step = a.sample.d.rate as f64 / set.rate as f64 * 2f64.powf(cents / 1200.0);
-        let start = Start { pos, step, looped, gain: p.gain(), is_release: false, tremulant_state: a.d.tremulant_state, release_crossfade_ms: a.d.release_crossfade_ms, fade_in_frames, decay_frames: 0, section: attack as i32 };
+        let start = Start { pos, step, looped, gain: p.gain(), is_release: false, tremulant_state: a.d.tremulant_state, release_crossfade_ms: a.d.release_crossfade_ms, fade_in_frames, decay_frames: 0, section: attack as i32, lane };
         self.start(s, &p.d, pipe, &a.sample, start, set);
         // A loop that clicks, played without loop smoothing: told the first time for each pipe
         if looped.is_some_and(|l| l.crossfade > 0) && !self.smooth_loops {
@@ -1167,7 +1217,7 @@ impl Audio {
         }
         let chest = self.chest_of(p.d.windchest, pipe);
         // The table is in equal temperament at 440 for its own note: the tuning moves it as it moves a sample
-        let cents = self.note_cents(&p.d, pipe, playing, set);
+        let (cents, _) = self.note_cents(&p.d, pipe, playing, set, false, 0.0);
         let mut v = self.fresh(pipe, &chest);
         v.synth = state;
         v.synth_table = p.d.synth_table;
@@ -1211,6 +1261,25 @@ impl Audio {
             return;
         }
         let attack = self.slots[at];
+        // A release goes where its attack is: on the same lane, with the same step of the detune
+        let (on_lane, lane_cents, baked, rate) = (self.meta[at].lane != LANE_NONE, self.meta[at].lane_cents, self.meta[at].baked, self.meta[at].rate);
+        // Its step is the attack's, but for what the two samples were baked by when it is not the same
+        // (the same within BAKED_NEAR: an attack's baking is nudged for its loop, a release's is not, and a release that
+        // followed that hundredth of a cent would never copy its frames: Azzio at home, 30 Dec)
+        // And for their rates: an attack baked is at the organ's rate, a release that could not be baked (several
+        // loops, a compressed tail) is still at its own (31 Dec, read in the review: an octave low at 96 kHz in 48).
+        // A release that cannot go on its attack's lane takes the detune the lane played into its own step
+        let step_of = |r: &SampleDesc| {
+            let mut step = if ((baked - r.baked_cents) as f64).abs() < BAKED_NEAR { attack.step } else { attack.step * 2f64.powf((baked - r.baked_cents) as f64 / 1200.0) };
+            if rate > 0 && r.rate != rate {
+                step *= r.rate as f64 / rate as f64;
+            }
+            if on_lane && step != 1.0 {
+                step *= 2f64.powf(lane_cents as f64 / 1200.0);
+            }
+            step
+        };
+        let lane_of = |step: f64| (on_lane && step == 1.0).then_some(lane_cents);
         let held_ms = ((frame - attack.start_frame) * 1000 / set.rate.max(1) as i64) as i32;
         let looping = attack.loop_end >= 0;
         if p.d.flags & PIPE_INDEPENDENT_RELEASE != 0 {
@@ -1222,7 +1291,8 @@ impl Audio {
             let Some(k) = pick_release(&p.releases, attack.tremulant_state, held_ms).filter(|k| p.releases[*k].sample.ok) else { return };
             let Some(s) = self.allocate(pipe as i32) else { return };
             let r = &p.releases[k];
-            let start = Start { pos: r.d.start as f64, step: attack.step, looped: None, gain: p.gain(), is_release: true, tremulant_state: r.d.tremulant_state, release_crossfade_ms: 0, fade_in_frames: 0, decay_frames: 0, section: k as i32 };
+            let step = step_of(&r.sample.d);
+            let start = Start { pos: r.d.start as f64, step, looped: None, gain: p.gain(), is_release: true, tremulant_state: r.d.tremulant_state, release_crossfade_ms: 0, fade_in_frames: 0, decay_frames: 0, section: k as i32, lane: lane_of(step) };
             self.start(s, &p.d, pipe, &r.sample, start, set);
             return;
         }
@@ -1252,9 +1322,10 @@ impl Audio {
         };
         let fade_in = (crossfade as i64 * set.rate as i64 / 1000).max(1) as i32;
         let decay_frames = if decay_ms > 0 { (decay_ms as i64 * set.rate as i64 / 1000) as i32 } else { 0 };
+        let step = step_of(&r.sample.d);
         let start = Start {
             pos,
-            step: attack.step,
+            step,
             looped: None,
             gain: p.gain() * scaled_release_gain(p.d.midi_key, held_ms),
             is_release: true,
@@ -1263,6 +1334,7 @@ impl Audio {
             fade_in_frames: fade_in,
             decay_frames,
             section: k as i32,
+            lane: lane_of(step),
         };
         self.start(s, &p.d, pipe, &r.sample, start, set);
         let extension_decay = f32::from_bits(r.extension_decay.load(Ordering::Relaxed));

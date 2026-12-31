@@ -20,11 +20,11 @@
 
 use std::cell::UnsafeCell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crate::governor::{FINE_COST, FINEST_COST, Governing, fresh_extra, weight};
-use crate::keys::{KeyEvent, KeyQueue, KeySettings, Meta, NetRandom, Organ};
+use crate::keys::{KeyEvent, KeyQueue, KeySettings, LANE_NONE, LANE_WANTED, Meta, NetRandom, Organ};
 use crate::crew::{CALL_AT, Crew};
 use crate::mixer::{Job, Mixer, PHONE, Reserve};
 use crate::places::Places;
@@ -33,6 +33,7 @@ use crate::reverb::Reverb;
 use crate::voice::Voice;
 use crate::back::Back;
 use crate::wind::{ChestNow, ChestSet, WindSet};
+use crate::windlane::{self, WindLane};
 
 /// The biggest block the lanes are sized for; a bigger one is mixed in one lane (never allocates while playing).
 const MAX_FRAMES: usize = 16384;
@@ -43,6 +44,8 @@ pub const MAX_PLACES: usize = 8;
 pub const MAX_BUSES: usize = 4;
 pub const MAX_OUT: usize = 8;
 const RETIRED: usize = 64;
+/// The most lanes of the output (the two plain ones, two for each place, the buses): room for their frames held.
+const HELD_LANES: usize = 2 + 2 * MAX_PLACES + MAX_BUSES;
 /// The most windchests a plan tells of.
 const CHEST_ROOM: usize = 4096;
 /// Keys that can wait for a block (the block is not running when they are more).
@@ -486,6 +489,14 @@ pub(crate) struct Audio {
     jobs: Vec<Job>,
     job_slot: Vec<u32>,
     lanes: Vec<f32>,
+    /// The wind lanes (windlane.rs), and whether the notes that start may take one.
+    wind_lane: Vec<WindLane>,
+    /// The last frames of every lane of the output, kept for the next block while the wind lanes are on: what is
+    /// not on a wind lane waits as long as what is (`windlane::LEAD`), so every note of the organ is as late.
+    held: Vec<f32>,
+    /// The wind lanes were on at the last block (the frames held are of that block).
+    held_on: bool,
+    pub(crate) wind_lanes: bool,
     mixer: Mixer,
     /// How many of the mixer's threads the next block takes, when the plan leaves the choice.
     pub(crate) crew: Crew,
@@ -550,6 +561,9 @@ pub struct Engine {
     gap_idle: AtomicPtr<core::ffi::c_void>,
     /// Frames of sound the card holds beyond the block it asks for (`set_reserve`); 0 = none known.
     reserve: AtomicU32,
+    /// Whether new notes may share a wind lane (the control side says), and whether a lane is in use (the block says).
+    wind_lanes: AtomicBool,
+    wind_busy: AtomicBool,
     /// Voices the governor has taken because the block had no time for them, since the engine was made (`taken_for_time`).
     taken: AtomicU64,
     capacity: usize,
@@ -609,7 +623,11 @@ impl Engine {
                 high: 0,
                 jobs: Vec::with_capacity(max_voices),
                 job_slot: Vec::with_capacity(max_voices),
-                lanes: vec![0.0; (2 + 2 * MAX_PLACES + MAX_BUSES - 1) * 2 * MAX_FRAMES],
+                lanes: vec![0.0; (2 + 2 * MAX_PLACES + MAX_BUSES - 1) * 2 * MAX_FRAMES + windlane::MOST * 2 * windlane::ROOM],
+                wind_lane: (0..windlane::MOST).map(|_| WindLane::new()).collect(),
+                held: vec![0.0; HELD_LANES * 2 * windlane::LEAD],
+                held_on: false,
+                wind_lanes: false,
                 tilts: Default::default(),
                 buses: 1,
                 wet_bus: 0,
@@ -645,6 +663,8 @@ impl Engine {
             gap_count: AtomicPtr::new(std::ptr::null_mut()),
             gap_idle: AtomicPtr::new(std::ptr::null_mut()),
             reserve: AtomicU32::new(0),
+            wind_lanes: AtomicBool::new(false),
+            wind_busy: AtomicBool::new(false),
             taken: AtomicU64::new(0),
             capacity: max_voices,
         }
@@ -819,11 +839,25 @@ impl Engine {
     }
 
     /// Renders the next block into `out` (interleaved stereo, overwritten). One call at a time.
+    /// New notes that copy their frames share a wind lane from here on (windlane.rs); off, they are filtered one by one
+    /// as before. The notes that sound stay where they are.
+    pub fn set_wind_lanes(&self, on: bool) {
+        self.wind_lanes.store(on, Ordering::Relaxed);
+    }
+
+    fn wind_laned(&self) -> bool {
+        self.wind_lanes.load(Ordering::Relaxed) || self.wind_busy.load(Ordering::Relaxed)
+    }
+
     pub fn block(&self, out: &mut [f32]) {
         let mut rest = out;
         while rest.len() > 1 {
             // Cut where a key of a piece is due: its note starts there, not at the start of the card's block
-            let (part, after) = rest.split_at_mut(2 * self.keys.until_due(rest.len() / 2));
+            let mut cut = self.keys.until_due(rest.len() / 2);
+            if self.wind_laned() {
+                cut = cut.min(windlane::MOST_FRAMES); // a wind lane holds no more
+            }
+            let (part, after) = rest.split_at_mut(2 * cut);
             self.render(part, 2, None);
             rest = after;
         }
@@ -846,7 +880,8 @@ impl Engine {
             return;
         }
         let mut at = 0;
-        for part in out.chunks_mut(MAX_FRAMES * channels) {
+        let most = if self.wind_laned() { windlane::MOST_FRAMES } else { MAX_FRAMES };
+        for part in out.chunks_mut(most * channels) {
             let frames = part.len() / channels;
             let down = downmix.as_mut().and_then(|d| d.get_mut(2 * at..2 * (at + frames)));
             self.render(part, channels, down);
@@ -882,6 +917,7 @@ impl Engine {
         let h = &plan.header;
         audio.governing.governor.set_reserve(self.reserve.load(Ordering::Relaxed) as f64 / audio.rate.max(1) as f64);
         audio.give_back_stuck();
+        audio.wind_lanes = self.wind_lanes.load(Ordering::Relaxed) && frames <= windlane::MOST_FRAMES;
         // The wind of this block: the reservoirs feel what is speaking, the tremulants beat on (wind.rs)
         audio.blow(frames);
         // The keys that came in since the last block: their notes start in this one
@@ -913,6 +949,10 @@ impl Engine {
         let buses = if out.is_some() { audio.buses } else { 1 };
         let total = lane_count + buses - 1;
         let polyphase = audio.governing.governor.polyphase(h.polyphase);
+        // The wind lanes of this block: each asks its voices for the frames it reads, in a stretch of the mix after the lanes
+        let lane_filter = if frames <= windlane::MOST_FRAMES { windlane::Filter::of(polyphase) } else { None };
+        let stretch = 2 * (frames + frames / 8 + windlane::AHEAD + 40);
+        let mut stretches = 0usize;
         let (mut weighed, mut fresh) = (0, 0);
         let slots = audio.slots.as_mut_ptr();
         for s in 0..audio.high {
@@ -936,6 +976,48 @@ impl Engine {
                 v.smooth_loop = h.smooth_loops;
                 v.shade_coefficient = h.shade_coefficient;
             }
+            // Which lane of the output it is added to
+            let to = {
+                let bus = (lane.max(0) as usize >> 8) & 0xFF;
+                let l = lane.max(0) as usize & 0xFF;
+                let fed = two_lanes && l & 1 != 0;
+                // A synthetic pipe has its own stereo: never through a place of the simulated one
+                let synthetic = !audio.slots[s].synth.is_null();
+                let place = if l / 2 <= seats && lane_count > 2 && !synthetic { l / 2 } else { 0 };
+                if bus > 0 && bus < buses { lane_count + bus - 1 } else { 2 * place + fed as usize }
+            };
+            // A note that copies its frames, at its first block: onto the wind lane of those that get its pitch
+            if meta.lane == LANE_WANTED {
+                let cents = meta.lane_cents;
+                let v = &audio.slots[s];
+                let can = audio.wind_lanes && lane_filter.is_some() && v.synth.is_null() && v.step == 1.0;
+                let key = windlane::Key { place: lane, windchest: meta.windchest, wind: audio.wind_class(v.pipe), detune: cents.to_bits() };
+                match if can { windlane::find(&mut audio.wind_lane, key, pitch * 2f64.powf(cents as f64 / 1200.0)) } else { None } {
+                    Some(l) => {
+                        audio.meta[s].lane = l as u16 + 1;
+                        audio.slots[s].last_pitch = 1.0;
+                    }
+                    None => {
+                        // No lane for it: by itself as before, its detune in its own step
+                        audio.meta[s].lane = LANE_NONE;
+                        audio.slots[s].step *= 2f64.powf(cents as f64 / 1200.0);
+                    }
+                }
+            }
+            let (mut pitch, mut at, mut asked) = (pitch, to * 2 * frames, 0);
+            let on = audio.meta[s].lane;
+            if on != LANE_NONE && on != LANE_WANTED {
+                let wl = &mut audio.wind_lane[on as usize - 1];
+                if wl.users == 0 {
+                    wl.target = pitch * 2f64.powf(audio.meta[s].lane_cents as f64 / 1200.0);
+                    wl.want = wl.need(frames, wl.target).min(stretch / 2).max(1);
+                    wl.region = total * 2 * frames + stretches * stretch;
+                    wl.out = to;
+                    stretches += 1;
+                }
+                wl.users += 1;
+                (pitch, at, asked) = (1.0, wl.region, wl.want);
+            }
             audio.jobs.push(Job {
                 voice: unsafe { slots.add(s) },
                 target_pitch: pitch,
@@ -943,16 +1025,9 @@ impl Engine {
                 target_pan_l: t[1],
                 target_pan_r: t[2],
                 target_shade: t[3],
-                lane: {
-                    let bus = (lane.max(0) as usize >> 8) & 0xFF;
-                    let l = lane.max(0) as usize & 0xFF;
-                    let fed = two_lanes && l & 1 != 0;
-                    // A synthetic pipe has its own stereo: never through a place of the simulated one
-                    let synthetic = !audio.slots[s].synth.is_null();
-                    let place = if l / 2 <= seats && lane_count > 2 && !synthetic { l / 2 } else { 0 };
-                    if bus > 0 && bus < buses { ((lane_count + bus - 1) * 2 * frames) as i32 } else { ((2 * place + fed as usize) * 2 * frames) as i32 }
-                },
+                lane: at as i32,
                 alive: 1,
+                frames: asked as i32,
             });
             audio.job_slot.push(s as u32);
         }
@@ -972,11 +1047,38 @@ impl Engine {
         let reserve = (threads < ceiling).then_some(Reserve { threads: ceiling, after: CALL_AT * seconds });
         let mut mixing = 0.0;
 
-        if total > 1 {
-            let lanes = &mut audio.lanes[..total * 2 * frames];
+        let winded = audio.wind_lane.iter().any(|l| l.key.is_some());
+        if audio.wind_lanes != audio.held_on {
+            audio.held.fill(0.0);
+            audio.held_on = audio.wind_lanes;
+        }
+        if total > 1 || winded {
+            let lanes = &mut audio.lanes[..total * 2 * frames + stretches * stretch];
             lanes.fill(0.0);
             let from = Instant::now();
             unsafe { audio.mixer.mix(&mut audio.jobs, lanes, frames, threads as i32, reserve) };
+            // Every wind lane takes what its voices copied and is read at its wind's pitch into its lane of the output
+            let (lanes, copied) = lanes.split_at_mut(total * 2 * frames);
+            if audio.wind_lanes {
+                for (lane, held) in lanes.chunks_exact_mut(2 * frames).zip(audio.held.chunks_exact_mut(2 * windlane::LEAD)) {
+                    wait(lane, held);
+                }
+            }
+            for wl in audio.wind_lane.iter_mut().filter(|l| l.key.is_some()) {
+                if wl.users > 0 {
+                    let from = wl.region - total * 2 * frames;
+                    wl.take(&copied[from..from + 2 * wl.want]);
+                } else {
+                    // Its voices have ended: the last frames it holds, then silence
+                    wl.want = wl.need(frames, wl.target);
+                    wl.take_silence(wl.want);
+                }
+                let to = wl.out.min(total - 1) * 2 * frames;
+                if let Some(filter) = lane_filter {
+                    wl.give(&mut lanes[to..to + 2 * frames], wl.target, filter);
+                }
+                wl.end_block(frames);
+            }
             mixing = from.elapsed().as_secs_f64() / seconds;
             let (first, rears) = lanes.split_at_mut(lane_count * 2 * frames);
             if lane_count > 1 {
@@ -1005,7 +1107,14 @@ impl Engine {
             let from = Instant::now();
             unsafe { audio.mixer.mix(&mut audio.jobs, main, frames, threads as i32, reserve) };
             mixing = from.elapsed().as_secs_f64() / seconds;
+            if audio.wind_lanes {
+                wait(main, &mut audio.held[..2 * windlane::LEAD]);
+            }
+        } else if audio.wind_lanes {
+            // Nothing sounds: the frames held from the last block still go out
+            wait(main, &mut audio.held[..2 * windlane::LEAD]);
         }
+        self.wind_busy.store(audio.wind_lane.iter().any(|l| l.key.is_some()), Ordering::Relaxed);
         for k in 0..audio.jobs.len() {
             if audio.jobs[k].alive == 0 {
                 audio.stop(audio.job_slot[k] as usize);
@@ -1216,6 +1325,23 @@ impl Audio {
 
 /// Constant-power gains for a place of the simulated stereo, -1 (left) .. +1 (right): 1/1 in the middle, the sum of
 /// powers always 2. The one owner (SimulatedStereo.Gains in C# asks here).
+/// `lane` comes out as many frames later as `held` holds (the frames of the last block that have not gone out yet).
+fn wait(lane: &mut [f32], held: &mut [f32]) {
+    let (n, l) = (lane.len(), held.len());
+    let mut kept = [0f32; 2 * windlane::LEAD];
+    if n >= l {
+        kept[..l].copy_from_slice(&lane[n - l..]);
+        lane.copy_within(..n - l, l);
+        lane[..l].copy_from_slice(held);
+        held.copy_from_slice(&kept[..l]);
+    } else {
+        kept[..n].copy_from_slice(lane);
+        lane.copy_from_slice(&held[..n]);
+        held.copy_within(n.., 0);
+        held[l - n..].copy_from_slice(&kept[..n]);
+    }
+}
+
 pub fn pan_gains(pan: f32) -> (f32, f32) {
     let angle = (pan.clamp(-1.0, 1.0) + 1.0) as f64 * std::f64::consts::PI / 4.0;
     ((angle.cos() * std::f64::consts::SQRT_2) as f32, (angle.sin() * std::f64::consts::SQRT_2) as f32)

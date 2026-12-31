@@ -179,15 +179,14 @@ public sealed class App : Application
         LinuxLauncher.Keep(settings);
         var main = new MainWindow(settings);
         main.OpenStartupOrgan();
-        if (WorkFolderChoice.Notice is { } notice)
+        async void Tell(object? sender, EventArgs e)
         {
-            async void Tell(object? sender, EventArgs e)
-            {
-                main.Opened -= Tell;
-                await Pages.TouchChoice.Tell(main, WorkFolderChoice.Title, notice);
-            }
-            main.Opened += Tell;
+            main.Opened -= Tell;
+            if (UpdateInstall.Told() is { } updated) await Pages.TouchChoice.Tell(main, updated.Title, updated.Text);
+            if (WorkFolderChoice.Notice is { } notice) await Pages.TouchChoice.Tell(main, WorkFolderChoice.Title, notice);
+            await main.LookForNewerAsync();
         }
+        main.Opened += Tell;
         return main;
     }
 

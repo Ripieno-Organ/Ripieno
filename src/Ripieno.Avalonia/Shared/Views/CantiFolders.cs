@@ -48,6 +48,12 @@ public static class CantiFolders
     /// <summary>The «moment» of the cantos that say none (and of the loose files in the archive's one folder).</summary>
     public const string NoMoment = "";
 
+    /// <summary>
+    /// The «moment» of everything not confirmed, whatever its moments (30 Dec 2026, user: «una sezione non approvati ovunque
+    /// siano impostati come momento»): a list of its own above the moments, never written in a canto. «?» is in no name.
+    /// </summary>
+    public const string ToFixEverywhere = "?";
+
     /// <summary>The folder where removed pieces go, inside the archive: «_» keeps it out of the moments.</summary>
     public const string BinName = "_Cestino";
 
@@ -133,7 +139,7 @@ public static class CantiFolders
     }
 
     /// <summary>A moment as named on the page («Senza momento» for <see cref="NoMoment"/>), in the chosen language.</summary>
-    public static string MomentTitle(string moment) => moment.Length == 0 ? L.T("Senza momento") : L.T(moment);
+    public static string MomentTitle(string moment) => moment == ToFixEverywhere ? ToFixText : moment.Length == 0 ? L.T("Senza momento") : L.T(moment);
 
     /// <summary>A moment's button: its name in the chosen language and how many confirmed cantos it holds.</summary>
     public static string MomentLabel(CantiMoment moment) =>
@@ -181,12 +187,33 @@ public static class CantiFolders
     }
 
     /// <summary>
+    /// <see cref="ToFixEverywhere"/>: the cantos sent back «Da sistemare» under their moments' names, and the files never
+    /// prepared (<paramref name="loose"/>, <see cref="AllLooseFiles"/>) under the folder they lie in; those with no moment last.
+    /// </summary>
+    public static List<CantiPiece> ToFix(IReadOnlyList<CantoTagged> all, string root, IReadOnlyList<string> loose)
+    {
+        string none = MomentTitle(NoMoment);
+        string Or(string group) => group.Length == 0 ? none : group;
+        return Pieces(Shown(all).Where(c => c.Card.ToFix), c => Or(MomentNames(c)))
+            .Concat(loose.Select(f => new CantiPiece(CantoLibrary.TitleOf(f), f, Or(Group(root, f)), false)))
+            .OrderBy(p => p.Group == none).ThenBy(p => p.Group, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(p => p.ToFix).ToList();
+    }
+
+    /// <summary>
+    /// Every file of the archive still to be prepared, at any depth: it walks the whole archive, so off the screen's thread.
+    /// Reads only (nothing goes inside the cantos here, the lists of a moment do that).
+    /// </summary>
+    public static List<string> AllLooseFiles(IReadOnlyList<CantoTagged> all, string root) => LooseFiles(root, PackagesIn(all, root), absorb: false);
+
+    private static string MomentNames(CantoTagged canto) => string.Join(", ", canto.Moments.Select(L.T));
+
+    /// <summary>
     /// «Cerca»: the cantos shown of the whole archive that match on any field (<see cref="CantoTagged.SearchText"/>:
     /// title, composer, form, collection, catalogue number, labels, moments, season), each under its moments' names.
     /// The rule of the match is <see cref="PieceSearch"/>'s.
     /// </summary>
     public static List<CantiPiece> Found(IReadOnlyList<CantoTagged> all, string[] words) =>
-        Pieces(Shown(all).Where(c => PieceSearch.Matches(c.SearchText, words)), c => string.Join(", ", c.Moments.Select(L.T)));
+        Pieces(Shown(all).Where(c => PieceSearch.Matches(c.SearchText, words)), MomentNames);
 
     private static List<CantiPiece> Pieces(IEnumerable<CantoTagged> cantos, Func<CantoTagged, string> group) =>
         cantos.Select(c => new CantiPiece(c.Title, c.Path, group(c), true) { Detail = Detail(c.Card), ToFix = c.Card.ToFix })
@@ -212,7 +239,7 @@ public static class CantiFolders
     /// since reading them again takes time), leaving out what a package of the same name already holds.
     /// <paramref name="packages"/> = the confirmed cantos lying there; <paramref name="deep"/> false = the folder itself only.
     /// </summary>
-    public static List<string> LooseFiles(string folder, IReadOnlyList<string> packages, bool deep = true)
+    public static List<string> LooseFiles(string folder, IReadOnlyList<string> packages, bool deep = true, bool absorb = true)
     {
         string[] rank = [".mxl", ".musicxml", ".mid", ".midi", ".gabc", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"];
         if (!deep) packages = packages.Where(p => Group(folder, p).Length == 0).ToList();
@@ -225,7 +252,7 @@ public static class CantiFolders
             // ONE listing of the folder, never file by file (21 Dec 2026: 419 cantos on the server froze the screen)
             var there = listed.ToHashSet(StringComparer.OrdinalIgnoreCase);
             bool absorbed = false;
-            foreach (string package in packages)
+            foreach (string package in absorb ? packages : [])
             {
                 try { absorbed |= Engine.Score.Omr.OmrSidecar.Absorb(package, there.Contains); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { System.Diagnostics.Debug.WriteLine(ex.Message); }
@@ -338,6 +365,7 @@ public static class CantiFolders
 
     public static string FavouritesHeading(int count) => L.F("Preferiti ({0})", count);
     public static string NoConfirmed => L.T("Nessun canto confermato qui.");
+    public static string ToFixEverywhereTip => L.T("Tutto quello che non è ancora confermato, di qualunque momento: i canti rimandati e i file mai preparati");
     public static string RemoveTip => L.T("Elimina il brano (va nel cestino dei canti, da dove si può riprendere)");
     public static string MomentsText => L.T("Momenti…");
     public static string MomentsTip => L.T("I momenti in cui si canta (es. Comunione e Canto mariano): in Liturgia lo trovi in ognuno");

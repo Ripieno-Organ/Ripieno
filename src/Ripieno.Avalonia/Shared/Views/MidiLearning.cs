@@ -13,8 +13,8 @@ namespace Ripieno.Player.Views;
 internal sealed class MidiLearning
 {
     private readonly OrganSession _session;
-    private readonly bool _enclosure;
-    private readonly int _index;
+    private readonly bool _enclosure, _volume;
+    private readonly int _index;   // the keyboard, the enclosure or the volume
     private MidiMessage? _last;
 
     /// <summary>The stop, coupler or piston being connected; null for a keyboard or an enclosure.</summary>
@@ -35,7 +35,10 @@ internal sealed class MidiLearning
     public bool OffersOnOff => Control is { IsPiston: false };
 
     /// <summary>The 0-based manual of the organ this box connects (a keyboard); -1 for anything else.</summary>
-    public int ManualIndex => !_enclosure && Control == null ? _index : -1;
+    public int ManualIndex => !Glides && Control == null ? _index : -1;
+
+    /// <summary>It follows a shoe or a knob: an enclosure or a volume.</summary>
+    private bool Glides => _enclosure || _volume;
 
     /// <summary>The organ and the settings this box works on (for what is chosen beside the MIDI, as the computer keyboard).</summary>
     public Ripieno.Player.Engine.Model.OrganController? Organ => _session.Organ;
@@ -50,6 +53,8 @@ internal sealed class MidiLearning
 
     public static MidiLearning? ForManual(OrganSession session, int manual) => Make(session, false, manual, null);
     public static MidiLearning? ForEnclosure(OrganSession session, int enclosure) => Make(session, true, enclosure, null);
+    /// <summary><see cref="OrganSession.GeneralVolume"/> or a division's (OrganSession.Divisions).</summary>
+    public static MidiLearning? ForVolume(OrganSession session, int volume) => Make(session, false, volume, null, volume: true);
     public static MidiLearning? ForTarget(OrganSession session, ControlTarget target) => Make(session, false, -1, target);
 
     public static MidiLearning? ForStop(OrganSession session, Drawstop drawstop)
@@ -64,32 +69,38 @@ internal sealed class MidiLearning
     public static MidiLearning? ForPiston(OrganSession session, int manual, int number) =>
         session.Organ is { } organ ? Make(session, false, -1, ControlMidi.PistonTarget(organ, manual, number)) : null;
 
-    private static MidiLearning? Make(OrganSession session, bool enclosure, int index, ControlTarget? control) =>
-        session.Organ == null ? null : new MidiLearning(session, enclosure, index, control);
+    private static MidiLearning? Make(OrganSession session, bool enclosure, int index, ControlTarget? control, bool volume = false) =>
+        session.Organ == null ? null : new MidiLearning(session, enclosure, index, control, volume);
 
-    private MidiLearning(OrganSession session, bool enclosure, int index, ControlTarget? control)
+    private MidiLearning(OrganSession session, bool enclosure, int index, ControlTarget? control, bool volume)
     {
         _session = session;
         _enclosure = enclosure;
+        _volume = volume;
         _index = index;
         Control = control;
         var organ = session.Organ!;
         var bound = control == null ? null : session.ControlMidiFor(control);
         OnOff = bound?.Mode == ControlMidiMode.OnOff;
-        Name = control?.DisplayName ?? (enclosure ? organ.EnclosureName(index) : organ.Manuals[index].Name);
+        Name = control?.DisplayName ?? (volume ? VolumeName(index) : enclosure ? organ.EnclosureName(index) : organ.Manuals[index].Name);
         string current = control != null ? bound?.ToString() ?? L.T("Nessun MIDI")
-            : enclosure ? session.EnclosureMidi[index].ToString() : session.ManualMidi[index].ToString();
+            : volume ? session.VolumeMidiFor(index).ToString() : enclosure ? session.EnclosureMidi[index].ToString() : session.ManualMidi[index].ToString();
         Current = L.F("Adesso: {0}", current);
         Title = control != null ? control.IsPiston ? L.F("MIDI di pistone {0}", Name) : L.F("MIDI di registro {0}", Name)
-            : enclosure ? L.F("MIDI della cassa espressiva {0}", Name) : L.F("MIDI della tastiera {0}", Name);
+            : volume ? $"MIDI: {Name}" : enclosure ? L.F("MIDI della cassa espressiva {0}", Name) : L.F("MIDI della tastiera {0}", Name);
         Prompt = control != null
             ? control.IsPiston
                 ? L.T("Premi il pistone o il tasto MIDI che deve azionarlo: il player prende la nota, il controller o il program change che arriva.")
                 : L.T("Premi la placchetta o il tasto MIDI che deve azionare il registro: il player prende la nota, il controller o il program change che arriva.")
+            : volume
+            ? L.T("Muovi la staffa o la manopola MIDI che deve regolarlo. Tutta aperta dà il volume del cursore, tutta chiusa il silenzio, come in GrandOrgue.")
             : enclosure
             ? L.T("Muovi il pedale della cassa espressiva: il player prende il controller che arriva.")
             : L.T("Premi un tasto qualsiasi della tastiera vera: il player prende il dispositivo e il canale da cui arriva la nota.");
     }
+
+    private string VolumeName(int volume) => volume == OrganSession.GeneralVolume ? CouplerBarText.GeneralVolume
+        : CouplerBarText.VolumeTip(_session.Organ!.TitleOf(_session.Organ.Manuals[volume]));
 
     /// <summary>
     /// Starts listening: <paramref name="heard"/> is called on the MIDI thread with each message this piece can take
@@ -101,9 +112,9 @@ internal sealed class MidiLearning
         {
             bool wanted = Control != null
                 ? m.Kind is MidiKind.NoteOn or MidiKind.ProgramChange || (m.Kind == MidiKind.Controller && m.Data1 is not (120 or 123))
-                : _enclosure ? m.Kind == MidiKind.Controller && m.Data1 is not (120 or 123) : m.Kind == MidiKind.NoteOn;
+                : Glides ? m.Kind == MidiKind.Controller && m.Data1 is not (120 or 123) : m.Kind == MidiKind.NoteOn;
             if (wanted) heard(m);
-            return m.Kind is MidiKind.NoteOn or MidiKind.NoteOff || ((_enclosure || Control != null) && m.Kind is MidiKind.Controller or MidiKind.ProgramChange);
+            return m.Kind is MidiKind.NoteOn or MidiKind.NoteOff || ((Glides || Control != null) && m.Kind is MidiKind.Controller or MidiKind.ProgramChange);
         });
     }
 
@@ -122,14 +133,14 @@ internal sealed class MidiLearning
             var trigger = m.Kind switch { MidiKind.Controller => MidiTrigger.Controller, MidiKind.ProgramChange => MidiTrigger.Program, _ => MidiTrigger.Note };
             return new ControlMidiBinding(Control, device, m.Channel, trigger, m.Data1, OnOff ? ControlMidiMode.OnOff : ControlMidiMode.Toggle);
         }
-        return _enclosure ? new EnclosureMidiBinding(device, m.Channel, m.Data1) : new MidiBinding(device, m.Channel);
+        return Glides ? new EnclosureMidiBinding(device, m.Channel, m.Data1) : new MidiBinding(device, m.Channel);
     }
 
     /// <summary>The line «Ricevuto: …»; null while nothing has arrived.</summary>
     public string? HeardText()
     {
         if (Learned() is not { } learned || _last is not { } m) return null;
-        return L.F("Ricevuto: {0}", learned) + (Control != null ? "" : _enclosure ? L.F(" (valore {0})", m.Data2) : L.F(" (nota {0})", m.Data1));
+        return L.F("Ricevuto: {0}", learned) + (Control != null ? "" : Glides ? L.F(" (valore {0})", m.Data2) : L.F(" (nota {0})", m.Data1));
     }
 
     /// <summary>What else listens to the same message and would move with it; empty when nothing does.</summary>
@@ -141,10 +152,15 @@ internal sealed class MidiLearning
             var others = _session.ControlsListeningTo(control).Where(t => t != Control).Select(t => t.DisplayName).ToList();
             return others.Count == 0 ? "" : L.F("Attenzione: anche {0} ascolta questo messaggio e si muoverebbe insieme.", string.Join(", ", others));
         }
+        if (learned is EnclosureMidiBinding shoe)
+        {
+            var others = _session.MovedBy(shoe, VolumeName, Name);
+            return others.Count == 0 ? "" : L.F("Attenzione: anche {0} ascolta questo messaggio e si muoverebbe insieme.", string.Join(", ", others));
+        }
         // Two keyboards on the same input play together: say so, the user may want it or not
         var organ = _session.Organ;
         var clashes = new List<string>();
-        if (organ != null && !_enclosure && learned is MidiBinding b)
+        if (organ != null && learned is MidiBinding b)
             for (int i = 0; i < _session.ManualMidi.Count && i < organ.Manuals.Count; i++)
                 if (i != _index && _session.ManualMidi[i].IsSet && Overlaps(_session.ManualMidi[i], b))
                     clashes.Add(organ.Manuals[i].Name);
@@ -158,6 +174,7 @@ internal sealed class MidiLearning
     public void Save(object? learned)
     {
         if (Control != null) _session.SetControlMidi(Control, learned as ControlMidiBinding);
+        else if (_volume) _session.SetVolumeMidi(_index, learned as EnclosureMidiBinding ?? EnclosureMidiBinding.None);
         else if (_enclosure) _session.SetEnclosureMidi(_index, learned as EnclosureMidiBinding ?? EnclosureMidiBinding.None);
         else _session.SetManualMidi(_index, learned as MidiBinding ?? MidiBinding.None);
     }

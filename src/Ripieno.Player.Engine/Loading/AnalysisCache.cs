@@ -36,7 +36,9 @@ public static class AnalysisCache
         public bool Has(ReleaseSection release) => Releases.Contains(release) || FromSamples.Contains(release);
     }
 
-    public static string? PathFor(string? cacheRoot, string organPath) => OrganMeasureFile.PathFor(cacheRoot, organPath, FileName);
+    /// <param name="baked">The tuning the samples were baked for (Sound.Baking), null when they are as recorded: its measures are in a file of their own.</param>
+    public static string? PathFor(string? cacheRoot, string organPath, string? baked = null) => OrganMeasureFile.PathFor(cacheRoot, organPath,
+        baked == null ? FileName : $"analisi-cotta-{Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(baked)))[..10]}.json");
 
     private static string Key(int pipe, int section) => $"{pipe}/{section}";
 

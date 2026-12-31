@@ -169,6 +169,7 @@ internal sealed partial class ScoreWriterPage
         _zoomText.Text = $"{_view.Zoom * 100:0}%";
         UpdateOrganStatus();   // the staves may have changed (a score opened, a staff added or taken away)
         UpdateToolbar();
+        FollowCopy();
     }
 
     /// <summary>What Shift + a key does now, in plain words (shown while Shift is held).</summary>

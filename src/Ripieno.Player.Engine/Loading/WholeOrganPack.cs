@@ -538,7 +538,25 @@ public sealed partial class WholeOrganPack : IDisposable
 
     private static void Clocked(ref long ticks, long since) => Interlocked.Add(ref ticks, System.Diagnostics.Stopwatch.GetTimestamp() - since);
 
-    private static SampleData? ReadEntry(SafeFileHandle handle, string key, Entry e, bool fullResolution, bool mono)
+    private static SampleData? ReadEntry(SafeFileHandle handle, string key, Entry e, bool fullResolution, bool mono) =>
+        ReadFrames(handle, key, e, fullResolution, mono, null) is var (data, low, channels) ? Sample(e, data, low, channels, fullResolution, mono) : null;
+
+    /// <summary>
+    /// The frames of a sample whole, decoded into <paramref name="scratch"/> (the arrays it gives are then LONGER than
+    /// the sample: <paramref name="frames"/> and <paramref name="channels"/> say how much of them is the sample) for who
+    /// only passes them on (Sound.Baking.AtRead). False for a sample the package cannot give.
+    /// </summary>
+    internal bool ReadInto(string key, bool fullResolution, bool mono, SampleScratch scratch, out short[] data, out byte[]? low, out int frames, out int channels)
+    {
+        (data, low, frames, channels) = ([], null, 0, 0);
+        if (Find(key) is not { } found || ReadFrames(found.Handle, key, found.Entry, fullResolution, mono, scratch) is not var (d, l, c)) return false;
+        var e = found.Entry;
+        (data, low, frames, channels) = (d, l, e.Frames, c);
+        Interlocked.Add(ref _bytesRead, BytesFor(e.Layout, e.Channels, e.HasLow, e.Part1, e.Part2, e.Part3, fullResolution, mono));
+        return true;
+    }
+
+    private static (short[] Data, byte[]? Low, int Channels)? ReadFrames(SafeFileHandle handle, string key, Entry e, bool fullResolution, bool mono, SampleScratch? scratch)
     {
         if (e.Layout == Layout.Unreadable) return null;
         try
@@ -551,9 +569,9 @@ public sealed partial class WholeOrganPack : IDisposable
                 ReadAll(handle, buffer.AsSpan(0, length), e.Offset);
                 Clocked(ref s_diskTicks, t);
                 t = System.Diagnostics.Stopwatch.GetTimestamp();
-                var (data, low, channels) = Decode(e.Layout, e.Channels, e.Frames, e.HasLow, e.Part1, e.Part2, e.Part3, buffer, fullResolution, mono);
+                var decoded = Decode(e.Layout, e.Channels, e.Frames, e.HasLow, e.Part1, e.Part2, e.Part3, buffer, fullResolution, mono, scratch);
                 Clocked(ref s_decodeTicks, t);
-                return Sample(e, data, low, channels, fullResolution, mono);
+                return decoded;
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
         }
@@ -577,6 +595,20 @@ public sealed partial class WholeOrganPack : IDisposable
         shape = new SampleShape(e.Frames, e.Rate, e.Channels, e.Cue, e.HasLow);
         foreach (var loop in e.Loops) loopsEnd = Math.Max(loopsEnd, loop.End + 1);
         return true;
+    }
+
+    /// <summary>
+    /// A sample as <see cref="Read"/> gives it, without its frames: loops, cue, levels, rate and channels are those of
+    /// the whole sample, from the index alone (nothing is read from the disk). For what is planned before the samples
+    /// are read (Sound.Baking.AtRead). <paramref name="hasLow"/>: read whole, it will have the low byte.
+    /// </summary>
+    internal SampleData? Outline(string key, bool fullResolution, bool mono, out int frames, out bool hasLow)
+    {
+        (frames, hasLow) = (0, false);
+        if (Find(key) is not { } found || found.Entry.Layout == Layout.Unreadable) return null;
+        var e = found.Entry;
+        (frames, hasLow) = (e.Frames, fullResolution && e.HasLow);
+        return Sample(e, [], null, mono && e.Channels == 2 ? 1 : e.Channels, fullResolution, mono);
     }
 
     /// <summary>
@@ -636,10 +668,18 @@ public sealed partial class WholeOrganPack : IDisposable
     /// <see cref="Read"/>. False when the package has no such point for the sample (an older package, another layout) or
     /// the disk fails: the caller then reads the sample from its first frame.
     /// </summary>
-    internal bool ReadCueWindow(string key, bool fullResolution, bool mono, int frames, out short[] data, out byte[]? low)
+    internal bool ReadCueWindow(string key, bool fullResolution, bool mono, int frames, out short[] data, out byte[]? low) =>
+        ReadCueWindow(key, fullResolution, mono, frames, 0, out data, out low, out _);
+
+    /// <summary>
+    /// The same with up to <paramref name="lead"/> frames before the cue point in front (as many as the block that holds
+    /// it has: <paramref name="led"/>): what a filter that reads around the cue point needs (Sound.Baking).
+    /// </summary>
+    internal bool ReadCueWindow(string key, bool fullResolution, bool mono, int frames, int lead, out short[] data, out byte[]? low, out int led)
     {
         data = [];
         low = null;
+        led = 0;
         if (Find(key) is not { } found) return false;
         var e = found.Entry;
         if (e.Layout != Layout.Split || e.Seek.Frame <= 0 || e.Cue < e.Seek.Frame) return false;
@@ -664,7 +704,8 @@ public sealed partial class WholeOrganPack : IDisposable
                 var job = new ProgressiveSample(buffer, e.Channels, n, lowBits, mono, p1, p2, p3,
                     DeltaBlock.Cursor.At(0, e.Seek.A1, e.Seek.A2), DeltaBlock.Cursor.At(0, e.Seek.B1, e.Seek.B2));
                 job.Step(n);
-                int skip = (e.Cue - from) * job.Channels;
+                led = Math.Clamp(lead, 0, e.Cue - from);
+                int skip = (e.Cue - from - led) * job.Channels;
                 data = job.Data[skip..];
                 low = job.Low?[skip..];
                 return true;
@@ -708,7 +749,7 @@ public sealed partial class WholeOrganPack : IDisposable
     /// starting at index 0 of <paramref name="bytes"/>.
     /// </summary>
     private static (short[] Data, byte[]? Low, int Channels) Decode(Layout layout, int channels, int frames, bool hasLow,
-        int part1, int part2, int part3, byte[] bytes, bool fullResolution, bool mono)
+        int part1, int part2, int part3, byte[] bytes, bool fullResolution, bool mono, SampleScratch? scratch = null)
     {
         bool low = fullResolution && hasLow;
         if (layout == Layout.Plain)
@@ -716,8 +757,9 @@ public sealed partial class WholeOrganPack : IDisposable
             int sourceChannels = channels;
             // Rounded to 16 bit as WavLoader rounds, mixed down as WavLoader.DownmixToMono: by the native codec (pack.rs)
             if (mono && channels == 2) channels = 1;
-            var data = SampleMemory.ShortsToFill(frames * channels);   // written whole by the codec right below
-            byte[]? lo = low ? SampleMemory.BytesToFill(frames * channels) : null;
+            int count = frames * channels;
+            var data = scratch?.Shorts(count) ?? SampleMemory.ShortsToFill(count);   // written whole by the codec right below
+            byte[]? lo = !low ? null : scratch?.Bytes(count) ?? SampleMemory.BytesToFill(count);
             var sample = new PackSample { Channels = sourceChannels, Frames = frames, Low = hasLow ? 1 : 0, Full = fullResolution ? 1 : 0, Mono = mono ? 1 : 0, Part1 = part1, Part2 = part2, Part3 = part3 };
             Sound.NativeAudio.EnsureReady();
             unsafe
@@ -725,14 +767,14 @@ public sealed partial class WholeOrganPack : IDisposable
                 fixed (byte* b = bytes)
                 fixed (short* d = data)
                 fixed (byte* l = lo)
-                    DeltaBlock.Check(Sound.NativeAudio.ripieno_pack_plain(b, Math.Min(bytes.Length, part1 + part2 + part3), &sample, d, l, data.Length));
+                    DeltaBlock.Check(Sound.NativeAudio.ripieno_pack_plain(b, Math.Min(bytes.Length, part1 + part2 + part3), &sample, d, l, count));
             }
             return (data, lo, channels);
         }
 
         // One decoder for the split layout: the whole sample here is the progressive decoding done in one step
         bool side = channels == 2 && (!mono || low);
-        var job = new ProgressiveSample(bytes, channels, frames, low, mono, part1, side ? part2 : 0, low ? part3 : 0, wholeAtOnce: true);
+        var job = new ProgressiveSample(bytes, channels, frames, low, mono, part1, side ? part2 : 0, low ? part3 : 0, wholeAtOnce: true, scratch: scratch);
         job.Step(frames);
         return (job.Data, job.Low, job.Channels);
     }

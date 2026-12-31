@@ -172,9 +172,6 @@ internal sealed class OrganSoundPage
             {
                 title,
                 hint,
-                // The top bar's volume, the same value (OrganSession.SetMasterVolume): the bar follows through VolumeChanged
-                SliderRow(OrganSoundSettings.VolumeText, PlayerSettings.VolumeMinDb, PlayerSettings.VolumeMaxDb, 1, _session.VolumeDb, OrganSoundSettings.Db,
-                    v => _session.SetMasterVolume(v), OrganSoundSettings.VolumeTip),
                 SliderRow(OrganSoundSettings.GainText, OrganSoundSettings.GainMin, OrganSoundSettings.GainMax, 1, a.GainDb, OrganSoundSettings.Db, v => { a.GainDb = v; Changed(); },
                     OrganSoundSettings.GainTip),
                 SliderRow(OrganSoundSettings.BrightnessText, OrganSoundSettings.BrightnessMin, OrganSoundSettings.BrightnessMax, 1, a.BrightnessDb, OrganSoundSettings.Db, v => { a.BrightnessDb = v; Changed(); }),

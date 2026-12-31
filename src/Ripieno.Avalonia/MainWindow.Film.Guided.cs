@@ -20,7 +20,7 @@ namespace Ripieno.Avalonia;
 
 /// <summary>
 /// One step of a guided film. <paramref name="Do"/>: «click» (what = the words of a button, a card, a tile, in Italian: looked
-/// for in the film's language; «?words» = those of its hint; «title>words» = the first ones after that title, as they are on the page, scrolled into sight), «stop» (what = «keyboard:stop», 0 = pedal), «keys» (what = «keyboard:60 64 67», pressed one
+/// for in the film's language; «?words» = those of its hint; «title>words» = the first ones after that title, as they are on the page, scrolled into sight; «|n» = the n-th slider of the page, from the top, «#n» = the n-th button of a volume's shoe), «stop» (what = «keyboard:stop», 0 = pedal), «keys» (what = «keyboard:60 64 67», pressed one
 /// after the other), «hold» (what = «keyboard:60 64 67», held down and left so),
 /// «point» (what = the words of «click», only shown with the pointer), «right» (the same, pressed with the right button), «go» (what = «x y»: the pointer only moves there), «tap» (the same, and it clicks),
 /// «drag» (what = «x y x y…»: pressed at the first point, let go at the last; <paramref name="Lasts"/> = the time of the whole way: the 3D console turned),
@@ -28,6 +28,7 @@ namespace Ripieno.Avalonia;
 /// a box to write in: clicked, what it holds chosen), «type» (what = the text, letter by letter where one is writing),
 /// «press» (what = keys of the computer, «G Escape Ctrl+S»), «perform» (what = «from to» in seconds: the film's piece played on
 /// the keyboards by an organist, as from a MIDI console), «rest» (nothing; what = words to wait for, if any),
+/// «midi» (what = «controller from to»: a shoe or a button of the MIDI console, moved for as long as the step lasts),
 /// «play» (the film's piece starts by itself, no file seen being opened), «end» (waits for the piece to end). <paramref name="Lasts"/>: how long the step takes at least, in seconds (its voice);
 /// <paramref name="At"/>: not before this second of the piece; <paramref name="After"/>: how long the pointer waits before it moves.
 /// </summary>
@@ -65,8 +66,47 @@ internal sealed class FilmHand(MainWindow window)
         double since = _clock.Elapsed.TotalSeconds - _pressedAt;
         if (since < 0.5)
             dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.Parse("#FFD98A"), 1 - since / 0.5), 3.5), At, 8 + since * 50, 8 + since * 50);
-        using (dc.PushTransform(Matrix.CreateScale(1.35, 1.35) * Matrix.CreateTranslation(At.X, At.Y)))
+        // «--mouse-grande»: a halo and a larger arrow, for a film that explains where to press (31 Dec 2026, user: «non si capisce cosa fai»)
+        if (Large) dc.DrawEllipse(new SolidColorBrush(Color.Parse("#FFD98A"), 0.28), new Pen(new SolidColorBrush(Color.Parse("#FFD98A"), 0.9), 2.5), At, 34, 34);
+        double size = Large ? 2.1 : 1.35;
+        using (dc.PushTransform(Matrix.CreateScale(size, size) * Matrix.CreateTranslation(At.X, At.Y)))
             dc.DrawGeometry(Brushes.White, Rim, Arrow);
+        if (Large && _clock.Elapsed.TotalSeconds < _consoleUntil) DrawConsole(dc);
+    }
+
+    public bool Large { get; init; }
+
+    private int _console;
+    private bool _button;
+    private double _consoleUntil = -1;
+
+    /// <summary>What the real console is doing, shown in the corner: a shoe at <paramref name="value"/> (0..127), or a button pressed.</summary>
+    public void Console(int value, bool button) => (_console, _button, _consoleUntil) = (value, button, _clock.Elapsed.TotalSeconds + (button ? 0.9 : 1.6));
+
+    private void DrawConsole(DrawingContext dc)
+    {
+        using var above = dc.PushTransform(Matrix.CreateTranslation(0, -70));   // clear of the couplers' bar
+        var brass = new SolidColorBrush(Color.Parse("#FFD98A"));
+        var box = new Rect(50, 836, 500, 164);
+        dc.DrawRectangle(new SolidColorBrush(Color.Parse("#F2100D0A")), new Pen(brass, 2.5), box, 14, 14);
+        void Say(string text, double x, double y, double size, IBrush ink) => dc.DrawText(new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(Look.Body), size, ink), new Point(x, y));
+        if (_button)
+        {
+            dc.DrawEllipse(brass, new Pen(Brushes.White, 4), new Point(140, 918), 42, 42);
+            Say(L.Pick("Pulsante MIDI", "MIDI button"), 222, 872, 32, Brushes.White);
+            Say(L.Pick("premuto", "pressed"), 222, 916, 38, brass);
+            return;
+        }
+        // The shoe from the side, on its axle: heel down closed, toe down open
+        double open = _console / 127.0;
+        dc.DrawLine(new Pen(Brushes.Gray, 5), new Point(80, 972), new Point(200, 972));
+        dc.DrawGeometry(Brushes.Gray, null, Geometry.Parse("M140,918 L122,970 L158,970 Z"));
+        using (dc.PushTransform(Matrix.CreateRotation((open - 0.5) * 0.9) * Matrix.CreateTranslation(140, 914)))
+            dc.DrawRectangle(brass, new Pen(Brushes.Black, 2), new Rect(-66, -11, 132, 20), 9, 9);
+        Say(L.Pick("Staffa MIDI", "MIDI shoe"), 222, 854, 32, Brushes.White);
+        Say(_console == 0 ? L.Pick("chiusa", "closed") : _console == 127 ? L.Pick("aperta", "open") : $"{open * 100:0} %", 222, 896, 38, brass);
+        dc.DrawRectangle(null, new Pen(Brushes.White, 2), new Rect(222, 956, 300, 18), 9, 9);
+        if (open > 0.03) dc.DrawRectangle(brass, null, new Rect(225, 959, 294 * open, 12), 6, 6);
     }
 
     /// <summary>
@@ -224,7 +264,7 @@ public sealed partial class MainWindow
                 }
                 bool soon = step.At is { } second && (_session?.Song?.Position ?? 0) < second;
                 if (!soon && step.Do is "end" && _session is { } s && !(s.Hymn is { } h ? h.Playing : s.Song is { Playing: true })) break;
-                if (!soon && (step.Do is "type" or "press" or "perform" or "hold" || step.Do is "go" or "rest" or "play" && step.What == "")) break;
+                if (!soon && (step.Do is "type" or "press" or "perform" or "hold" or "midi" || step.Do is "go" or "rest" or "play" && step.What == "")) break;
                 if (step.Do is not "end" && TouchChoice.Busy > 0) soon = true;   // a waiting box is up: a click would be lost
                 if (!soon && step.Do is not "end" && (target = PlaceOf(step)) != null) break;
                 if (waited.Elapsed.TotalSeconds > (step.Do == "end" ? 1800 : step.At != null ? 240 : 90)) return Lost(n, step.What, wav);
@@ -247,6 +287,7 @@ public sealed partial class MainWindow
                         PressKey(key);
                         await Task.Delay(420);
                     }
+                else if (step.Do == "midi") await Shoe(hand, step.What, step.Lasts - step.After);
                 else if (step.Do == "perform") await Perform(piece, step.What);
                 else if (step.Do == "hold")
                     foreach (string note in step.What.Split(':')[1].Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -283,6 +324,22 @@ public sealed partial class MainWindow
         {
             Writing.RaiseEvent(new TextInputEventArgs { RoutedEvent = TextInputEvent, Text = c.ToString() });
             await Task.Delay(170);
+        }
+    }
+
+    /// <summary>Sent as a MIDI console sends it: each value once, on channel 1 of the first device.</summary>
+    private async Task Shoe(FilmHand hand, string what, double seconds)
+    {
+        int[] way = [.. what.Split(' ').Select(int.Parse)];
+        var clock = Stopwatch.StartNew();
+        for (int last = -1; ; await Task.Delay(15))
+        {
+            double p = seconds <= 0 ? 1 : Math.Min(1, clock.Elapsed.TotalSeconds / seconds);
+            int value = (int)Math.Round(way[1] + (way[2] - way[1]) * p);
+            if (value != last) _session!.Midi.Feed(0, 0xB0 | way[0] << 8 | value << 16);
+            last = value;
+            hand.Console(value, button: way[1] == way[2]);
+            if (p >= 1) return;
         }
     }
 
@@ -356,6 +413,9 @@ public sealed partial class MainWindow
     /// <summary>The middle of what says these words (its whole button, if it is in one), the last drawn first: a box stands over the page.</summary>
     private Point? PlaceOfWords(string words)
     {
+        if (words[0] is '|' or '#')
+            return this.GetVisualDescendants().Where(v => words[0] == '|' ? v is Slider : v is Controls.ShoeMark).Cast<Control>().Where(s => s.IsEffectivelyVisible).Select(s => s.TranslatePoint(new Point(s.Bounds.Width / 2, s.Bounds.Height / 2), (Visual)Content!))
+                .OrderBy(p => p?.Y).ElementAtOrDefault(int.Parse(words[1..]) - 1);
         if (words.StartsWith('?'))
             return this.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled && ToolTip.GetTip(b) is string tip && tip.StartsWith(L.T(words[1..]), StringComparison.Ordinal)) is { } hinted
                 ? hinted.TranslatePoint(new Point(hinted.Bounds.Width / 2, hinted.Bounds.Height / 2), (Visual)Content!) : null;

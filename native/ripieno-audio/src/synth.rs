@@ -1549,6 +1549,192 @@ pub(crate) mod tests {
         }
     }
 
+    /// TRIAL, nothing of it is in the engine (31 Dec 2026, user: «ok fourier più leggero»). A pipe's harmonics are whole
+    /// multiples of one phase, with weights that move slowly: so one period can be drawn as a table every few control
+    /// steps (an inverse FFT of the weights) and read at the pipe's phase, sliding from one table to the next, instead
+    /// of turning every harmonic at every sample. This measures, on made-up pipes held, how far the trial is from the
+    /// generator of today and what the two cost:
+    /// `cargo test --release table_trial -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn table_trial() {
+        // In-place inverse FFT (radix 2), unnormalised: what bin k holds comes out as its sum of e^{+i k 2 pi n / N}
+        fn ifft(re: &mut [f32], im: &mut [f32]) {
+            let n = re.len();
+            let mut j = 0;
+            for i in 1..n {
+                let mut bit = n >> 1;
+                while j & bit != 0 {
+                    j ^= bit;
+                    bit >>= 1;
+                }
+                j |= bit;
+                if i < j {
+                    re.swap(i, j);
+                    im.swap(i, j);
+                }
+            }
+            let mut len = 2;
+            while len <= n {
+                let ang = TAU / len as f64;
+                for start in (0..n).step_by(len) {
+                    for k in 0..len / 2 {
+                        let (c, s) = ((ang * k as f64).cos() as f32, (ang * k as f64).sin() as f32);
+                        let (a, b) = (start + k, start + k + len / 2);
+                        let (xr, xi) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
+                        (re[b], im[b]) = (re[a] - xr, im[a] - xi);
+                        (re[a], im[a]) = (re[a] + xr, im[a] + xi);
+                    }
+                }
+                len <<= 1;
+            }
+        }
+        // One period at `size` points from the weights of every harmonic (`size` + 3 values: the read reaches past the end)
+        fn period(weights: &[(f32, f32)], size: usize, re: &mut Vec<f32>, im: &mut Vec<f32>, out: &mut Vec<f32>) {
+            re.clear();
+            re.resize(size, 0.0);
+            im.clear();
+            im.resize(size, 0.0);
+            for (k, w) in weights.iter().enumerate() {
+                (re[k + 1], im[k + 1]) = *w;
+            }
+            ifft(re, im);
+            out.clear();
+            out.extend_from_slice(re);
+            out.extend_from_within(0..3);
+        }
+        // Four points, third order (Catmull-Rom), at `at` in 0..size
+        #[inline(always)]
+        fn read(t: &[f32], at: f64) -> f32 {
+            let i = at as usize;
+            let f = (at - i as f64) as f32;
+            let (a, b, c, d) = (t[(i + t.len() - 4) % (t.len() - 3)], t[i], t[i + 1], t[i + 2]);
+            b + 0.5 * f * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a)))
+        }
+        for (channels, harmonics, still) in [(2usize, 64usize, true), (2, 64, false), (2, 24, false), (1, 40, false)] {
+            let t = if still { made_up(channels, harmonics).still() } else { made_up(channels, harmonics) };
+            for (size, every) in [(1024usize, 4usize), (2048, 4), (2048, 2), (2048, 8)] {
+                let mut v = SynthVoice::new(&t);
+                v.start(&t, false);
+                let mut step = vec![0f32; CONTROL * channels];
+                for _ in 0..t.attack_frames / CONTROL + 8 {
+                    step.fill(0.0);
+                    v.render(&t, &mut step, 1.0);
+                }
+                // The weights of every harmonic against the pipe's own phase, at the end of the control step just made
+                let weights = |v: &SynthVoice, phi: f64, ch: usize| -> Vec<(f32, f32)> {
+                    (0..harmonics)
+                        .map(|k| {
+                            let (wr, wi) = (v.tr[ch * v.padded + k] as f64, v.ti[ch * v.padded + k] as f64);
+                            let (s, c) = (v.phase[k] - (k + 1) as f64 * phi).sin_cos();
+                            ((wr * c - wi * s) as f32, (wr * s + wi * c) as f32)
+                        })
+                        .collect()
+                };
+                let (blocks, span) = (60usize, every * CONTROL);
+                let (mut phi, mut exact, mut tables) = (0f64, Vec::new(), Vec::new());
+                let (mut re, mut im) = (Vec::new(), Vec::new());
+                let table_at = |v: &SynthVoice, phi: f64, re: &mut Vec<f32>, im: &mut Vec<f32>| -> Vec<Vec<f32>> {
+                    (0..channels)
+                        .map(|ch| {
+                            let mut out = Vec::new();
+                            period(&weights(v, phi, ch), size, re, im, &mut out);
+                            out
+                        })
+                        .collect()
+                };
+                tables.push(table_at(&v, phi, &mut re, &mut im));
+                for _ in 0..blocks {
+                    for _ in 0..every {
+                        step.fill(0.0);
+                        v.render(&t, &mut step, 1.0);
+                        exact.extend_from_slice(&step);
+                    }
+                    phi += t.turn * span as f64;
+                    tables.push(table_at(&v, phi, &mut re, &mut im));
+                }
+                // The trial: each stretch read off its two tables, sliding from the first to the second
+                let mut trial = vec![0f32; exact.len()];
+                let per = size as f64 / TAU;
+                for b in 0..blocks {
+                    let start = t.turn * (b * span) as f64;
+                    for n in 0..span {
+                        let at = ((start + t.turn * n as f64) * per).rem_euclid(size as f64);
+                        let a = n as f32 / span as f32;
+                        for ch in 0..channels {
+                            trial[(b * span + n) * channels + ch] = (1.0 - a) * read(&tables[b][ch], at) + a * read(&tables[b + 1][ch], at);
+                        }
+                    }
+                }
+                let (mut error, mut power) = (0f64, 0f64);
+                for (a, b) in exact.iter().zip(&trial) {
+                    error += ((a - b) as f64).powi(2);
+                    power += (*a as f64).powi(2);
+                }
+                // What they cost: the generator of today whole (its control steps too), and the trial's tables and reads
+                let clock = std::time::Instant::now();
+                for _ in 0..blocks * every {
+                    v.render(&t, &mut step, 1.0);
+                }
+                let today = clock.elapsed().as_nanos() as f64 / (blocks * span) as f64;
+                let clock = std::time::Instant::now();
+                let mut sink = 0f32;
+                for b in 0..blocks {
+                    let made = table_at(&v, phi, &mut re, &mut im);
+                    let start = t.turn * (b * span) as f64;
+                    for n in 0..span {
+                        let at = ((start + t.turn * n as f64) * per).rem_euclid(size as f64);
+                        let a = n as f32 / span as f32;
+                        for ch in 0..channels {
+                            sink += (1.0 - a) * read(&tables[b][ch], at) + a * read(&made[ch], at);
+                        }
+                    }
+                }
+                let tried = clock.elapsed().as_nanos() as f64 / (blocks * span) as f64;
+                println!(
+                    "{channels} canali, {harmonics} armoniche{}: tavola di {size} punti ogni {span} campioni: {:.1} dB dal generatore di oggi; oggi {today:.1} ns a campione, la prova {tried:.1} (senza i passi di controllo) [{sink:.0}]",
+                    if still { ", senza movimenti" } else { "" },
+                    10.0 * (error / power).log10()
+                );
+            }
+        }
+    }
+
+    /// How many of the harmonics a voice makes are really to be heard, on the tables of RIPIENO_SYNTH_CHECK (any file
+    /// that parses): the generator makes every harmonic up to the last loud group, so the weak ones in between cost as
+    /// the loud. Held, and 0.3 s and 1.5 s into the release. (31 Dec 2026: is there anything to win by skipping them?)
+    #[test]
+    fn harmonics_made_and_heard() {
+        let Ok(folder) = std::env::var("RIPIENO_SYNTH_CHECK") else { return };
+        let mut files: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        let (mut made_all, mut heard_all) = ([0usize; 3], [0usize; 3]);
+        for file in files {
+            let Some(t) = std::fs::read(&file).ok().and_then(|b| PipeTable::parse(&b)) else { continue };
+            let mut v = SynthVoice::new(&t);
+            v.start(&t, false);
+            let mut out = vec![0f32; CONTROL * t.channels];
+            let mut line = format!("{}: {} armoniche, {} canali:", file.file_name().unwrap().to_string_lossy(), t.harmonics, t.channels);
+            let heard = |v: &SynthVoice| {
+                (0..v.harmonics).filter(|&k| (0..v.channels).any(|ch| [&v.wr, &v.wi, &v.tr, &v.ti].iter().any(|w| w[ch * v.padded + k].abs() >= t.silent))).count()
+            };
+            for (at, steps) in [(t.attack_frames / CONTROL + 40, 0usize), (0, 14400 / CONTROL), (0, 57600 / CONTROL)].into_iter().enumerate() {
+                if at == 1 {
+                    v.release();
+                }
+                for _ in 0..steps.0 + steps.1 {
+                    v.render(&t, &mut out, 1.0);
+                }
+                let (made, loud) = (v.active.min(v.harmonics), heard(&v));
+                made_all[at] += made;
+                heard_all[at] += loud;
+                line += &format!(" {} {made} fatte, {loud} udibili;", ["tenuta", "rilascio 0,3 s", "rilascio 1,5 s"][at]);
+            }
+            println!("{line}");
+        }
+        println!("in tutto: tenuta {} fatte {} udibili; rilascio 0,3 s {} e {}; rilascio 1,5 s {} e {}", made_all[0], heard_all[0], made_all[1], heard_all[1], made_all[2], heard_all[2]);
+    }
+
     /// What the three ways cost on this processor, on a made-up pipe held (no file needed): plain, AVX alone, AVX2 + FMA.
     /// `cargo test --release cost_of_the_three_ways -- --ignored --nocapture`; the best of 9 runs each.
     #[cfg(target_arch = "x86_64")]

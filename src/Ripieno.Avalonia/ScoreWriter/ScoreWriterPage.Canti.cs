@@ -56,6 +56,7 @@ internal sealed partial class ScoreWriterPage
     /// </summary>
     public void AskStart() => Dispatcher.UIThread.Post(async () =>
     {
+        if (await OfferLeft()) return;
         // «Apri recenti…» when there are any (5 Dec 2026, user: «mettiamoci anche i recenti», then «un bottone apri recenti al posto di elencarli»)
         bool recent = Recent().Count > 0;
         var answers = new List<string> { L.T("Nuova partitura…"), L.T("Apri partitura…") };
@@ -97,7 +98,15 @@ internal sealed partial class ScoreWriterPage
     }
 
     /// <summary>A canto's music opened from the canto editor («Modifica nell'Editor partiture»): «Fatto ›» gives it back to the canto.</summary>
-    public void StartOn(string file) => Dispatcher.UIThread.Post(() => _ = OpenFile(file), DispatcherPriority.Loaded);
+    public void StartOn(string file)
+    {
+        _canto = Path.GetFileNameWithoutExtension(file);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            await OpenFile(file);
+            if (_opened) await OfferLeftOfCanto();
+        }, DispatcherPriority.Loaded);
+    }
 
     private async Task Done()
     {

@@ -93,6 +93,10 @@ public static class GeneralSettings
     public static string PerOrganNote => L.T("Microfoni, 16/24 bit, mono, compressione e cache si scelgono organo per organo: dalla pagina iniziale con «Impostazioni di caricamento».");
     public static string AlignText => L.T("Allinea la fase delle release all'attacco (niente buchi o click al rilascio del tasto)");
     public static string SameLevelText => L.T("Stesso volume per tutti gli organi (ognuno misurato sul suo organo pieno, alzato o abbassato)");
+    public static string WindLanesText => L.T("Corsie del vento: molto meno processore con il vento vivo (in prova)");
+    public static string WindLanesTip => L.T("Le canne dello stesso somiere che suonano alla loro altezza vengono sommate, e il vento le intona tutte insieme una volta sola invece che una per una: lo stesso suono con molto meno processore, soprattutto con il temperamento «Come registrato». Tutto l'organo suona 0,7 millisecondi dopo. Vale dalle note suonate da lì in poi.");
+    public static string BakingText => L.T("Accordatura messa nei campioni al caricamento (in prova, insieme alle corsie del vento)");
+    public static string BakingTip => L.T("Le canne che l'organo o il temperamento reintonano hanno i campioni già alla loro altezza, fatti una volta con il filtro più fine: mentre suonano non vanno più filtrate una per una. Rende con le corsie del vento accese. Con l'organo tutto in memoria ogni caricamento dura di più: i campioni si fanno mentre l'organo viene letto. Con «Su richiesta» non si fa: l'organo suona com'è. La memoria occupata resta la stessa e sul disco non si scrive niente. Vale dal prossimo caricamento dell'organo.");
     public static string SameLevelTip => L.T("Spento: come prima, un organo viene solo abbassato quando il suo pieno arriverebbe al limitatore, e gli organi registrati piano restano piano. Si applica subito.");
 
     // The guided first setup (SettingsPage with «guided»): one line in the bar for each step
@@ -191,6 +195,21 @@ public static class GeneralSettings
         session.Settings.SameLevelForAll = on;
         session.Settings.Save();
         session.ApplyLevelRule();
+    }
+
+    /// <summary>The wind lanes (<see cref="PlayerSettings.WindLanes"/>): kept, and given to the engine that is playing.</summary>
+    public static void SetWindLanes(OrganSession session, bool on)
+    {
+        session.Settings.WindLanes = on;
+        session.Settings.Save();
+        if (session.Engine is { } engine) engine.WindLanes = on;
+    }
+
+    /// <summary>The baking of the tuning (<see cref="PlayerSettings.Baking"/>): kept; the next load of an organ follows it.</summary>
+    public static void SetBaking(OrganSession session, bool on)
+    {
+        session.Settings.Baking = on;
+        session.Settings.Save();
     }
 
     public static void SetQuality(OrganSession session, QualityMode quality)

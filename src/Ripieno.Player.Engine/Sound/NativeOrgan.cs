@@ -23,6 +23,23 @@ internal unsafe struct NativeSampleDesc
     public int Flags;
     public int LoopsAt;
     public int Loops;
+    /// <summary>The cents the frames were retuned by at the load (<see cref="Baking"/>); 0 = as recorded.</summary>
+    public float BakedCents;
+}
+
+/// <summary>Same as <c>Plan</c> in bake.rs.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeBakePlan
+{
+    public double Step;
+    public double Cents;
+    public int Frames;
+    public int LoopStart;
+    public int LoopEnd;
+    public int Turns;
+    public int SourceFrames;
+    public int SourceLoopStart;
+    public int SourceLoopEnd;
     public int Pad;
 }
 
@@ -316,6 +333,7 @@ internal sealed unsafe class NativeOrgan : IDisposable
                 Flags = (sample.Demand != null ? NativeSampleDesc.Demand : 0) | (sample.Tail != null ? NativeSampleDesc.Tail : 0),
                 LoopsAt = Loops.Count,
                 Loops = sample.Loops.Count,
+                BakedCents = sample.BakedCents,
             };
             if (sample.Demand != null && sample.CueWindow is { } window)
             {

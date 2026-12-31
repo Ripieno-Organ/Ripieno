@@ -30,10 +30,21 @@ internal static class TouchChoice
         return on;
     }
 
-    /// <summary>The tick of <see cref="TellUntilTicked"/> (the shots draw it too).</summary>
-    public static CheckBox NeverAgain() => new()
+    /// <summary>A question with a tick over its answers: the answer (-1 = Esc) and whether the tick was on when it was given.</summary>
+    public static async Task<(int Answer, bool Ticked)> AskWithTick(Window? owner, string title, string message, string tickText, bool ticked, params string[] answers)
     {
-        Content = L.T("Non dirmelo più"), FontSize = 15, Foreground = Look.Ink, MinHeight = 40, Margin = new Thickness(0, 0, 0, 14),
+        var tick = Tick(tickText, ticked);
+        int answer = await TouchBox.Show(owner, done => AskContent(title, message, answers, done, tick: tick), -1);
+        return (answer, tick.IsChecked == true);
+    }
+
+    /// <summary>The tick of <see cref="TellUntilTicked"/> (the shots draw it too).</summary>
+    public static CheckBox NeverAgain() => Tick(L.T("Non dirmelo più"));
+
+    /// <summary>A tick as a box holds it, over its answers.</summary>
+    public static CheckBox Tick(string text, bool on = false) => new()
+    {
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, FontSize = 15, Foreground = Look.Ink, MinHeight = 40, Margin = new Thickness(0, 0, 0, 14),
     };
 
     /// <summary>A yes/no question whose buttons say what they do; true only for the first one.</summary>

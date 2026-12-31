@@ -23,6 +23,9 @@ public sealed unsafe class DemandSamples : IDisposable
     /// <summary>Seconds of every sample kept decoded for good: what a voice plays while the rest is decoded.</summary>
     public const double HeadSeconds = 0.5;
 
+    /// <summary>Frames kept before the moments from a cue point: what the baking's filter reads before it (half its 64 taps, and the rounding of the place).</summary>
+    public const int CueLeadFrames = 40;
+
     /// <summary>
     /// RAM that must be free for a load on demand to go on: far less than the reserve of a whole load, since only the
     /// starts are loaded (11 Nov 2026: with 1.9 GB free of 16 the load was refused, though it takes 120 MB).
@@ -284,9 +287,13 @@ public sealed unsafe class DemandSamples : IDisposable
         int head = (int)(HeadSeconds * rate);
         // The release recorded after an attack: its moments are read from the block that holds the cue point, without
         // decoding the whole attack before it (packages of format 6)
-        if (total >= 2 * head && cue > head && _pack.ReadCueWindow(key, _fullResolution, _mono, head, out var window, out var windowLow)
+        if (total >= 2 * head && cue > head && _pack.ReadCueWindow(key, _fullResolution, _mono, head, CueLeadFrames, out var window, out var windowLow, out int led)
             && _pack.ReadStart(key, _fullResolution, _mono, head, out _) is { } first)
-            return StartOf(key, first, total, window, windowLow);
+        {
+            int ledSamples = led * first.Channels;
+            return StartOf(key, first, total, SampleMemory.Copy(window.AsSpan(ledSamples)), windowLow == null ? null : SampleMemory.Copy(windowLow.AsSpan(ledSamples)),
+                window[..ledSamples], windowLow?[..ledSamples]);
+        }
         int frames = total < 2 * head ? total : cue > 0 ? Math.Max(head, Math.Min(total, cue + head)) : head;
         var start = _pack.ReadStart(key, _fullResolution, _mono, frames, out total);
         // A cue near the end may need every frame: read whole, but still kept as a start
@@ -309,7 +316,8 @@ public sealed unsafe class DemandSamples : IDisposable
     /// <param name="read">The sample's first frames, as many as the start and the cue window need (or the whole sample).</param>
     /// <param name="totalFrames">Frames of the whole sample.</param>
     /// <param name="window">The moments from the cue point when they were read apart; else they are taken from <paramref name="read"/>.</param>
-    private SampleData? StartOf(string key, SampleData read, int totalFrames, short[]? window = null, byte[]? windowLow = null)
+    /// <param name="lead">The frames before <paramref name="window"/>, when it was read apart (<see cref="SampleData.CueLead"/>).</param>
+    private SampleData? StartOf(string key, SampleData read, int totalFrames, short[]? window = null, byte[]? windowLow = null, short[]? lead = null, byte[]? leadLow = null)
     {
         var whole = read;
         int ch = whole.Channels;
@@ -325,6 +333,9 @@ public sealed unsafe class DemandSamples : IDisposable
             {
                 window = SampleMemory.Copy(whole.Data.AsSpan(windowStart * ch, frames * ch));
                 windowLow = whole.Low == null ? null : SampleMemory.Copy(whole.Low.AsSpan(windowStart * ch, frames * ch));
+                int led = Math.Min(CueLeadFrames, windowStart);
+                lead = whole.Data.AsSpan((windowStart - led) * ch, led * ch).ToArray();
+                leadLow = whole.Low?.AsSpan((windowStart - led) * ch, led * ch).ToArray();
             }
         }
         // Where the decoders find it: they read the package by themselves. One the package cannot give stays on
@@ -362,10 +373,89 @@ public sealed unsafe class DemandSamples : IDisposable
                 CueWindow = window,
                 CueWindowLow = windowLow,
                 CueWindowStart = windowStart,
+                CueLead = window != null ? lead : null,
+                CueLeadLow = window != null ? leadLow : null,
             };
             _all.Add(sample);
             return sample;
         }
+    }
+
+    /// <summary>
+    /// The sample <paramref name="original"/> (one of this organ's, read on demand) baked by <paramref name="plan"/>
+    /// (Sound.Baking, 31 Dec 2026): its start and the moments from its cue point are baked here, from the frames kept
+    /// for good, and the decoders are told to bake the rest whenever they decode it (decoders.rs, <c>bake</c>), so a
+    /// voice moves from the start to the whole sample over the very same frames. Only the first frames from the cue
+    /// point are not the decoders' to the bit, when the package gave fewer than <see cref="CueLeadFrames"/> frames before
+    /// it (its block begins nearer: about one sample in two): the filter reads silence there, under the fade-in of the
+    /// release, and a voice that finds the whole sample in memory plays the exact ones. The baked sample takes the place of
+    /// the original for the decoders: the original is not to be played any more. Null when it cannot be (an older
+    /// library, the plan refused): the original stays as it was.
+    /// </summary>
+    /// <param name="rate">The rate the baked frames are at.</param>
+    /// <param name="bakedCents">What of the baking is tuning (<see cref="SampleData.BakedCents"/>).</param>
+    internal SampleData? Baked(SampleData original, Sound.NativeBakePlan plan, int rate, float bakedCents)
+    {
+        if (original.Demand is not { } d || d.Owner != this) return null;
+        int ch = original.Channels, head = original.HeadData.Length / ch;
+        try
+        {
+            // The start: as many baked frames as its frames reach
+            var data = SampleMemory.Shorts((int)Math.Min(plan.Frames, (long)(head / plan.Step) + 2) * ch);
+            var low = original.HeadLow == null ? null : SampleMemory.Bytes(data.Length);
+            int made;
+            fixed (short* from = original.HeadData, to = data)
+            fixed (byte* fromLow = original.HeadLow, toLow = low)
+                made = Sound.NativeAudio.ripieno_bake_start(&plan, from, fromLow, ch, head, to, toLow, data.Length / ch);
+            if (made <= 0) return null;
+            short[]? window = null;
+            byte[]? windowLow = null;
+            int windowStart = 0;
+            if (original.CueWindow is { Length: > 0 } cue)
+            {
+                // The moments from the cue point, read with the frames before them
+                int led = (original.CueLead?.Length ?? 0) / ch, frames = cue.Length / ch;
+                short[] source = [.. original.CueLead ?? [], .. cue];
+                byte[]? sourceLow = original.CueWindowLow == null ? null : [.. original.CueLeadLow ?? [], .. original.CueWindowLow];
+                windowStart = Sound.NativeAudio.ripieno_bake_place(&plan, original.CueWindowStart);
+                window = SampleMemory.Shorts((int)Math.Min(plan.Frames - windowStart, (long)(frames / plan.Step) + 2) * ch);
+                windowLow = sourceLow == null ? null : SampleMemory.Bytes(window.Length);
+                int there;
+                fixed (short* from = source, to = window)
+                fixed (byte* fromLow = sourceLow, toLow = windowLow)
+                    there = Sound.NativeAudio.ripieno_bake_part(&plan, from, fromLow, ch, original.CueWindowStart - led, led + frames, windowStart, to, toLow, window.Length / ch);
+                if (there <= 0) return null;
+                if (there * ch < window.Length) (window, windowLow) = (SampleMemory.Copy(window.AsSpan(0, there * ch)), windowLow == null ? null : SampleMemory.Copy(windowLow.AsSpan(0, there * ch)));
+            }
+            nint native = Enter();
+            if (native == 0) return null;
+            try
+            {
+                if (Sound.NativeAudio.ripieno_decoders_bake(native, d.Id, &plan) == 0) return null;
+            }
+            finally { Leave(); }
+            d.Frames = plan.Frames;
+            var baked = new SampleData
+            {
+                Data = made * ch == data.Length ? data : SampleMemory.Copy(data.AsSpan(0, made * ch)),
+                Low = low == null ? null : made * ch == low.Length ? low : SampleMemory.Copy(low.AsSpan(0, made * ch)),
+                Channels = ch,
+                SampleRate = rate,
+                Loops = plan.LoopStart >= 0 ? [new SampleLoop(plan.LoopStart, plan.LoopEnd)] : [],
+                CuePoint = original.CuePoint >= 0 ? Sound.NativeAudio.ripieno_bake_place(&plan, original.CuePoint) : -1,
+                MidiUnityNote = original.MidiUnityNote,
+                MidiPitchFraction = original.MidiPitchFraction,
+                PresetLevels = original.Levels,
+                BakedCents = bakedCents,
+                Demand = d,
+                CueWindow = window,
+                CueWindowLow = windowLow,
+                CueWindowStart = windowStart,
+            };
+            lock (_all) _all[d.Id] = baked;
+            return baked;
+        }
+        catch (EntryPointNotFoundException) { return null; }
     }
 
     /// <summary>The number the decoders know a package file by (under the lock of the samples).</summary>

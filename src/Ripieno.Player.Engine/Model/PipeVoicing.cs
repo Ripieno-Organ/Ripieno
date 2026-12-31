@@ -104,9 +104,11 @@ public sealed class PipeVoicing
     /// What the sound engine reads: linear gain and cents for every pipe of the organ (indexed as the loader numbers them);
     /// two empty arrays when nothing is voiced.
     /// </summary>
-    public (float[] Gain, float[] Cents) ToArrays(OrganRanks ranks)
+    /// <param name="shoe">How far open the volume shoe of a division is, 0..1, on top of its loudness; null = none has one.</param>
+    public (float[] Gain, float[] Cents) ToArrays(OrganRanks ranks, Func<int, float>? shoe = null)
     {
-        if (Divisions.Count == 0 && Ranks.Values.All(r => r.IsNone && r.Pipes.Values.All(p => p.IsNone))) return ([], []);
+        var shoes = ranks.DivisionOfRank.Select(d => d >= 0 && shoe != null ? shoe(d) : 1f).ToArray();
+        if (shoes.All(s => s == 1f) && Divisions.Count == 0 && Ranks.Values.All(r => r.IsNone && r.Pipes.Values.All(p => p.IsNone))) return ([], []);
         var gain = new float[ranks.TotalPipes];
         var cents = new float[ranks.TotalPipes];
         Array.Fill(gain, 1f);
@@ -130,6 +132,12 @@ public sealed class PipeVoicing
                 gain[rank.FirstGlobalPipe + p] = MathF.Pow(10f, db / 20f);
                 cents[rank.FirstGlobalPipe + p] = c;
             }
+        }
+        for (int index = 0; index < shoes.Length; index++)
+        {
+            if (shoes[index] == 1f) continue;
+            var rank = ranks.Ranks[index];
+            foreach (ref float g in gain.AsSpan(rank.FirstGlobalPipe, rank.Rank.Pipes.Count)) g *= shoes[index];
         }
         return (gain, cents);
     }

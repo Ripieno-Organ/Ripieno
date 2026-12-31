@@ -109,7 +109,7 @@ public static class LastSession
     // ------------------------------------------------------------------ the words
 
     public static string Title => L.T("L'ultima volta Ripieno si è chiuso all'improvviso");
-    public static string Question => L.T("Vuoi aiutarci a capire perché? Il rapporto dice che cosa stava facendo Ripieno, il computer e la scheda audio, senza il tuo nome. Non parte niente da solo: lo mandi tu per posta, oppure lo copi e lo incolli nella pagina delle segnalazioni.");
+    public static string Question => L.T("Vuoi aiutarci a capire perché? Il rapporto dice che cosa stava facendo Ripieno, il computer e la scheda audio, senza il tuo nome. Non parte niente da solo: lo mandi tu per posta.");
     public static string No => L.T("No, grazie");
 
     /// <summary>The session in one line, for the log and at the top of the report (in the program's own Italian names, as the log).</summary>

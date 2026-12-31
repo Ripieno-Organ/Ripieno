@@ -31,6 +31,13 @@ internal static class PlayCheck
             cues = DemoPiece(organ, rig.Loaded.Odf.HasPedals);
             what = "scale e cadenze su ogni tastiera, poi tutto l'organo";
         }
+        if (o.From > 0 || o.Until < double.MaxValue)
+        {
+            // Only a stretch of the piece: the stops moved before it are moved at its start, the notes before it are left out
+            cues = cues.Where(c => c.Seconds <= o.Until && (c.Seconds >= o.From || c.Stop != null))
+                .Select(c => c with { Seconds = Math.Max(0, c.Seconds - o.From) }).ToList();
+            what += string.Create(System.Globalization.CultureInfo.InvariantCulture, $", da {o.From:0} s a {Math.Min(o.Until, o.From + (cues.Count == 0 ? 0 : cues[^1].Seconds)):0} s");
+        }
         Console.WriteLine($"Suono: {what} ({cues.LastOrDefault().Seconds:0} s)…");
 
         var audio = new List<float>();
@@ -137,9 +144,18 @@ internal static class PlayCheck
     /// Draws the stops of <paramref name="manual"/> (every manual when null): "all", "plenum" (every flue and reed but
     /// tremulants, noises and effects; on the organ model it is the same as all), or names separated by commas.
     /// </summary>
+    /// <summary>--tremoli (CheckOptions): <see cref="Register"/> pulls the tremulants too.</summary>
+    public static bool DrawTremulants { get; set; }
+
     public static void Register(OrganController organ, string stops, int? manual)
     {
         organ.GeneralCancel();
+        // --tremoli: every tremulant the organist can pull beats while the piece plays (no stop draws one by itself)
+        if (DrawTremulants)
+        {
+            foreach (var t in organ.Tremulants.Where(t => !t.IsReadOnly)) t.Set(true);
+            Console.WriteLine("Tremoli tirati: " + string.Join(", ", organ.Tremulants.Where(t => t.IsEngaged).Select(t => t.Name)));
+        }
         var names = stops is "all" or "plenum" ? null : stops.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         organ.DrawEveryStop(manual, names);
         // a coupler is never drawn by «plenum» nor by part of a name: only when its whole name is given (the composition of the videos, 23 Dec 2026)

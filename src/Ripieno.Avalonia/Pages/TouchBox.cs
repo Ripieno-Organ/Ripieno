@@ -76,6 +76,9 @@ internal static class TouchBox
         return finished.Task;
     }
 
+    /// <summary>A box stands over the window's page now.</summary>
+    public static bool IsOpenOver(Window window) => window.Content is Layers { Children.Count: > 1 };
+
     /// <summary>
     /// The layer with the box in the middle, or filling it when <paramref name="whole"/>: also what the shots draw. The page
     /// under it stays as it is, as under the WPF boxes (windows of their own over the page, 20 Nov 2026: «uguale al WPF»);

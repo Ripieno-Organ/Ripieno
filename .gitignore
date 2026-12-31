@@ -10,7 +10,7 @@ refs/
 
 # Third-party organ definitions and converted output used for testing
 *.Organ_Hauptwerk_xml
-# the made-up definition the conversion tests read
+# the made-up definition the conversion tests read: without this line the public copy loses it (git add --all)
 !tests/Ripieno.Conversion.Tests/Dati/Vento.Organ_Hauptwerk_xml
 *.organ
 

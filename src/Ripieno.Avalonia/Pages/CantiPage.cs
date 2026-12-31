@@ -36,6 +36,10 @@ internal sealed class CantiPage
     private readonly Button _tidy;
     private string? _root;       // the archive shown, null = none
     private string? _moment;     // the moment shown by catalogue name (CantiFolders.NoMoment = «Senza momento»), null = no archive
+    private readonly Button _toFixButton;                // «Da sistemare (n)» above the moments, whatever the moment (CantiFolders.ToFixEverywhere)
+    private IReadOnlyList<string> _loose = [];           // the files of the archive never prepared, read behind the page with the index
+    private bool _looseRead;                             // they have been read: until then «Da sistemare» may look empty and is not
+    private List<CantiPiece> _toFix = [];                // what that list shows
     private IReadOnlyList<CantoTagged> _all = [];        // the archive's index (CantoLibrary.All), read again after every change
     private List<CantiMoment> _shownMoments = [];        // the moments on the left with their counts
     private double _laidOutWidth;
@@ -98,6 +102,13 @@ internal sealed class CantiPage
         _liturgy = Look.Classic(L.T("‹ Liturgia"), clicked: () => BackToLiturgy?.Invoke());
         ToolTip.SetTip(_liturgy, CantiFolders.BackTip);
         _liturgy.IsVisible = false;
+        _toFixButton = Look.Classic("", clicked: () => DrawMoments(CantiFolders.ToFixEverywhere));
+        ToolTip.SetTip(_toFixButton, CantiFolders.ToFixEverywhereTip);
+        _toFixButton.FontSize = 16;
+        _toFixButton.MinHeight = 44;
+        _toFixButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _toFixButton.Margin = new Thickness(0, 10, 0, 0);
+        _toFixButton.IsVisible = false;
         _tidy = Look.Classic(CantiFolders.TidyText, clicked: () => _ = Tidy());
         ToolTip.SetTip(_tidy, CantiFolders.TidyTip);
         _tidy.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -153,6 +164,7 @@ internal sealed class CantiPage
             DrawMoments(_moment);
         };
         head.Children.Add(filter);
+        head.Children.Add(_toFixButton);
         DockPanel.SetDock(head, Dock.Top);
         // 14 Nov 2026, user: shrunk to fit the moments were too small; full size, and the column scrolls
         var column = new DockPanel { Margin = new Thickness(28, 22, 18, 18) };
@@ -177,7 +189,7 @@ internal sealed class CantiPage
     {
         _root = CantiFolders.PrepareRoot(_session.Settings);
         _archive.Text = _root ?? CantiFolders.NoArchive;
-        if (_root is not { } root) { _all = []; DrawAll(select); return; }
+        if (_root is not { } root) { _all = []; _loose = []; DrawAll(select); return; }
         var known = CantoLibrary.Known(root);
         if (known == null) ShowBuildingIndex();
         else if (!changed) { _all = known; DrawAll(select); }
@@ -188,7 +200,9 @@ internal sealed class CantiPage
     private void ShowBuildingIndex()
     {
         _all = [];
+        _loose = [];
         _shownMoments = [];
+        _toFixButton.IsVisible = false;
         _moments.Children.Clear();
         _title.Text = L.T("Canti");
         _list.Child = Body(CantiFolders.BuildingIndexText, 18, wrap: true);
@@ -201,10 +215,15 @@ internal sealed class CantiPage
         int reading = ++_archiveReads;
         _archive.Text = root + "\n" + WaitTexts.Line(WaitTexts.ReadingArchive);
         IReadOnlyList<CantoTagged>? fresh = null;
+        IReadOnlyList<string> loose = [];
         try
         {
-            if (wait) await TouchChoice.WhileBusy(Owner, WaitTexts.ReadingArchive, _ => fresh = CantoLibrary.All(root));   // after a change: a walk of its own, never one begun before it
-            else fresh = await CantoLibrary.Walk(root);
+            if (wait) await TouchChoice.WhileBusy(Owner, WaitTexts.ReadingArchive, _ => { fresh = CantoLibrary.All(root); loose = CantiFolders.AllLooseFiles(fresh, root); });   // after a change: a walk of its own, never one begun before it
+            else
+            {
+                fresh = await CantoLibrary.Walk(root);
+                loose = await Task.Run(() => CantiFolders.AllLooseFiles(fresh, root));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -212,9 +231,11 @@ internal sealed class CantiPage
         }
         if (reading != _archiveReads || root != _root) return;
         _archive.Text = root;
+        _looseRead = true;
         if (fresh == null) { if (wait) DrawAll(select); return; }
-        if (!wait && CantoLibrary.SameIndex(fresh, _all)) return;
+        if (!wait && !(_moment == CantiFolders.ToFixEverywhere && _toFix.Count == 0) && CantoLibrary.SameIndex(fresh, _all) && loose.SequenceEqual(_loose)) return;
         _all = fresh;
+        _loose = loose;
         DrawAll(wait ? select : _moment);
     }
 
@@ -226,16 +247,24 @@ internal sealed class CantiPage
     }
 
     /// <summary>The moments on the left counted again: the archive, the celebration or «Brani d'organo» changed.</summary>
-    private void ReadMoments() => _shownMoments = _root == null ? [] : CantiFolders.Moments(_all, _root, _celebration);
+    private void ReadMoments()
+    {
+        _shownMoments = _root == null ? [] : CantiFolders.Moments(_all, _root, _celebration);
+        _toFix = _root == null ? [] : CantiFolders.ToFix(_all, _root, _loose);
+    }
 
     /// <summary>The moments' buttons with <paramref name="select"/> lit (not among them = the first that has cantos), then its cantos.</summary>
     private void DrawMoments(string? select)
     {
         _moments.Children.Clear();
+        bool toFix = select == CantiFolders.ToFixEverywhere && (_toFix.Count > 0 || !_looseRead);
+        _toFixButton.IsVisible = _toFix.Count > 0;
+        _toFixButton.Content = CantiFolders.MomentLabel(new CantiMoment(CantiFolders.ToFixEverywhere, _toFix.Count));
+        Look.Lit(_toFixButton, toFix);
         if (_root == null) { ShowMoment(null); return; }
         var moments = _shownMoments;
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.CurrentCultureIgnoreCase);
-        if (select != null && !moments.Any(m => Same(m.Name, select))) select = null;
+        if (!toFix && select != null && !moments.Any(m => Same(m.Name, select))) select = null;
         select ??= (moments.FirstOrDefault(m => m.Count > 0) ?? moments.FirstOrDefault())?.Name;
         int columns = CantiFolders.MomentColumns(moments.Count, Width);
         int rows = CantiFolders.MomentRows(moments.Count, columns);
@@ -360,11 +389,11 @@ internal sealed class CantiPage
         }
         else
         {
-            var listing = CantiFolders.ListFor(_all, root, moment);
+            var listing = moment == CantiFolders.ToFixEverywhere ? new CantiListing([], _toFix) : CantiFolders.ListFor(_all, root, moment);
             if (FavouriteCanti.OnlyFavourites)
             {
                 // «Solo preferiti»: the starred cantos of the moment, nothing else
-                var favourites = listing.Confirmed.Where(Starred).ToList();
+                var favourites = (moment == CantiFolders.ToFixEverywhere ? listing.Loose : listing.Confirmed).Where(Starred).ToList();
                 panel.Children.Add(Section(CantiFolders.FavouritesHeading(favourites.Count), Look.Brass));
                 panel.Children.Add(favourites.Count == 0 ? Note(FavouriteCanti.NoneHere) : Tiles(favourites));
             }
@@ -375,8 +404,8 @@ internal sealed class CantiPage
             }
             else
             {
-                panel.Children.Add(Section(L.F("Confermati ({0})", listing.Confirmed.Count), Look.Brass));
-                panel.Children.Add(listing.Confirmed.Count == 0 ? Note(CantiFolders.NoConfirmed) : Tiles(listing.Confirmed));
+                if (moment != CantiFolders.ToFixEverywhere) panel.Children.Add(Section(L.F("Confermati ({0})", listing.Confirmed.Count), Look.Brass));
+                if (moment != CantiFolders.ToFixEverywhere) panel.Children.Add(listing.Confirmed.Count == 0 ? Note(CantiFolders.NoConfirmed) : Tiles(listing.Confirmed));
                 if (listing.Loose.Count > 0)
                 {
                     panel.Children.Add(Section(L.F("Da sistemare ({0})", listing.Loose.Count), Look.Danger));
@@ -579,6 +608,9 @@ internal sealed class CantiPage
 
     // ------------------------------------------------------------------ import and edit
 
+    /// <summary>The moment shown, as a new canto gets it; null where the list shown is of no moment.</summary>
+    private string? MomentToGive => _moment is { Length: > 0 } moment && moment != CantiFolders.ToFixEverywhere ? moment : null;
+
     /// <summary>
     /// A file read into a canto (<paramref name="file"/> = one of «Da sistemare», null = chosen now): it goes in the
     /// archive's one folder (<see cref="CantiFolders.TargetFor"/>), then the canto editor opens on the music read - or,
@@ -599,7 +631,7 @@ internal sealed class CantiPage
         if (brought == null) return;
         if (brought.EndsWith(Ripieno.Player.Engine.Liturgy.CantoPackage.Extension, StringComparison.OrdinalIgnoreCase))
         {
-            if (_moment is { Length: > 0 } moment && CantoLibrary.MomentsOf(_session.Settings, brought).Count == 0
+            if (MomentToGive is { } moment && CantoLibrary.MomentsOf(_session.Settings, brought).Count == 0
                 && CantoLibrary.SetMoments(_session.Settings, brought, [moment]) is { } error)
                 await TouchChoice.Tell(Owner, L.T("Non riesco a scrivere i momenti"), error);
             FillMoments(_moment);
@@ -625,7 +657,7 @@ internal sealed class CantiPage
     private void Edit(string path, string? saveFolder, bool wholePiece = false)
     {
         if (_editor != null) return;
-        var item = CantiFolders.ItemFor(_moment, path);
+        var item = CantiFolders.ItemFor(MomentToGive, path);
         // Opened from «Cerca» while another moment is shown: the canto's moment is its own main one (19 Dec 2026:
         // a hymn of the Ingresso found from «Gloria» was tried in one pass). CantoLibrary.MomentOf, the owner
         if (CantoLibrary.MomentOf(_session.Settings, path) is { } own) item.Moment = own;
@@ -635,7 +667,7 @@ internal sealed class CantiPage
             _editor.Editing.OpenInScrivi = EditInScrivi;
             if (wholePiece) _editor.Editing.WholePiece();
             // A new canto is of the moment shown until «Momenti» says otherwise (the tag is saved with it)
-            if (_moment is { Length: > 0 } shown && _editor.Editing.Moments.Count == 0) _editor.Editing.Canto.SetMoments([shown]);
+            if (MomentToGive is { } shown && _editor.Editing.Moments.Count == 0) _editor.Editing.Canto.SetMoments([shown]);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
         {

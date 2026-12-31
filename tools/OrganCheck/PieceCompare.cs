@@ -13,6 +13,87 @@ internal static class PieceCompare
     private const int Size = 8192, FramesPerStretch = 5;
     private static readonly double[] Octaves = [125, 250, 500, 1000, 2000, 4000, 8000];
 
+    /// <summary>
+    /// «confronta-campioni»: the others against the first sample by sample, each moved by the frames (0..80) that bring it
+    /// nearest. For renders that should be the same file a little later (the wind lanes with the wind held: 34 frames):
+    /// what is left, in dB under the reference, on the whole and for every three seconds.
+    /// </summary>
+    public static int RunSamples(IReadOnlyList<string> wavs)
+    {
+        if (wavs.Count < 2) throw new ArgumentException("confronta-campioni: servono il WAV di riferimento e almeno un altro.");
+        var (a, rate) = ReadWav(wavs[0]);
+        Console.WriteLine($"Riferimento: {wavs[0]}");
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (string wav in wavs.Skip(1))
+        {
+            var b = ReadWav(wav).Stereo;
+            (double Left, int Shift) best = (double.MaxValue, 0);
+            for (int shift = 0; shift <= 80; shift++)
+            {
+                double error = 0, power = 0;
+                int n = Math.Min(a.Length, b.Length - 2 * shift);
+                for (int i = 0; i < n; i += 2) { double d = a[i] - b[i + 2 * shift]; error += d * d; power += (double)a[i] * a[i]; }
+                if (power > 0 && error / power < best.Left) best = (error / power, shift);
+            }
+            int frames = Math.Min(a.Length, b.Length - 2 * best.Shift) / 2;
+            Console.WriteLine(string.Create(inv, $"{wav}: spostato di {best.Shift} campioni, differenza {10 * Math.Log10(Math.Max(best.Left, 1e-30)):0.0} dB sotto il riferimento"));
+            var parts = new List<string>();
+            for (int from = 0; from < frames; from += 3 * rate)
+            {
+                double error = 0, power = 0, peak = 0;
+                for (int i = 2 * from; i < 2 * Math.Min(frames, from + 3 * rate); i++)
+                {
+                    double d = a[i] - b[i + 2 * best.Shift];
+                    error += d * d;
+                    power += (double)a[i] * a[i];
+                    peak = Math.Max(peak, Math.Abs(d));
+                }
+                parts.Add(string.Create(inv, $"{from / rate} s: {(power > 0 ? 10 * Math.Log10(Math.Max(error / power, 1e-30)) : 0):0} dB (scarto massimo {peak:0.0e+0})"));
+            }
+            Console.WriteLine("  ogni 3 s: " + string.Join("; ", parts));
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// «alterna»: one WAV to hear two renders of the same piece one against the other: a stretch of the first, the same
+    /// stretch of the second, then the next stretch of the first, and so on (a short fade at every join, and half a
+    /// second of silence between the two). Written beside the first file unless `out` says where.
+    /// </summary>
+    public static int RunAlternate(IReadOnlyList<string> wavs, double seconds, string? @out)
+    {
+        if (wavs.Count != 2) throw new ArgumentException("alterna: servono due WAV (prima e dopo).");
+        var (a, rate) = ReadWav(wavs[0]);
+        var (b, rateB) = ReadWav(wavs[1]);
+        if (rate != rateB) throw new ArgumentException("alterna: i due WAV hanno frequenze diverse.");
+        int stretch = (int)(Math.Clamp(seconds <= 0 ? 10 : seconds, 2, 120) * rate), fade = rate / 50, gap = rate / 2;
+        int frames = Math.Min(a.Length, b.Length) / 2;
+        var all = new List<float>();
+        var order = new List<string>();
+        for (int from = 0; from < frames; from += stretch)
+        {
+            int n = Math.Min(stretch, frames - from);
+            foreach (var (wav, name) in new[] { (a, "primo"), (b, "secondo") })
+            {
+                order.Add($"{all.Count / 2 / rate / 60}:{all.Count / 2 / rate % 60:00} {name} (dal secondo {from / rate} del brano)");
+                for (int i = 0; i < n; i++)
+                {
+                    float g = Math.Min(1f, Math.Min(i, n - 1 - i) / (float)fade);
+                    all.Add(wav[2 * (from + i)] * g);
+                    all.Add(wav[2 * (from + i) + 1] * g);
+                }
+                all.AddRange(new float[2 * gap]);
+            }
+        }
+        string path = @out ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(wavs[0])) ?? ".", "alternato.wav");
+        AudioMeasures.WriteWav(path, all.ToArray(), rate);
+        Console.WriteLine($"Scritto: {path}");
+        Console.WriteLine("primo = " + wavs[0]);
+        Console.WriteLine("secondo = " + wavs[1]);
+        foreach (string line in order) Console.WriteLine("  " + line);
+        return 0;
+    }
+
     public static int Run(IReadOnlyList<string> wavs)
     {
         if (wavs.Count < 2) throw new ArgumentException("confronta: servono il WAV di riferimento e almeno un altro.");

@@ -4,8 +4,8 @@ using Ripieno.Player.Services;
 namespace Ripieno.Avalonia.Pages;
 
 /// <summary>
-/// A report offered to the user: sent by mail with their own mail program, copied, saved, or taken to the page where faults
-/// are told. The one box of «Controlla Ripieno…» and of the question after a sudden end. Nothing is ever sent by Ripieno.
+/// A report offered to the user: sent by mail with their own mail program, copied or saved (30 Dec 2026, user:
+/// no page of GitHub here, writing there needs an account). The one box of «Controlla Ripieno…» and of the question after a sudden end. Nothing is ever sent by Ripieno.
 /// </summary>
 internal static class ReportBox
 {
@@ -13,7 +13,7 @@ internal static class ReportBox
     {
         while (true)
         {
-            int answer = await TouchChoice.Ask(owner, title, text, SelfCheck.Mail, SelfCheck.Copy, SelfCheck.Save, SelfCheck.OpenPage, close);
+            int answer = await TouchChoice.Ask(owner, title, text, SelfCheck.Mail, SelfCheck.Copy, SelfCheck.Save, close);
             if (answer == 0)
             {
                 if (!await CopyAsync(owner, title, report())) continue;
@@ -29,12 +29,6 @@ internal static class ReportBox
             {
                 var (path, error) = SelfCheck.SaveReport(report());
                 await TouchChoice.Tell(owner, title, path != null ? SelfCheck.Saved(path) : SelfCheck.NotSaved(error ?? ""));
-            }
-            else if (answer == 3)
-            {
-                // The report is already in hand when the page opens: only to be pasted there
-                if (!await CopyAsync(owner, title, report())) continue;
-                if (!SystemOpen.Try(SelfCheck.IssuesPage)) await TouchChoice.Tell(owner, title, SelfCheck.IssuesPage);
             }
             else return;
         }

@@ -61,13 +61,25 @@ public sealed partial class MainWindow
     internal void OpenStartupOrgan()
     {
         if (LastSession.Crashed is { } was) { AskAboutTheSuddenEnd(was); return; }
-        if (StartupOrgan is not { } organ) return;
-        void Load(object? sender, EventArgs e)
+        async void Load(object? sender, EventArgs e)
         {
             Opened -= Load;
-            _ = LoadOrganAsync(organ);
+            try { await LoadStartupOrganAsync(); }
+            catch (Exception ex) { AudioLoadLog.AppendError("organo all'avvio", ex); }
         }
         Opened += Load;
+    }
+
+    /// <summary>The organ of the start first (a church waits for its sound), then what is to be said once.</summary>
+    private async Task LoadStartupOrganAsync()
+    {
+        if (StartupOrgan is { } organ && _session?.Organ == null) await LoadOrganAsync(organ);
+        var left = await Task.Run(ScoreCopies.TakeUntold);
+        if (left.Count == 0) return;
+        await Pages.TouchChoice.Tell(this, L.T("Partitura non salvata"),
+            L.T("Ripieno si è chiuso prima che queste partiture fossero salvate, ma ne ha tenuto una copia:") + "\n"
+            + string.Join("\n", left.Select(k => "· " + (k.Canto ?? k.Title) + $" ({k.Saved:g})"))
+            + "\n\n" + L.T("Con un organo aperto, «Editor partiture» te le fa riprendere."));
     }
 
     // The one session being made: two loads at once share it (8 Dec 2026: two sessions, two audio starts, no sound)
@@ -108,7 +120,7 @@ public sealed partial class MainWindow
             try
             {
                 await Pages.ReportBox.ShowAsync(this, LastSession.Title, LastSession.Question, () => LastSession.Report(was, SelfCheck.OfThePc(_settings)), LastSession.No);
-                if (StartupOrgan is { } organ && _session?.Organ == null) await LoadOrganAsync(organ);
+                await LoadStartupOrganAsync();
             }
             catch (Exception ex) { AudioLoadLog.AppendError("domanda sulla chiusura improvvisa", ex); }
         }

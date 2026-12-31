@@ -128,6 +128,18 @@ internal static unsafe class NativeAudio
     [DllImport(Library)] internal static extern int ripieno_engine_keys_waiting(nint engine);
     [DllImport(Library)] internal static extern void ripieno_engine_reserve(nint engine, int frames);
     [DllImport(Library)] internal static extern ulong ripieno_engine_taken(nint engine);
+    [DllImport(Library)] internal static extern void ripieno_engine_wind_lanes(nint engine, int on);
+    [DllImport(Library)] private static extern int ripieno_audio_bakes();
+    [DllImport(Library)] internal static extern unsafe int ripieno_bake_place(NativeBakePlan* plan, int at);
+
+    /// <summary>The library, made ready (its filter tables given), bakes samples (<see cref="Baking"/>); throws when it has no such function.</summary>
+    internal static bool Bakes() { _ = Ready.Value; return Finest && ripieno_audio_bakes() == 1; }
+    [DllImport(Library)] internal static extern unsafe int ripieno_bake_plan(int frames, int loopStart, int loopEnd, double cents, NativeBakePlan* plan);
+    [DllImport(Library)] internal static extern unsafe int ripieno_bake(NativeBakePlan* plan, short* data, byte* low, int channels, short* output, byte* outputLow);
+    // (31 Dec 2026: an older library has none of these three, and the samples read on demand are then not baked)
+    [DllImport(Library)] internal static extern unsafe int ripieno_bake_start(NativeBakePlan* plan, short* data, byte* low, int channels, int have, short* output, byte* outputLow, int room);
+    [DllImport(Library)] internal static extern unsafe int ripieno_bake_part(NativeBakePlan* plan, short* data, byte* low, int channels, int first, int count, int from, short* output, byte* outputLow, int room);
+    [DllImport(Library)] internal static extern unsafe int ripieno_decoders_bake(nint decoders, int id, NativeBakePlan* plan);
     [DllImport(Library)] internal static extern long ripieno_engine_clock(nint engine);
     [DllImport(Library)] internal static extern void ripieno_engine_keys_due(nint engine, long frame, int obey);
     [DllImport(Library)] internal static extern int ripieno_engine_key_times(nint engine, long* times, int room);

@@ -45,6 +45,10 @@ internal sealed class CheckOptions
     public int[] Frames = [256, 512];
     public int Threads;
     public double Seconds = 15;
+    /// <summary>`play`: only this stretch of the piece, in seconds (--da, --fino-a); the stops drawn before it stay drawn.</summary>
+    public double From, Until = double.MaxValue;
+    /// <summary>The random detune of each note in cents (--scordatura): 0 in the checks so that measures repeat, 1 in the program.</summary>
+    public float DetuneCents;
     public int ChordMs = 250;
     public double UiGarbageMBps;
     /// <summary>--chi-alloca: perf lists the types that allocate most while it plays.</summary>
@@ -61,6 +65,10 @@ internal sealed class CheckOptions
 
     /// <summary>The wind model off: no pitch moves, so a sample at its own pitch is played frame for frame (27 Dec 2026).</summary>
     public bool StillWind;
+    /// <summary>--corsie-vento: the wind's pitch on a lane for each windchest (SoundEngine.WindLanes).</summary>
+    public bool WindLanes;
+    /// <summary>--cottura: the tuning of --temperament baked into the samples at the load (Sound.Baking).</summary>
+    public bool Bake;
 
     // pipes
     public string? RankFilter;
@@ -90,6 +98,9 @@ internal sealed class CheckOptions
                     vanno dietro, livello di ogni cassa, stereo registrato contro lo stereo normale
           pronte  preme «Registrazioni pronte»: i registri di ognuna delle cinque memorie, un accordo con
                   ognuna (livello, click, WAV), il crescendo passo per passo e che chiuso ridia i registri
+          corsie  conta soltanto (non suona): quante canne copierebbero i loro campioni con l'altezza del vento
+                  messa una volta su una corsia per somiere, e quante corsie farebbe l'organo, per accordatura;
+                  poi quante ne farebbe con i cent arrotondati (0,25-2) e una corsia per valore, senza cottura
           estrai  copia in --out un organo di prova: pochi registri con tutti i microfoni (--gb, 1.5),
                   con le stesse cartelle, da portare dove non ci sono i campioni
           grandorgue  dal pacchetto .ripienoCache scrive in --out un organo per GrandOrgue con i registri di
@@ -116,6 +127,8 @@ internal sealed class CheckOptions
           --cache <cartella>      cache dei campioni (come il player); senza, nessuna cache
           --rimisura              i microfoni si misurano di nuovo anche se la misura e' gia' salvata (e la sostituisce)
           --temperament <nome>    Originale (default), Equabile, ... come nel player
+          --cottura               l'accordatura di --temperament messa nei campioni al caricamento: le canne
+                                  reintonate copiano i loro campioni invece di essere filtrate a ogni nota
           --arricchimento         l'arricchimento automatico del player: stereo simulato se il set e' mono,
                                   rilasci estesi, loop levigati (senza, il set suona com'e' registrato)
 
@@ -136,6 +149,9 @@ internal sealed class CheckOptions
           --scheda-hz N           la scheda a un'altra frequenza del motore (--hz): il suono finito è portato
                                   alla sua una volta sola; vale come --scheda-nativa
           --vento-fermo           senza il modello del vento: l'altezza non si muove
+          --tremoli               tira anche tutti i tremoli (play, perf, cassa, surround): nessun registro li tira da sé
+          --corsie-vento          l'altezza del vento messa una volta su una corsia per somiere: le canne all'altezza
+                                  dei loro campioni li copiano anche col vento che si muove (vale per play, pipes, perf)
           --hz N                  frequenza della scheda che la prova simula (48000 se non detto)
           --filtro 64|32|16|4     interpolazione di ogni voce: 64 coefficienti con le righe sfumate (il più
                                   fine), 32 (fine), 16, 4 (Hermite); con
@@ -216,6 +232,12 @@ internal sealed class CheckOptions
                     break;
                 case "--filtro": o.Filter = int.Parse(Next(), inv); break;
                 case "--vento-fermo": o.StillWind = true; break;
+                case "--da": o.From = double.Parse(Next(), inv); break;
+                case "--fino-a": o.Until = double.Parse(Next(), inv); break;
+                case "--scordatura": o.DetuneCents = float.Parse(Next(), inv); break;
+                case "--corsie-vento": o.WindLanes = true; break;
+                case "--cottura": o.Bake = true; break;
+                case "--tremoli": PlayCheck.DrawTremulants = true; break;
                 case "--hz": OrganRig.Rate = int.Parse(Next(), inv); break;
                 case "--rank": o.RankFilter = Next(); break;
                 case "--max-pipes": o.MaxPipes = int.Parse(Next(), inv); break;
@@ -226,6 +248,24 @@ internal sealed class CheckOptions
                     break;
             }
         }
+        if (positional.Count > 0 && positional[0].Equals("alterna", StringComparison.OrdinalIgnoreCase))
+        {
+            o.Command = "alterna";
+            o.Wavs = positional.Skip(1).ToList();
+            return o;
+        }
+        if (positional.Count > 0 && positional[0].Equals("confronta-campioni", StringComparison.OrdinalIgnoreCase))
+        {
+            o.Command = "confronta-campioni";
+            o.Wavs = positional.Skip(1).ToList();
+            return o;
+        }
+        if (positional.Count > 0 && positional[0].Equals("confronta-canne", StringComparison.OrdinalIgnoreCase))
+        {
+            o.Command = "confronta-canne";
+            o.Wavs = positional.Skip(1).ToList();
+            return o;
+        }
         if (positional.Count > 0 && positional[0].Equals("confronta", StringComparison.OrdinalIgnoreCase))
         {
             o.Command = "confronta";
@@ -235,7 +275,7 @@ internal sealed class CheckOptions
         if (positional.Count < 2) throw new ArgumentException("Servono il comando e il file dell'organo.");
         o.Command = positional[0].ToLowerInvariant();
         o.OrganPath = Path.GetFullPath(positional[1]);
-        if (o.Command is not ("load" or "pipes" or "play" or "perf" or "all" or "microfoni" or "estrai" or "cassa" or "surround" or "pronte" or "grandorgue")) throw new ArgumentException("Comando sconosciuto: " + positional[0]);
+        if (o.Command is not ("load" or "pipes" or "play" or "perf" or "all" or "microfoni" or "estrai" or "cassa" or "surround" or "pronte" or "corsie" or "grandorgue")) throw new ArgumentException("Comando sconosciuto: " + positional[0]);
         if (!File.Exists(o.OrganPath)) throw new ArgumentException("File dell'organo non trovato: " + o.OrganPath);
         if (o.Command == "grandorgue" && (o.OutDir == null || !o.OrganPath.EndsWith(Ripieno.Player.Engine.Loading.WholeOrganPack.Extension, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("grandorgue: serve il pacchetto .ripienoCache dell'organo e --out <cartella>.");
         if (o.Command == "estrai" && o.OutDir == null) throw new ArgumentException("estrai: serve --out <cartella> dove copiare l'organo di prova.");

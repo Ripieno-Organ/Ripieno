@@ -44,6 +44,8 @@ pub struct Job {
     pub lane: i32,
     /// Written here: 1 while the voice goes on, 0 when it has ended.
     pub alive: i32,
+    /// Frames this voice is asked for: 0 = the block's; a voice on a wind lane gives what its lane reads (windlane.rs).
+    pub frames: i32,
 }
 
 struct WorkerSlot {
@@ -142,6 +144,7 @@ impl Shared {
 unsafe fn mix_range(jobs: *mut Job, from: usize, to: usize, dst: *mut f32, frames: usize) {
     for k in from..to {
         let job = unsafe { &mut *jobs.add(k) };
+        let frames = if job.frames > 0 { job.frames as usize } else { frames };
         let out = unsafe { std::slice::from_raw_parts_mut(dst.add(job.lane as usize), 2 * frames) };
         let voice = unsafe { &mut *job.voice };
         // A sampled pipe or a synthetic one: the same targets, the same lane

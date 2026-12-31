@@ -169,7 +169,7 @@ public sealed partial class OrganSession : IDisposable
 
     private void ApplyVolume()
     {
-        if (Engine != null) Engine.MasterGain = (float)Math.Pow(10, VolumeDb / 20);
+        if (Engine != null) Engine.MasterGain = (float)Math.Pow(10, VolumeDb / 20) * VolumeShoe(GeneralVolume);
     }
 
     /// <summary>The loaded organ's own sound settings (<see cref="PlayerSettings.AudioFor"/>), or null without an organ.</summary>
@@ -417,7 +417,9 @@ public sealed partial class OrganSession : IDisposable
         try
         {
             loaded = await Task.Run(() => OrganLoader.Load(organPath, odf, progress, work.Token, fullResolution, mono, compression, leftOut,
-                backgroundAnalysis: true, farMicrophone: load.FarMicrophone), cancel);
+                backgroundAnalysis: true, farMicrophone: load.FarMicrophone,
+                // The tuning the organ will play with, into its samples (the user's choice, off by default): Sound.Baking
+                bake: Settings.Baking ? Temperaments.ByName(Settings.OrganAudios.TryGetValue(organPath, out var tuned) ? tuned.Temperament : null, organPath, WorkFolder) : null), cancel);
             cancel.ThrowIfCancellationRequested();
             await MeasureLevelOnceAsync(loaded, work.Token);
             cancel.ThrowIfCancellationRequested();
@@ -469,6 +471,7 @@ public sealed partial class OrganSession : IDisposable
         _manualMidi = Settings.ManualBindingsFor(organPath, organ.Manuals.Count, loaded.Odf.HasPedals);
         _enclosureMidi = Settings.EnclosureBindingsFor(organPath, organ.EnclosureCount);
         LoadControlMidi(organPath);
+        LoadVolumeMidi(organPath);
         RouteMidi();
         // An organ opened from a package is listed by its package, the file the user chose
         Settings.TouchRecent(WholeOrganPack.PackageNextTo(organPath) ?? organPath, string.IsNullOrWhiteSpace(organ.Name) ? System.IO.Path.GetFileNameWithoutExtension(organPath) : organ.Name);
@@ -870,6 +873,7 @@ public sealed partial class OrganSession : IDisposable
             DispatchControls(organ, m);
             if (m.Kind == MidiKind.Controller && m.Data1 is not (120 or 123))
             {
+                MoveVolumes(m);
                 var enclosures = _enclosureMidi;
                 for (int e = 0; e < enclosures.Length && e < organ.EnclosureCount; e++)
                     if (enclosures[e].Matches(m.Device, m.Channel, m.Data1))

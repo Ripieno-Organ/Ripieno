@@ -84,19 +84,19 @@ fn fine_filter_plays_what_the_normal_one_plays() {
     }
 }
 
-struct Dice(u64);
+pub(crate) struct Dice(pub(crate) u64);
 impl Dice {
-    fn next(&mut self) -> u32 {
+    pub(crate) fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 33) as u32
     }
-    fn unit(&mut self) -> f32 {
+    pub(crate) fn unit(&mut self) -> f32 {
         self.next() as f32 / (1u64 << 31) as f32
     }
 }
 
 /// A sample: a few partials plus noise, `frames` frames of `channels` channels, with the low bits of 24-bit material.
-fn sample(d: &mut Dice, frames: usize, channels: usize, period: f64) -> (Vec<i16>, Vec<u8>) {
+pub(crate) fn sample(d: &mut Dice, frames: usize, channels: usize, period: f64) -> (Vec<i16>, Vec<u8>) {
     let mut data = Vec::with_capacity(frames * channels);
     let mut low = Vec::with_capacity(frames * channels);
     for n in 0..frames {
@@ -110,7 +110,7 @@ fn sample(d: &mut Dice, frames: usize, channels: usize, period: f64) -> (Vec<i16
     (data, low)
 }
 
-fn sample_voice(data: &[i16], low: Option<&[u8]>, channels: i32, generation: u32) -> Voice {
+pub(crate) fn sample_voice(data: &[i16], low: Option<&[u8]>, channels: i32, generation: u32) -> Voice {
     let frames = data.len() as i32 / channels;
     let mut v = Voice::empty();
     v.data = data.as_ptr();
@@ -546,7 +546,7 @@ fn a_block_behind_calls_the_threads_left_asleep() {
         let mut out = vec![0f32; 2 * 256];
         for _ in 0..20 {
             out.fill(0.0);
-            let mut jobs: Vec<Job> = voices.iter_mut().map(|v| Job { voice: v, target_pitch: 1.0, target_gain: 0.5, target_pan_l: 0.7, target_pan_r: 0.7, target_shade: 0.0, lane: 0, alive: 1 }).collect();
+            let mut jobs: Vec<Job> = voices.iter_mut().map(|v| Job { voice: v, target_pitch: 1.0, target_gain: 0.5, target_pan_l: 0.7, target_pan_r: 0.7, target_shade: 0.0, lane: 0, alive: 1, frames: 0 }).collect();
             // SAFETY: every job has its own voice and the one lane fits
             assert_eq!(unsafe { mixer.mix(&mut jobs, &mut out, 256, threads, reserve) }, 300);
         }

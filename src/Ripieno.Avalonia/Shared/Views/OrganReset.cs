@@ -70,6 +70,7 @@ internal static class OrganReset
             settings.ManualMidi.Remove(path);
             settings.EnclosureMidi.Remove(path);
             settings.ControlMidi.Remove(path);
+            settings.VolumeMidi.Remove(path);
         }
         if (groups.Load) settings.ForgetLoad(path);
         if (groups.Memories)

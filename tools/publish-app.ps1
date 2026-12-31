@@ -170,6 +170,12 @@ if ($LASTEXITCODE -ge 8) { throw "Copy into publish\app failed (robocopy $LASTEX
 # robocopy's 1-7 mean done (files copied, old ones removed): the script must not end with them as if it had failed
 $global:LASTEXITCODE = 0
 
+# What the program is made of, for the update that will replace it (UpdateInstall takes away what a newer version no longer has)
+$inTarget = (Get-Item -LiteralPath $target).FullName
+$programFiles = @(Get-ChildItem -LiteralPath $inTarget -File -Recurse | ForEach-Object { $_.FullName.Substring($inTarget.Length + 1) } |
+    Where-Object { $_ -notlike 'versione-*' -and $_ -ne 'file-del-programma.txt' }) + 'file-del-programma.txt'
+[IO.File]::WriteAllLines((Join-Path $inTarget 'file-del-programma.txt'), [string[]]$programFiles)
+
 # Started once with no window (it draws the icon and closes): proves the exe finds .NET in dotnet\
 $p = Start-Process (Join-Path $target 'Ripieno.exe') -ArgumentList '--prova-avvio' -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw "Ripieno.exe does not start (code $($p.ExitCode))" }

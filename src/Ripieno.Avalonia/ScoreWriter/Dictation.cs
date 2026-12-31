@@ -66,26 +66,12 @@ internal sealed class Dictation : IDisposable
         Directory.CreateDirectory(ModelFolder);
         string target = Path.Combine(ModelFolder, ModelName), part = target + ".part";
         try { File.Delete(part); } catch (IOException) { }   // a broken earlier try: its bytes count against the free space
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-        using var response = await http.GetAsync(ModelUrl, HttpCompletionOption.ResponseHeadersRead, cancel);
-        response.EnsureSuccessStatusCode();
-        long total = response.Content.Headers.ContentLength ?? ModelBytes;
-        if (SpaceProblem(total) is { } full) throw new IOException(full);
         try
         {
-            await using (var source = await response.Content.ReadAsStreamAsync(cancel))
-            await using (var file = File.Create(part))
+            await Ripieno.Player.Services.WebFile.FetchAsync(ModelUrl, part, progress, cancel, size =>
             {
-                var buffer = new byte[1 << 16];
-                long done = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancel)) > 0)
-                {
-                    await file.WriteAsync(buffer.AsMemory(0, read), cancel);
-                    done += read;
-                    progress.Report((double)done / total);
-                }
-            }
+                if (SpaceProblem(size ?? ModelBytes) is { } full) throw new IOException(full);
+            });
             File.Move(part, target, overwrite: true);
         }
         catch

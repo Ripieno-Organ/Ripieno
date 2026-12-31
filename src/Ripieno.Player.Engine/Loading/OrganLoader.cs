@@ -92,6 +92,9 @@ public sealed class LoadedOrgan
     /// is playable before it ends: the repairs switch on pipe by pipe as they are measured. Completed when the loader
     /// analysed before returning.
     /// </summary>
+    /// <summary>What the baking of the tuning did at this load (Sound.Baking); null when the organ was not baked.</summary>
+    public Baking.Result? Baked { get; init; }
+
     public Task AnalysisTask { get; internal set; } = Task.CompletedTask;
 
     public bool AnalysisDone => AnalysisTask.IsCompleted;
@@ -154,7 +157,7 @@ public static class OrganLoader
     /// <param name="leftOut">Microphones the loading leaves out (MicrophoneSelection.Apply): a few of their pipes are still read to measure them.</param>
     public static LoadedOrgan Load(string organPath, GoOrgan odf, IProgress<LoadProgress>? progress = null, CancellationToken cancel = default,
         bool fullResolution = true, bool mono = false, SampleCompression? compression = null, LeftOutMicrophones? leftOut = null,
-        bool backgroundAnalysis = false, bool farMicrophone = false)
+        bool backgroundAnalysis = false, bool farMicrophone = false, Temperament? bake = null)
     {
         compression ??= SampleCompression.Default;
         string baseDir = Path.GetDirectoryName(Path.GetFullPath(organPath)) ?? ".";
@@ -288,6 +291,32 @@ public static class OrganLoader
             }
         }
 
+        // The tuning goes into the samples while they are read (Sound.Baking.AtRead): the pipes are built first, on
+        // samples that have their shape and no frames yet, which the package gives for every file or this is not done
+        // (the baked samples the versions before kept in the organ's work folder: gigabytes nothing reads any more)
+        BakedCache.DropOld(Path.GetDirectoryName(AnalysisCache.PathFor(compression.CacheFolder, organPath, null)));
+        OrganSound? built = null;
+        Baking.AtRead? atRead = null;
+        using var scratch = new ThreadLocal<SampleScratch>(() => new SampleScratch());
+        var outlineOf = new Dictionary<string, SampleData>(StringComparer.OrdinalIgnoreCase);
+        if (bake != null && pack != null && demand == null && !compressAll && Baking.Available)
+        {
+            var shapes = new Dictionary<SampleData, Baking.Outline>(ReferenceEqualityComparer.Instance);
+            foreach (var file in files)
+            {
+                string key = WholeOrganPack.KeyFor(baseDir, file.Key);
+                if (pack.Outline(key, fullResolution, mono, out int frames, out bool hasLow) is not { } outline) break;
+                outlineOf[file.Key] = outline;
+                shapes[outline] = new Baking.Outline(frames, hasLow);
+            }
+            if (outlineOf.Count == files.Count && files.Count > 0)
+            {
+                built = BuildSound(odf, baseDir, outlineOf, (made, all) =>
+                    progress?.Report(new LoadProgress(0, files.Count, 0, "", 0, Interlocked.Read(ref diskTotal), reserve, made, all)));
+                atRead = Baking.AtRead.Plan(built, bake, shapes);
+            }
+        }
+
         try
         {
             Parallel.ForEach(files, new ParallelOptions { CancellationToken = stop.Token, MaxDegreeOfParallelism = Environment.ProcessorCount },
@@ -314,7 +343,13 @@ public static class OrganLoader
                             var cacheKey = new SampleCache.Settings(compression.BitrateKbps, mono, fullResolution, releaseOnly);
                             // A cached sample skips both the WAV read and the Opus encoding
                             var data = demand == null && (compressAll || OverBudget(0)) && compression.Mode != CompressionMode.Off ? cache?.TryLoad(file.Key, stamp, cacheKey) : null;
+                            SampleData? shape = atRead != null ? outlineOf[file.Key] : null;
                             if (data != null) Interlocked.Increment(ref compressed);
+                            // To bake: decoded into this thread's passing buffers and baked from there, so nothing of
+                            // the original is ever allocated (unless the memory is short: then as ever, below)
+                            else if (shape != null && atRead!.Wants(shape) && !OverBudget(0)
+                                && pack!.ReadInto(key, fullResolution, mono, scratch.Value!, out var passing, out var passingLow, out int passed, out int passedChannels)
+                                && atRead.Bake(shape, passing, passingLow, passed, passedChannels) is { } fresh) data = fresh;
                             else if (demand != null)
                             {
                                 // Only the start stays, and only the start is decoded now: the whole sample when it is
@@ -337,7 +372,10 @@ public static class OrganLoader
                                     cache?.Store(file.Key, stamp, cacheKey, data);
                                     Interlocked.Increment(ref compressed);
                                 }
+                                // Baked by this thread, now: what was read is dropped here and never is a part of the organ
+                                else if (shape != null && atRead!.Bake(shape, data) is { } baked) data = baked;
                             }
+                            if (shape != null && data.BakedCents == 0f) atRead!.Whole(shape, data);
                             samples[file.Key] = data;
                             Interlocked.Add(ref bytes, data.MemoryBytes);
                         }
@@ -375,8 +413,10 @@ public static class OrganLoader
                 {
                     bool releaseOnly = releaseFiles.Contains(pair.Key) && !attackFiles.Contains(pair.Key);
                     var data = pair.Value;
-                    if (RawFramesToKeep(data, releaseOnly) is not (int keep and > 0)) return;
+                    // (a baked sample stays whole: its tail as Opus would be of the baked frames, which nothing reads back)
+                    if (data.BakedCents != 0f || RawFramesToKeep(data, releaseOnly) is not (int keep and > 0)) return;
                     var packed = Compress(data, keep);
+                    if (atRead != null) atRead.Whole(outlineOf[pair.Key], packed);
                     samples[pair.Key] = packed;
                     Interlocked.Add(ref bytes, packed.MemoryBytes - data.MemoryBytes);
                     Interlocked.Increment(ref compressed);
@@ -431,8 +471,24 @@ public static class OrganLoader
                 laps.Append(System.Globalization.CultureInfo.InvariantCulture, $"{(laps.Length == 0 ? "" : laps[^1] == '|' ? " " : ", ")}{name} {lap.Elapsed.TotalSeconds:0.00}");
                 lap.Restart();
             }
-            var sound = BuildSound(odf, baseDir, samples, (made, all) =>
+            var sound = built ?? BuildSound(odf, baseDir, samples, (made, all) =>
                 progress?.Report(new LoadProgress(files.Count, files.Count, Interlocked.Read(ref bytes), "", Interlocked.Read(ref diskBytes), Interlocked.Read(ref diskTotal), reserve, made, all)));
+            // The tuning the organ is loaded for goes into its samples (Sound.Baking). Not while the package is being
+            // made from these very samples (the first load of an organ: it must keep them as recorded)
+            // (baked while it was read, above, whenever the organ's package gave the shape of every sample: the pipes get
+            // their samples now. Baked after the read the organ is in memory twice for good: only without a package)
+            Baking.Result? baked = atRead != null ? atRead.Finish(sound)
+                // (never an organ read on demand: its decoders would bake while it plays, and on a big organ they
+                // cannot in time. 1 Jan 2027, Cracow at home: 16 559 releases cut short. User: «su richiesta la scartiamo»)
+                : bake != null && packWriter == null && demand == null ? Baking.Apply(sound, bake, cancel) : null;
+            if (atRead != null && baked!.BytesBefore > 256L << 20) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+            if (baked != null && atRead == null)
+            {
+                foreach (var (file, sample) in samples)
+                    if (baked.Replaced.Contains(sample)) samples.TryRemove(file, out _);
+                Interlocked.Add(ref bytes, baked.BytesAfter - baked.BytesBefore);
+                Lap("cottura");
+            }
             if (demand != null)
             {
                 // Decoded ahead of play from the middle of the keyboard outwards, attacks before releases. The pedals
@@ -468,6 +524,9 @@ public static class OrganLoader
                 MissingFiles = missing.OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList(),
                 BrokenFiles = broken.OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList(),
                 SampleBytes = bytes,
+                // (without the samples replaced: kept here, the originals of an organ read on demand would stay in
+                // memory with their starts for as long as the organ is loaded; 1 Jan 2027, Cracow: 1.2 GB)
+                Baked = baked == null ? null : baked with { Replaced = new HashSet<SampleData>(ReferenceEqualityComparer.Instance) },
                 CompressedFiles = compressed,
                 Warnings = warnings,
                 Timings = new LoadTimings(readSeconds, readBytes, 0, "", diskSeconds, decodeSeconds, Environment.ProcessorCount),
@@ -484,7 +543,8 @@ public static class OrganLoader
                 int cores = backgroundAnalysis ? Math.Max(1, Environment.ProcessorCount / 2) : Environment.ProcessorCount;
                 // The microphones left out are measured on a few pipes: from the package when there is one (an unpacked organ has no WAVs)
                 using var readBack = readBackFrom != null ? WholeOrganPack.TryOpen(readBackFrom) : null;
-                string? analysed = AnalysisCache.PathFor(compression.CacheFolder, organPath);
+                // The measures of baked samples are of other frames: kept apart, by the tuning they were baked for
+                string? analysed = AnalysisCache.PathFor(compression.CacheFolder, organPath, baked is { Samples: > 0 } ? bake!.Name : null);
                 string? measured = PerspectiveCache.PathFor(compression.CacheFolder, organPath);
                 string? set = AnalysisCache.SetPathFor(compression.CacheFolder, organPath);
                 string? single = farMicrophone ? PerspectiveCache.SinglePathFor(compression.CacheFolder, organPath) : null;
@@ -817,6 +877,7 @@ public static class OrganLoader
 
     /// <summary>A "BlankLoop" placeholder holds only quantisation noise: GrandOrgue never aligns to it.</summary>
     private const int SilentPeak = 4;
+
 
     /// <summary>
     /// GrandOrgue's ComputeReleaseAlignmentInfo: each release is aligned against the audible attacks

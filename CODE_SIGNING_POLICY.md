@@ -19,7 +19,13 @@ Changes proposed by anyone else are reviewed by a member before they are accepte
 ## Privacy policy
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or
-the person installing or operating it.
+the person installing or operating it, with the one exception of the check for a new version:
+
+- When it starts, Ripieno asks GitHub (`api.github.com`) for the number of its latest release. It is an ordinary request that
+  carries the name «Ripieno» and nothing about the user, their computer or their version; GitHub sees the address it comes from,
+  as with any web page ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement)).
+  It can be turned off in Settings › Recording and more: «Tell me when a new version is out».
+- A new version is downloaded only when the user says so, and used only if its SHA-256 is the one published by GitHub.
 
 Two optional parts are downloaded when the user asks for the function that needs them: the Whisper speech model from
 Hugging Face (dictation of the words, which then runs on the computer itself) and FFmpeg from its build sites. Those sites

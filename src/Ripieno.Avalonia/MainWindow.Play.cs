@@ -217,13 +217,16 @@ public sealed partial class MainWindow
             Width = 110, Minimum = PlayerSettings.VolumeMinDb, Maximum = PlayerSettings.VolumeMaxDb, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0),
             Value = session.VolumeDb,
         });
+        Controls.VolumeMidi.Connect(_volume, session, OrganSession.GeneralVolume);
+        ToolTip.SetTip(_volume, Ripieno.Player.Views.CouplerBarText.VolumeMidi);
         _volumeText = new TextBlock { Width = 48, FontFamily = Look.Mono, Foreground = Look.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
-        _volume.ValueChanged += (_, e) => { session.SetMasterVolume(e.NewValue); _volumeText.Text = $"{e.NewValue:+0;-0;0} dB"; };
-        _volumeText.Text = $"{_volume.Value:+0;-0;0} dB";
+        _volume.ValueChanged += (_, e) => { session.SetMasterVolume(e.NewValue); SayVolume(); };
+        SayVolume();
         // The organ settings move the same volume: the bar follows (one handler for the window, the bar of the organ shown)
         if (_volumeFollows != null) session.VolumeChanged -= _volumeFollows;
         _volumeFollows = db => { if (_volume is { } bar && bar.Value != db) bar.Value = db; };
         session.VolumeChanged += _volumeFollows;
+        void SayVolume() => _volumeText!.Text = $"{_volume!.Value:+0;-0;0} dB";
         var volumeIcon = new TextBlock { Text = "", FontFamily = Look.Icons, Foreground = Look.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
         var volumeLabel = Look.Muted13(L.T("Volume"));
         volumeLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -237,7 +240,7 @@ public sealed partial class MainWindow
                 Small("−", L.T("Abbassa il volume di 1 dB"), () => _volume.Value = Math.Max(_volume.Minimum, Math.Round(_volume.Value) - 1)),
                 _volume,
                 Small("+", L.T("Alza il volume di 1 dB"), () => _volume.Value = Math.Min(_volume.Maximum, Math.Round(_volume.Value) + 1)),
-                _volumeText,
+                _volumeText, new Controls.ShoeMark(session, OrganSession.GeneralVolume, 12, offered: false) { VerticalAlignment = VerticalAlignment.Center },
             },
         };
         // Transposer: semitones added to the MIDI notes; a double tap on the value goes back to 0

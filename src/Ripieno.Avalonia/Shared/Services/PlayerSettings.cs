@@ -41,6 +41,12 @@ public sealed class PlayerSettings
     /// them), false = taken away by the user. <see cref="LinuxLauncher"/> is the owner and the only writer.</summary>
     public bool? Launcher { get; set; }
 
+    /// <summary>At the start Ripieno asks GitHub which version is the last (30 Dec 2026). <see cref="ProgramUpdate"/> reads it.</summary>
+    public bool LookForUpdates { get; set; } = true;
+
+    /// <summary>The version the user ticked to skip: not asked about again at the start, the next one is. Written by <see cref="ProgramUpdate.Skip"/>.</summary>
+    public string? SkippedVersion { get; set; }
+
     // The first start's audio (9 Dec 2026, the user): WASAPI exclusive (low latency; AudioOutput falls back to shared
     // when the card refuses it), automatic rate, 512 frames
     public AudioDriver Driver { get; set; } = AudioDriver.WasapiExclusive;
@@ -73,6 +79,18 @@ public sealed class PlayerSettings
     /// and the old way back if it gives trouble).
     /// </summary>
     public bool SameLevelForAll { get; set; } = true;
+
+    /// <summary>
+    /// The wind lanes of the engine (<c>SoundEngine.WindLanes</c>, windlane.rs): the pipes of a windchest that copy their
+    /// frames are summed and retuned by the wind once. Off until the user has heard it (30 Dec 2026).
+    /// </summary>
+    public bool WindLanes { get; set; }
+
+    /// <summary>
+    /// The tuning baked into the samples when an organ is loaded (<c>Sound.Baking</c>), kept between loads in the work
+    /// folder (<c>BakedCache</c>). Off until the user has heard it (30 Dec 2026).
+    /// </summary>
+    public bool Baking { get; set; }
 
     /// <summary>Once: the per-organ volumes set to make up for the old levels are dropped when the same level came (9 Dec 2026).</summary>
     public bool LevelsEvened { get; set; }
@@ -438,6 +456,9 @@ public sealed class PlayerSettings
 
     /// <summary>Per organ file: the MIDI message of each drawstop and piston learnt with a right click (one per element).</summary>
     public Dictionary<string, List<ControlMidiBinding>> ControlMidi { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Per organ file: the controller that moves the general volume (<see cref="OrganSession.GeneralVolume"/>) and each division's; only those connected.</summary>
+    public Dictionary<string, Dictionary<int, EnclosureMidiBinding>> VolumeMidi { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public static string Folder => DataFolderMove.SettingsFolder;
     private static string FilePath => Path.Combine(Folder, "settings.json");

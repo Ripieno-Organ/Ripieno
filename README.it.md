@@ -20,6 +20,10 @@ Il programma per Windows (x64) è nelle [Releases](../../releases). Non c'è nie
 cartella e si avvia `Ripieno.exe`; per toglierlo si cancella la cartella. Impostazioni e file di lavoro stanno in
 `%LocalAppData%\Ripieno`.
 
+Quando esce una versione nuova Ripieno lo dice e può aggiornarsi da solo: una copia scaricata prende la versione nuova, ne
+controlla l'impronta SHA-256 e conserva quella di prima; una copia compilata da te viene ricompilata dai sorgenti nuovi, sul
+tuo computer. Puoi saltare una versione, o spegnere il controllo nelle impostazioni.
+
 I campioni degli organi non sono compresi: quelli gratuiti sono elencati in fondo al [sito](https://ripieno-organ.github.io/Ripieno/it/#organi).
 
 ## Compilare

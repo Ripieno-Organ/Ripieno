@@ -213,6 +213,7 @@ internal static partial class Shots
         [
             ("canti - pagina", () => { var page = new CantiPage(session, () => { }); page.Show("Comunione"); return new PageHost(page.View); }),
             ("canti - pagina, liturgia e tutti i momenti", () => { var page = new CantiPage(session, () => { }) { BackToLiturgy = () => { } }; page.Show("Ingresso"); return new PageHost(page.View); }),
+            ("canti - pagina, da sistemare", () => { var page = new CantiPage(session, () => { }); page.Show(Ripieno.Player.Views.CantiFolders.ToFixEverywhere); return new PageHost(page.View); }),
             ("canti - strofe", () => Over(StanzaChooser.Content("Mira il tuo popolo",
                 ["Mira il tuo popolo, o bella Signora, che pien di giubilo oggi ti onora.", "Il pietosissimo tuo dolce cuore, egli è rifugio al peccatore.",
                  "In questa misera valle infelice tutti ti invocano soccorritrice.", "A me rivolgiti con dolce viso, Regina amabile del paradiso."], [3], _ => { }))),

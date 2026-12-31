@@ -127,34 +127,16 @@ internal static class PerfCheck
             while (demand.ReadingAhead && reading.Elapsed.TotalSeconds < 120) Thread.Sleep(20);
             Console.WriteLine($"Lettura in anticipo dei registri tirati: {reading.Elapsed.TotalSeconds:0.0} s" + (demand.ReadingAhead ? " (non finita)" : ""));
         }
-        bool pedals = rig.Loaded.Odf.HasPedals;
-        int main = Enumerable.Range(pedals ? 1 : 0, organ.Manuals.Count - (pedals ? 1 : 0)).DefaultIfEmpty(0)
-            .MaxBy(i => organ.Manuals[i].Stops.Count);
-        var manual = organ.Manuals[main];
-        var pedal = pedals && organ.Manuals.Count > 1 ? organ.Manuals[0] : null;
-
+        var chords = new HardChords(rig, organ);
         var block = new float[frames * 2];
         // `frames` is the card's buffer: at its own rate when that is not the engine's (--scheda-hz)
         double period = (double)frames / (o.CardRate > 0 ? o.CardRate : OrganRig.Rate);
-        var rnd = new Random(7);
-        var held = new List<int>();
-        int bass = -1;
         double nextChord = 0;
         void Advance(double now)
         {
             if (now < nextChord) return;
             nextChord = now + o.ChordMs / 1000.0;
-            foreach (int k in held) manual.SetMidiNoteState(k, 0);
-            held.Clear();
-            int low = manual.FirstAccessibleMidiNote, keys = Math.Max(12, manual.AccessibleKeyCount);
-            while (held.Count < 9) { int k = low + rnd.Next(keys); if (!held.Contains(k)) held.Add(k); }
-            foreach (int k in held) manual.SetMidiNoteState(k, 100);
-            if (pedal != null)
-            {
-                if (bass >= 0) pedal.SetMidiNoteState(bass, 0);
-                bass = pedal.FirstAccessibleMidiNote + rnd.Next(Math.Max(1, pedal.AccessibleKeyCount));
-                pedal.SetMidiNoteState(bass, 100);
-            }
+            chords.Next();
         }
 
         // Warm-up: one second with notes, so the mixing loops are compiled before measuring
@@ -306,6 +288,12 @@ internal static class PerfCheck
                 seen.Take(n).Average(b => b.EventsMicros), seen.Take(n).Max(b => b.EventsMicros), seen.Take(n).Average(b => b.MixMicros)));
         var sorted = times.Order().ToArray();
         double p99 = sorted[Math.Min(sorted.Length - 1, (int)(0.99 * sorted.Length))];
+        // Where the memory is at the end of the run: what .NET has in use and has committed, and the whole
+        // process (a baked organ must take what the same organ takes unbaked)
+        {
+            using var me = Process.GetCurrentProcess();
+            Console.WriteLine($"  memoria a fine prova: processo {me.WorkingSet64 / 1048576:N0} MB, .NET in uso {GC.GetTotalMemory(false) / 1048576:N0} MB, impegnati {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576:N0} MB");
+        }
         return new Measured(frames, period * 1000, blocks, voiceSum / blocks, voiceMax, times.Average(), p99, sorted[^1], p99 / (period * 1e6),
             late, (double)late / blocks, (double)reduced / blocks, engine.StolenVoices - stolen0,
             string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{GC.CollectionCount(0) - gc0} (gen1 {GC.CollectionCount(1) - gc1}, gen2 {GC.CollectionCount(2) - gc2})"),

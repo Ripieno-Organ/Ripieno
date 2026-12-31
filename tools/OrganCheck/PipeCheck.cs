@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using Ripieno.Core.Audio;
 using Ripieno.Player.Engine.Model;
+using Ripieno.Player.Engine.Sound;
 
 namespace Ripieno.OrganCheck;
 
@@ -13,6 +14,12 @@ internal sealed record PipeResult(string Rank, int Pipe, int Midi, string Note, 
     public bool OffInFile => Cents != null && FileCents != null && Math.Abs(Cents.Value - FileCents.Value) < FileMatchCents;
 
     private const double FileMatchCents = 3;
+
+    /// <summary>Loops of its first attack sample: with more than one the engine draws which (two runs may play different ones).</summary>
+    public int Loops { get; init; }
+
+    /// <summary>With the tuning in use it plays its frames as they are (no cents left, the organ's rate): what a wind lane takes.</summary>
+    public bool Copies { get; init; }
 }
 
 /// <summary>
@@ -30,13 +37,21 @@ internal static class PipeCheck
         Console.WriteLine("Canne una per una…");
         var ranks = rig.Ranks.Ranks.Where(r => o.RankFilter == null || r.Rank.Name.Contains(o.RankFilter, StringComparison.OrdinalIgnoreCase)).ToList();
         var results = new ConcurrentBag<PipeResult>();
+        // For each pipe, whether it copies its frames with the tuning of the check (Baking.Cents = the owner)
+        var tuned = Baking.Cents(rig.Loaded.Sound.Pipes, Temperaments.ByName(o.Temperament));
+        int rate = Baking.Rate(rig.Loaded.Sound);
         int done = 0;
         Parallel.ForEach(ranks, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) },
             () => (Engine: rig.NewEngine(), Detector: new SamplePitchDetector()),
             (rank, _, worker) =>
             {
                 for (int i = 0; i < rank.Rank.Pipes.Count && i < o.MaxPipes; i++)
-                    results.Add(Measure(rig, worker.Engine, worker.Detector, rank, i));
+                {
+                    var measured = Measure(rig, worker.Engine, worker.Detector, rank, i);
+                    if (rig.Loaded.Sound.Pipes[rank.FirstGlobalPipe + i] is { Attacks.Length: > 0 } sounding)
+                        measured = measured with { Loops = sounding.Attacks[0].Sample.Loops.Count, Copies = Baking.Left(tuned[rank.FirstGlobalPipe + i], sounding.Attacks[0].Sample) == 0f && sounding.Attacks[0].Sample.SampleRate == rate };
+                    results.Add(measured);
+                }
                 int n = Interlocked.Increment(ref done);
                 if (n % 10 == 0 || n == ranks.Count) Console.WriteLine($"  {n}/{ranks.Count} ranghi");
                 return worker;
@@ -124,7 +139,8 @@ internal static class PipeCheck
         var mono = new float[count];
         for (int i = 0; i < count; i++) mono[i] = sample.Data[(from + i) * sample.Channels] / 32768f;
         double? hz = detector.Detect(mono, sample.SampleRate, expectedHz, 120);
-        return hz == null ? null : 1200 * Math.Log2(hz.Value / expectedHz);
+        // The file as the set made it: a sample baked at the load (--cottura) is that many cents away from it
+        return hz == null ? null : 1200 * Math.Log2(hz.Value / expectedHz) - sample.BakedCents;
     }
 
     /// <summary>Silent through Ripieno's fault (missing sound or engine), not because the set's file is silence.</summary>

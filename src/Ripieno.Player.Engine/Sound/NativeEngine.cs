@@ -262,6 +262,17 @@ internal sealed unsafe class NativeEngine : IDisposable
     /// <summary>The card holds that many frames of sound beyond the block it asks for; 0 = none known.</summary>
     public void Reserve(int frames) { if (_engine != 0) NativeAudio.ripieno_engine_reserve(_engine, frames); }
 
+    /// <summary>
+    /// The notes from here on that copy their frames share a wind lane (windlane.rs): the wind's pitch is put on the
+    /// lane, once, instead of on every voice. Nothing with a library older than 30 Dec 2026, which filters every voice.
+    /// </summary>
+    public void WindLanes(bool on)
+    {
+        if (_engine == 0) return;
+        try { NativeAudio.ripieno_engine_wind_lanes(_engine, on ? 1 : 0); }
+        catch (EntryPointNotFoundException) { }
+    }
+
     private bool _noTaken;
 
     /// <summary>

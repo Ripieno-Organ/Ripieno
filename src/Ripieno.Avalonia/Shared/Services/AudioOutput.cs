@@ -242,6 +242,7 @@ public sealed class AudioOutput : IDisposable
         ReleaseTailMs = settings.ReleaseTailMs,
         MixThreads = settings.MixThreads,
         Quality = settings.Quality,
+        WindLanes = settings.WindLanes,
     };
 
     /// <summary>
